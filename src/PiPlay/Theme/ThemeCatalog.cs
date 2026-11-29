@@ -279,6 +279,7 @@ public static class ThemeCatalog
         new("violet", "Violet", "#9E84F0"),
         new("green", "Green", "#2DB57F"),
         new("amber", "Amber", "#D69A2E"),
+        new("crimson", "Crimson", "#E24A5B"),
     ];
 
     private static readonly ThemeCornerStyleOption[] CornerStyleOptionsValue =

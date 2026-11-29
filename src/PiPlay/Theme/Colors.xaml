@@ -62,6 +62,7 @@
   <Color x:Key="AccentLetterboxColor">#FF010506</Color>
   <Color x:Key="AppBackgroundWashColor">#FF06090D</Color>
   <Color x:Key="PopoutAccentEdgeColor">#8040B6D5</Color>
+  <Color x:Key="PopoutHudBackgroundColor">#FF05070B</Color>
 
   <SolidColorBrush x:Key="AppBackground" Color="{StaticResource AppBackgroundColor}" />
   <SolidColorBrush x:Key="SurfaceBase" Color="{StaticResource SurfaceBaseColor}" />
@@ -95,6 +96,7 @@
   <SolidColorBrush x:Key="AccentLetterbox" Color="{StaticResource AccentLetterboxColor}" />
   <SolidColorBrush x:Key="AppBackgroundWash" Color="{StaticResource AppBackgroundWashColor}" />
   <SolidColorBrush x:Key="PopoutAccentEdge" Color="{StaticResource PopoutAccentEdgeColor}" />
+  <SolidColorBrush x:Key="PopoutHudBackground" Color="{StaticResource PopoutHudBackgroundColor}" />
 
   <!-- Semantic corner-radius tokens (docs/Theme_Preset_Differences.md): theme-owned rounding, seeded with the
        sharp-dark profile. ThemeResourceApplier replaces every entry from the active preset's
@@ -145,5 +147,7 @@
        frozen DropShadowEffects for Minimal and Soft Glass. Inner-only; never an outer-window glow. -->
   <x:Null x:Key="ElevationPopup" />
   <x:Null x:Key="ElevationPanel" />
+  <Thickness x:Key="PopupShadowMargin">0,4,0,0</Thickness>
+  <sys:Double x:Key="PopupHorizontalOffset">0</sys:Double>
 
 </ResourceDictionary>

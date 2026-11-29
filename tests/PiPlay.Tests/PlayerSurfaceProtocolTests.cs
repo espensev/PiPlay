@@ -211,11 +211,14 @@ public class PlayerSurfaceProtocolTests
     }
 
     [Fact]
-    public void Focused_protocol_accepts_only_its_four_allowlisted_actions()
+    public void Focused_protocol_accepts_only_its_allowlisted_actions()
     {
         Assert.Equal(PlayerShellProtocol.ActionClose, PlayerFirstSurfaceProtocol.ActionClose);
         Assert.Equal(PlayerShellProtocol.ActionPinToggle, PlayerFirstSurfaceProtocol.ActionPinToggle);
         Assert.Equal(PlayerShellProtocol.ActionFullscreenToggle, PlayerFirstSurfaceProtocol.ActionFullscreenToggle);
+        Assert.Contains(PlayerFirstSurfaceProtocol.ActionSaveProfile, PlayerFirstSurfaceProtocol.AllowedActions);
+        Assert.Contains(PlayerFirstSurfaceProtocol.ActionTogglePresentation, PlayerFirstSurfaceProtocol.AllowedActions);
+        Assert.Equal(6, PlayerFirstSurfaceProtocol.AllowedActions.Count);
 
         foreach (var action in PlayerFirstSurfaceProtocol.AllowedActions)
         {

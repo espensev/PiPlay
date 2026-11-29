@@ -21,4 +21,13 @@ public class FadePolicyTests
     {
         Assert.Equal(expected, FadePolicy.ShouldHide(fadeEnabled, isPointerOver, isDragging, idleElapsed));
     }
+
+    [Fact]
+    public void Fade_timing_constants_match_obsidian_stage_defaults()
+    {
+        Assert.Equal(1200, FadePolicy.IdleDelayMs);
+        Assert.Equal(280, FadePolicy.PointerLeaveDelayMs);
+        Assert.Equal(140, FadePolicy.FadeDurationMs);
+        Assert.Equal(20, FadePolicy.TopEdgeRevealBandDip);
+    }
 }

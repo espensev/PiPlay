@@ -39,6 +39,7 @@ public sealed class SettingsService
             var json = File.ReadAllText(_path);
             using var document = JsonDocument.Parse(json);
             var seedThemeFromLegacy = !HasThemeBlock(document.RootElement);
+            var rawSchemaVersion = TryReadSchemaVersion(document.RootElement);
             var settings = document.RootElement.Deserialize<AppSettings>(Options);
             if (settings is null)
             {
@@ -47,7 +48,7 @@ public sealed class SettingsService
                 return Sanitize(new AppSettings());
             }
 
-            return Sanitize(settings, seedThemeFromLegacy);
+            return Sanitize(settings, seedThemeFromLegacy, rawSchemaVersion);
         }
         catch (Exception ex)
         {
@@ -57,17 +58,19 @@ public sealed class SettingsService
         }
     }
 
-    public void Save(AppSettings settings)
+    public bool Save(AppSettings settings)
     {
         try
         {
             Sanitize(settings);
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             AtomicWrite(settings);
+            return true;
         }
         catch (Exception ex)
         {
             Log.Error("Failed to save settings.", ex);
+            return false;
         }
     }
 
@@ -159,7 +162,10 @@ public sealed class SettingsService
     }
 
     /// <summary>Repair nulls and out-of-range values so the rest of the app can trust the model.</summary>
-    private static AppSettings Sanitize(AppSettings s, bool seedThemeFromLegacy = false)
+    private static AppSettings Sanitize(
+        AppSettings s,
+        bool seedThemeFromLegacy = false,
+        int? rawSchemaVersion = null)
     {
         s.MainWindow ??= new WindowSettings();
         s.Player ??= new PlayerSettings();
@@ -184,7 +190,7 @@ public sealed class SettingsService
         s.Theme.IdleWindowOpacity = NormalizeOptionalOpacity(s.Theme.IdleWindowOpacity);
         // Schema ≤2 semantic switch (docs/Theme_Preset_Differences.md): those files' null theme behavior
         // values meant "use the legacy Player fields", so backfill them as explicit overrides
-        // once — under schema 3 a null means "use the preset default", and a configured look
+        // once — under schema ≥3 a null means "use the preset default", and a configured look
         // must never change across the upgrade. Runs after the opacity normalization so an
         // invalid old override also lands on the user's previous effective value.
         if (s.SchemaVersion < 3)
@@ -192,6 +198,13 @@ public sealed class SettingsService
             s.Theme.StripAutoHide ??= s.Player.StripAutoHide;
             s.Theme.ActiveWindowOpacity ??= s.Player.ConstantWindowOpacity;
             s.Theme.IdleWindowOpacity ??= s.Player.IdleWindowOpacity;
+        }
+        // Schema 3/4 -> 5 upgrade: unlock installs that were locked into StripAutoHide=false
+        // or FadeEnabled=false by earlier defaults/session toggles so standard auto-hide works.
+        if (rawSchemaVersion is 3 or 4)
+        {
+            s.Player.FadeEnabled = true;
+            if (s.Theme.StripAutoHide == false) s.Theme.StripAutoHide = null;
         }
         if (s.Player.LastWidth < 320) s.Player.LastWidth = 960;
         if (s.Player.LastHeight < 180) s.Player.LastHeight = 540;
@@ -208,6 +221,21 @@ public sealed class SettingsService
         }
         ProfileAccentService.ReconcileActiveProfile(s);
         return s;
+    }
+
+    private static int? TryReadSchemaVersion(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object) return null;
+        foreach (var property in root.EnumerateObject())
+        {
+            if (string.Equals(property.Name, "schemaVersion", StringComparison.OrdinalIgnoreCase)
+                && property.Value.ValueKind == JsonValueKind.Number
+                && property.Value.TryGetInt32(out var version))
+            {
+                return version;
+            }
+        }
+        return null;
     }
 
     private static bool HasThemeBlock(JsonElement root)

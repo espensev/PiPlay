@@ -16,7 +16,7 @@ public sealed class AppSettings
     /// Schema ≤2 wrote theme blocks whose nulls meant "fall back to the legacy Player fields",
     /// so SettingsService backfills those nulls from Player once on first load.
     /// </summary>
-    public const int CurrentSchemaVersion = 4;
+    public const int CurrentSchemaVersion = 5;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
     public string LastUrl { get; set; } = "https://www.youtube.com/";
@@ -71,7 +71,7 @@ public sealed class PlayerSettings
     public bool FadeEnabled { get; set; } = true;
     public string PinAccent { get; set; } = "cyan";
     public string FadeAccent { get; set; } = "cyan";
-    public int FadeIdleDelayMs { get; set; } = 2500;
+    public int FadeIdleDelayMs { get; set; } = 1200;
 
     /// <summary>
     /// Whole-window opacity the Popout Player eases to when idle (spec 7.3, Phase 4). 1.0 = no
@@ -90,13 +90,12 @@ public sealed class PlayerSettings
     public double ConstantWindowOpacity { get; set; } = 1.0;
 
     /// <summary>
-    /// Auto-hide the Popout Player's chrome strip (spec 7.2, Phase 4): an idle-faded strip also
+    /// Auto-hide the Popout Player's chrome strip (spec 7.2): an idle-faded strip also
     /// height-collapses so the video fills the window; hovering the top edge reveals it. Shares
     /// the controls-fade idle source, so it only engages while <see cref="FadeEnabled"/> is on.
-    /// Off by default; a missing value deserializes to false, so existing settings.json files
-    /// keep the always-reserved strip row.
+    /// On by default so the Popout blends seamlessly unless overridden.
     /// </summary>
-    public bool StripAutoHide { get; set; }
+    public bool StripAutoHide { get; set; } = true;
     public int LastWidth { get; set; } = 960;
     public int LastHeight { get; set; } = 540;
 

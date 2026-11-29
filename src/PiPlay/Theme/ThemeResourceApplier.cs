@@ -101,6 +101,10 @@ public static class ThemeResourceApplier
             // Keep the companion Color token in step for any direct color consumer.
             resources[PaletteBrushKeys[i] + "Color"] = color;
         }
+
+        var hudBg = ThemeColors.Mix(Colors.Black, ThemeColors.ParseColor(palette.SurfaceBase), 0.35);
+        resources["PopoutHudBackground"] = Frozen(hudBg);
+        resources["PopoutHudBackgroundColor"] = hudBg;
     }
 
     private static void ApplyRadii(ResourceDictionary resources, ThemeRadii radii)
@@ -159,6 +163,10 @@ public static class ThemeResourceApplier
         resources["ElevationPanel"] = elevation is null
             ? null
             : FrozenShadow(elevation.PanelBlurRadius, elevation.PanelShadowDepth, elevation.PanelOpacity);
+        resources["PopupShadowMargin"] = elevation is null
+            ? new Thickness(0, 4, 0, 0)
+            : new Thickness(12, 6, 18, 18);
+        resources["PopupHorizontalOffset"] = elevation is null ? 0.0 : -12.0;
     }
 
     private static DropShadowEffect FrozenShadow(double blurRadius, double shadowDepth, double opacity)

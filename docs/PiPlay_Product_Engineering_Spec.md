@@ -17,7 +17,7 @@ Actual behavior is the source and tests named beside each contract. Architecture
 
 ## 5. Visual and interaction identity
 
-Source controls: navigation, URL/search, profiles, Pin, Auto, Settings, transfer, Show Popout. Popout controls: Settings, Fade, Pin, Expand/Restore, Close, move handle. Every opened popup, menu, dropdown, item container, and tooltip uses the dark theme; every icon-only control has an accessible name. (`MainWindow.xaml`, `PlayerWindow.xaml`, `ControlStyles.xaml`, UI tests.)
+Source controls: navigation, URL/search, profiles, Save Profile, Pin, Auto, Settings, transfer, Show Popout. Popout controls: Save Profile, Presentation (`Standard ↔ Focused`), Settings, Fade, Pin, Expand/Restore, Close, move handle. Every opened popup, menu, dropdown, item container, and tooltip uses the dark theme; every icon-only control has an accessible name. (`MainWindow.xaml`, `PlayerWindow.xaml`, `ControlStyles.xaml`, UI tests.)
 
 ## 6. Auto, Fade, and Pin
 
@@ -27,7 +27,7 @@ Off by default; eligible only for a playing `/watch` video. Shorts, embeds, home
 
 ### 6.2 Fade
 
-Popout chrome visibility only. Delay presets: Short `1500 ms`, Normal `2500 ms`, Long `4000 ms`. (`FadePolicy`, `PlayerAppearancePolicy`, `FadePolicyTests`.)
+Popout chrome visibility only. Delay presets: Short `700 ms`, Normal `1200 ms`, Long `2200 ms`, with a `280 ms` pointer-leave fast-hide delay. Session Fade toggles do not persist `FadeEnabled = false`. (`FadePolicy`, `PlayerAppearancePolicy`, `FadePolicyTests`.)
 
 ### 6.3 Pin
 
@@ -108,7 +108,7 @@ All normal-page JavaScript belongs in `YouTubeDomBridge`. Host requests are exac
 
 ### 12.6 SettingsService
 
-Schema `4`, sanitization/migration/recovery, atomic persistence. Corrupt `settings.json` is quarantined with a timestamp; quarantines older than 30 days are deleted. (`SettingsService`, `SettingsServiceTests`.)
+Schema `5`, sanitization/migration/recovery, atomic persistence (upgrading schema `3` and `4` unlocks legacy `FadeEnabled = false` and `StripAutoHide = false` locks). Corrupt `settings.json` is quarantined with a timestamp; quarantines older than 30 days are deleted. (`SettingsService`, `SettingsServiceTests`.)
 
 ## 13. Video Popout lifecycle
 
@@ -122,7 +122,7 @@ Capture Source state and target, acknowledge mute+pause, hide Source WebView, sh
 
 ### 13.3 Source Placeholder
 
-While active, disable Source navigation, URL, profile, and profile-action commands. Auto-off and both recovery actions remain available. **Show Popout** and **Bring video back** remain separate. Must not leave WebView content bleeding through. (`MainWindow.xaml.cs`, XAML tests.)
+While active, disable Source navigation and URL commands; profile switching/saving, **Save Profile** in the Live Stage Monitor card, Auto-off, and both recovery actions remain available. **Show Popout** and **Bring video back** remain separate. Must not leave WebView content bleeding through. (`MainWindow.xaml.cs`, XAML tests.)
 
 ### 13.4 Race gate
 
@@ -160,7 +160,7 @@ Keep `UseLayoutRounding=False` and `AllowsTransparency=False` on top-level windo
 
 ### 16.2 Dragging
 
-Popout chrome strip is `44 DIP` (`PlayerWindow.xaml`). Trusted primary mouse/pen drag on passive surface pixels begins only after `SystemParameters.MinimumHorizontalDragDistance` / `MinimumVerticalDragDistance`; below it the event remains a click. Interactive controls, ads, menus, captions, timelines, links, and overlays are excluded. Drag messages contain no coordinates. (`PlayerSurfaceDragProtocol`, `YouTubeDomBehaviorTests`, `PlayerWindow.xaml.cs`.)
+Popout chrome strip is `38 DIP` (`PlayerWindow.xaml`). Trusted primary mouse/pen drag on passive surface pixels begins only after `SystemParameters.MinimumHorizontalDragDistance` / `MinimumVerticalDragDistance`; below it the event remains a click. Interactive controls, ads, menus, captions, timelines, links, and overlays are excluded. Drag messages contain no coordinates. (`PlayerSurfaceDragProtocol`, `YouTubeDomBehaviorTests`, `PlayerWindow.xaml.cs`.)
 
 ### 16.3 Resizing and borderless framing
 
@@ -224,7 +224,6 @@ Compact revival (also needs shell timeout/timestamp behavior, RD-list policy, an
 
 - **Q-1 live audio proof:** Source suppression reasserts every `1 s` (`MainWindow.xaml.cs`). Tests and visual smoke cannot certify no brief acoustic overlap during ads, autoplay-next, SPA rerenders, or `start_radio=1`. On Stable v0.13.2 b39 a plain-video pop-out and return produced no overlap by ear; those other paths remain unobserved.
 - **Runtime-scheme policy:** `NavigationPolicy.IsAllowed` permits top-level `about:`, `data:`, and `blob:` on both surfaces (`NavigationPolicyTests`). No recorded product need for top-level `data:`.
-- **Profile-selector shadow clipping:** popup shadow inset in `Theme/ControlStyles.xaml` is provisional (`Margin="0,4,20,20"`) until opened in a verified Stable build across applicable themes.
 - Exact playlist queue position is not part of `PlayerReturnState`; return preserves video/list IDs, not an index contract.
 
 ## 26. Implementation constraints

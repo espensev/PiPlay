@@ -67,7 +67,9 @@ public partial class PlayerWindow : Window
     private bool _isSnapLike;
     private int _probeCursorX, _probeCursorY;        // last cursor position the activity probe saw
     private long _lastInWindowCursorMoveMs = -1;     // Environment.TickCount64 of the last in-window move
+    private bool _pointerWasInsideWindow;
     private readonly DispatcherTimer _opacityHoverPoll;
+    private readonly DispatcherTimer _pointerLeaveTimer;
 
     private bool _navCompleted;
     private int _navigationGeneration;
@@ -92,7 +94,7 @@ public partial class PlayerWindow : Window
     private readonly DispatcherTimer _shellReadyTimer;
     private bool _fellBack;
 
-    private readonly PopoutPresentation _presentation;
+    private PopoutPresentation _presentation;
 
     // Mutable navigation state (overhaul Task 3): an in-place retarget (recommendation click via
     // NewWindowRequested) moves the player off its launch video, so the current URL and the target
@@ -109,7 +111,11 @@ public partial class PlayerWindow : Window
     /// </summary>
     internal event EventHandler? SettingsRequested;
 
+    /// <summary>Requests saving the currently playing Popout video/playlist/bounds as a Profile.</summary>
+    internal event EventHandler? SaveProfileRequested;
+
     internal TimeSpan FadeIdleDelayForTests => _idleTimer.Interval;
+    internal TimeSpan PointerLeaveDelayForTests => _pointerLeaveTimer.Interval;
 
     public PlayerWindow(
         CoreWebView2Environment environment,
@@ -185,8 +191,12 @@ public partial class PlayerWindow : Window
         _idleWindowOpacity = WindowOpacityPolicy.Normalize(idleWindowOpacity);
         _dwmCornerMode = dwmCornerMode;
         _popoutCornerRadiusDip = NormalizeCornerRadius(popoutCornerRadiusDip);
-        _opacityHoverPoll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _opacityHoverPoll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _opacityHoverPoll.Tick += OpacityHoverPoll_Tick;
+        _pointerLeaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(FadePolicy.PointerLeaveDelayMs) };
+        _pointerLeaveTimer.Tick += PointerLeaveTimer_Tick;
+
+        UpdatePresentationAffordance();
 
         // Idle timer drives the fade-out; any mouse move restarts it (spec 7.1–7.2).
         // Both timers exist before ApplyAppearance, which touches the interval AND the probe.
@@ -195,6 +205,7 @@ public partial class PlayerWindow : Window
         ApplyAppearance(accentColor, fadeIdleDelayMs, stripAutoHide);
         MouseMove += (_, _) => OnUserActivity();
         MouseEnter += (_, _) => OnUserActivity();
+        MouseLeave += (_, _) => SchedulePointerLeaveHide();
 
         Loaded += (_, _) => ApplyFadeState();
         Loaded += async (_, _) => await InitializePlayerAsync();
@@ -252,6 +263,7 @@ public partial class PlayerWindow : Window
             core.NewWindowRequested += Core_NewWindowRequested;
             core.NavigationCompleted += Core_NavigationCompleted;
             core.SourceChanged += Core_SourceChanged;
+            core.DocumentTitleChanged += (_, _) => UpdateStageTitleFromCore(core);
             // Secondary expand route (overhaul Task 4): the compact shell's YouTube fullscreen
             // button raises a fullscreen ELEMENT that today fills only the WebView bounds the
             // player already fills — honor it as window expansion. The handler gates on the LIVE
@@ -368,10 +380,105 @@ public partial class PlayerWindow : Window
     /// <summary>Internal for the WPF test lane (CoreWebView2 event args cannot be constructed).</summary>
     internal bool TryRetargetForNewWindow(string uri)
     {
-        if (PopoutNavigationPolicy.DecideNewWindow(uri, out var target) != PopoutNewWindowAction.RetargetInPlace)
+        if (PopoutNavigationPolicy.DecideNewWindow(
+                uri, out var target, allowPlaylistPages: _mode == PlaybackMode.Normal) != PopoutNewWindowAction.RetargetInPlace)
             return false;
         RetargetTo(target!);
         return true;
+    }
+
+    internal string CurrentLiveUrl
+    {
+        get
+        {
+            try
+            {
+                var source = Player.CoreWebView2?.Source;
+                if (!string.IsNullOrWhiteSpace(source)
+                    && Uri.TryCreate(source, UriKind.Absolute, out var uri)
+                    && NavigationPolicy.IsYouTubeHost(uri.Host.ToLowerInvariant()))
+                {
+                    return source;
+                }
+            }
+            catch
+            {
+                // fallback to tracked URL
+            }
+            return _currentUrl;
+        }
+    }
+
+    internal string? CurrentDocumentTitle
+    {
+        get
+        {
+            try { return Player.CoreWebView2?.DocumentTitle; }
+            catch { return null; }
+        }
+    }
+
+    internal void SetStageTitle(string? title)
+    {
+        var cleaned = CleanStageTitle(title);
+        PopoutTitleText.Text = string.IsNullOrEmpty(cleaned) ? "PiPlay" : cleaned;
+    }
+
+    private void UpdateStageTitleFromCore(CoreWebView2 core)
+    {
+        try { SetStageTitle(core.DocumentTitle); }
+        catch { /* best-effort */ }
+    }
+
+    internal static string CleanStageTitle(string? title)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return string.Empty;
+        var trimmed = title.Trim();
+        const string suffix = " - YouTube";
+        if (trimmed.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            trimmed = trimmed[..^suffix.Length].Trim();
+        return trimmed;
+    }
+
+    internal void RetargetInPlace(
+        YouTubeTarget target,
+        bool? topmost = null,
+        PlacementData? bounds = null,
+        PopoutPresentation? presentation = null)
+    {
+        if (_closing) return;
+        if (topmost is bool pin)
+        {
+            Topmost = pin;
+            PinToggle.IsChecked = pin;
+            UpdatePinAffordance(pin);
+            _returnState.Topmost = pin;
+            RefreshFocusedSurfaceAppearance();
+        }
+        if (bounds is not null && new System.Windows.Interop.WindowInteropHelper(this).Handle != IntPtr.Zero)
+        {
+            var minWidth = PlaybackModePolicy.MinWidthFor(_mode);
+            var minHeight = PlaybackModePolicy.MinHeightFor(_mode);
+            var safeBounds = PlacementMath.EnsureMinSize(PlacementMath.ForNextLaunch(bounds)!, minWidth, minHeight);
+            WindowPlacementService.Restore(this, safeBounds);
+            ApplyCornerModeToHwnd(forceRegionRefresh: true, applyDwmAttributes: false);
+        }
+        if (presentation is PopoutPresentation nextPresentation && nextPresentation != _presentation)
+            _ = SetPresentationAsync(nextPresentation);
+
+        var url = PlaybackModePolicy.BuildPopoutUrl(
+            _mode, target, target.StartSeconds, WebViewEnvironmentService.ShellPlayerUrl);
+        _currentTarget = target;
+        _returnState.VideoId = target.VideoId;
+        _returnState.PlaylistId = target.PlaylistId;
+        ResetReturnMediaStateForNewTarget();
+        _nudgedPlay = false;
+        _finalReturnPlaybackCaptured = false;
+        _navCompleted = false;
+        _syncTimer.Stop();
+        _maximizedForFullScreenElement = false;
+        _currentUrl = url;
+        Player.CoreWebView2?.Navigate(_currentUrl);
     }
 
     /// <summary>
@@ -419,7 +526,12 @@ public partial class PlayerWindow : Window
     /// normal-page-only — compact tracking comes from shell state messages instead.
     /// </summary>
     private void Core_SourceChanged(object? sender, CoreWebView2SourceChangedEventArgs e)
-        => TrackReturnIdentity(Player.CoreWebView2?.Source);
+    {
+        var source = Player.CoreWebView2?.Source;
+        TrackReturnIdentity(source);
+        if (!string.IsNullOrWhiteSpace(source)) _currentUrl = source;
+        if (Player.CoreWebView2 is { } core) UpdateStageTitleFromCore(core);
+    }
 
     /// <summary>Internal for the WPF test lane (CoreWebView2 event args cannot be constructed).</summary>
     internal void TrackReturnIdentity(string? source)
@@ -472,6 +584,8 @@ public partial class PlayerWindow : Window
             _syncTimer.Stop();
             return true;
         }
+
+        if (Player.CoreWebView2 is { } core) UpdateStageTitleFromCore(core);
 
         // Normal mode polls the YouTube page DOM for the timestamp; compact mode reads it from the
         // shell bridge (IFrame API). A failed navigation never starts either source.
@@ -560,7 +674,7 @@ public partial class PlayerWindow : Window
 
     private void ApplyFocusedSurfaceActive(bool active)
     {
-        if (_closing || _presentation != PopoutPresentation.Focused) return;
+        if (_closing || (active && _presentation != PopoutPresentation.Focused)) return;
         _focusedOverlayReady = active;
         // Full-client Focused removes the native drag strip, so it is allowed only after both the
         // overlay and whole-surface drag bridges are live. Either failure keeps recovery chrome.
@@ -584,6 +698,71 @@ public partial class PlayerWindow : Window
         UpdatePlayerResizeInset();
         UpdatePlayerCanvasBackground();
         UpdatePopoutEdgeBorder();
+    }
+
+    private void SaveProfileButton_Click(object sender, RoutedEventArgs e) =>
+        SaveProfileRequested?.Invoke(this, EventArgs.Empty);
+
+    private void PresentationToggle_Click(object sender, RoutedEventArgs e)
+    {
+        var next = PresentationToggle.IsChecked == true
+            ? PopoutPresentation.Focused
+            : PopoutPresentation.Standard;
+        _ = SetPresentationAsync(next);
+    }
+
+    internal async Task SetPresentationAsync(PopoutPresentation next)
+    {
+        if (_closing) return;
+        _presentation = next;
+        UpdatePresentationAffordance();
+
+        if (next == PopoutPresentation.Standard)
+        {
+            ApplyFocusedSurfaceActive(false);
+            if (_playerFirstSurfaceBridge is not null)
+                await _playerFirstSurfaceBridge.DeactivateLiveDocumentAsync();
+            OnUserActivity();
+            return;
+        }
+
+        CoreWebView2? core = null;
+        try { core = Player.CoreWebView2; } catch { /* headless test lane */ }
+        if (core is null) return;
+
+        if (_playerFirstSurfaceBridge is null)
+        {
+            try
+            {
+                var bridge = await PlayerFirstSurfaceBridge.CreateAsync(
+                    core, _accentColor, _fadeEnabled, (int)_idleTimer.Interval.TotalMilliseconds,
+                    Topmost, WindowState == WindowState.Maximized);
+                if (_closing)
+                {
+                    bridge.Dispose();
+                    return;
+                }
+                bridge.ActionRequested += PlayerFirstSurfaceBridge_ActionRequested;
+                bridge.ActiveChanged += PlayerFirstSurfaceBridge_ActiveChanged;
+                _playerFirstSurfaceBridge = bridge;
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Focused popout controls could not be initialized on live toggle.", ex);
+                return;
+            }
+        }
+
+        await _playerFirstSurfaceBridge.ActivateLiveDocumentAsync();
+    }
+
+    private void UpdatePresentationAffordance()
+    {
+        var isFocused = _presentation == PopoutPresentation.Focused;
+        PresentationToggle.IsChecked = isFocused;
+        var label = isFocused ? "Switch to Standard view" : "Switch to Focused overlay";
+        PresentationToggle.ToolTip = label;
+        System.Windows.Automation.AutomationProperties.SetName(PresentationToggle, label);
     }
 
     /// <summary>Second host-side gate shared by both closed page protocols.</summary>
@@ -613,6 +792,18 @@ public partial class PlayerWindow : Window
                 Dispatcher.BeginInvoke(() =>
                 {
                     if (!_closing) SettingsRequested?.Invoke(this, EventArgs.Empty);
+                });
+                break;
+            case PlayerFirstSurfaceProtocol.ActionSaveProfile:
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (!_closing) SaveProfileRequested?.Invoke(this, EventArgs.Empty);
+                });
+                break;
+            case PlayerFirstSurfaceProtocol.ActionTogglePresentation:
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (!_closing) _ = SetPresentationAsync(PopoutPresentation.Standard);
                 });
                 break;
         }
@@ -941,15 +1132,15 @@ public partial class PlayerWindow : Window
 
     /// <summary>
     /// Whenever the native strip is collapsed (Focused mode or auto-hidden Standard mode), the
-    /// floating Popout needs its own four-sided WPF edge band so the WebView2 child HWND does not
-    /// swallow top-edge resize. Expanded stays truly full-bleed.
+    /// floating Popout needs its own four-sided 6 DIP WPF edge band so the WebView2 child HWND does not
+    /// swallow top-edge resize (spec 16.3). Expanded stays truly full-bleed.
     /// </summary>
     private void UpdatePlayerResizeInset()
     {
         var stripHidden = _focusedSurfaceActive || ChromeStrip.Visibility == Visibility.Collapsed;
         if (stripHidden && WindowState == WindowState.Normal)
         {
-            Player.Margin = new Thickness(BorderlessResizeHitTestPolicy.ResizeBorderDip);
+            Player.Margin = new Thickness(BorderlessResizeHitTestPolicy.CollapsedResizeInsetDip);
         }
         else
         {
@@ -1011,11 +1202,12 @@ public partial class PlayerWindow : Window
     private void ApplyAccentVisuals(string? accentColor)
     {
         // One theme accent drives both Popout Pin and Popout Fade (overhaul Task 10); the brush is
-        // shared (frozen) across the two toggles.
+        // shared (frozen) across the toggles.
         _accentColor = ThemeCatalog.NormalizeAccentColor(accentColor);
         var accentBrush = ResolveAccentBrush(_accentColor);
         ToggleAccent.SetCheckedBrush(PinToggle, accentBrush);
         ToggleAccent.SetCheckedBrush(FadeToggle, accentBrush);
+        ToggleAccent.SetCheckedBrush(PresentationToggle, accentBrush);
         UpdatePopoutEdgeBorder();
     }
 
@@ -1043,6 +1235,7 @@ public partial class PlayerWindow : Window
         else
         {
             _idleTimer.Stop();
+            _pointerLeaveTimer.Stop();
             ShowControls(); // disabling fade restores the MVP "always visible" behavior immediately
             ExitWindowOpacityIdle(); // no idle source while fade is off, so no idle opacity either
         }
@@ -1051,10 +1244,46 @@ public partial class PlayerWindow : Window
 
     private void OnUserActivity()
     {
+        _pointerLeaveTimer.Stop();
         ExitWindowOpacityIdle();
         if (!_fadeEnabled) return;
         ShowControls();
         RestartIdleTimer();
+    }
+
+    private void ChromeStrip_MouseLeave(object sender, MouseEventArgs e) => SchedulePointerLeaveHide();
+
+    private void SchedulePointerLeaveHide()
+    {
+        if (_closing || !_fadeEnabled || _isDragging || !_controlsVisible || _focusedSurfaceActive) return;
+        if (!_pointerLeaveTimer.IsEnabled)
+        {
+            _pointerLeaveTimer.Stop();
+            _pointerLeaveTimer.Start();
+        }
+    }
+
+    private void PointerLeaveTimer_Tick(object? sender, EventArgs e)
+    {
+        _pointerLeaveTimer.Stop();
+        if (_closing || !_fadeEnabled || _isDragging || !_controlsVisible || _focusedSurfaceActive) return;
+        if (ChromeStrip.IsMouseOver) return;
+
+        var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero
+            && PresentationSource.FromVisual(this) is not null
+            && WindowOpacityApplier.TryGetCursorPos(out var x, out var y))
+        {
+            var p = PointFromScreen(new Point(x, y));
+            var inRect = p.X >= 0 && p.Y >= 0 && p.X <= ActualWidth && p.Y <= ActualHeight;
+            if (inRect && WindowOpacityApplier.IsPointOverWindow(hwnd, x, y))
+                return;
+        }
+
+        _pointerWasInsideWindow = false;
+        _idleTimer.Stop();
+        HideControls();
+        EnterWindowOpacityIdle();
     }
 
     private void RestartIdleTimer()
@@ -1096,6 +1325,10 @@ public partial class PlayerWindow : Window
     internal (double Constant, double Idle) WindowOpacityLevelsForTests => (_constantWindowOpacity, _idleWindowOpacity);
     internal bool IsWindowOpacityIdleForTests => _windowOpacityIdle;
     internal bool IsOpacityHoverPollRunningForTests => _opacityHoverPoll.IsEnabled;
+    internal bool IsPointerLeaveTimerRunningForTests => _pointerLeaveTimer.IsEnabled;
+    internal void SchedulePointerLeaveHideForTests() => SchedulePointerLeaveHide();
+    internal void TriggerPointerLeaveTickForTests() => PointerLeaveTimer_Tick(null, EventArgs.Empty);
+    internal void SetPresentationForTests(PopoutPresentation presentation) => _ = SetPresentationAsync(presentation);
     internal void EnterWindowOpacityIdleForTests() => EnterWindowOpacityIdle();
     internal void OnUserActivityForTests() => OnUserActivity();
 
@@ -1308,19 +1541,30 @@ public partial class PlayerWindow : Window
         var moved = x != _probeCursorX || y != _probeCursorY;
         _probeCursorX = x;
         _probeCursorY = y;
-        if (!moved || PresentationSource.FromVisual(this) is null) return;
+        if (PresentationSource.FromVisual(this) is null) return;
 
         var p = PointFromScreen(new Point(x, y));
-        if (p.X < 0 || p.Y < 0 || p.X > ActualWidth || p.Y > ActualHeight) return;
-        // Inside our rectangle is not enough: an unpinned popout can sit BEHIND another app, and
-        // movement over that app must not count as activity (the idle fade would never engage).
         var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-        if (hwnd == IntPtr.Zero || !WindowOpacityApplier.IsPointOverWindow(hwnd, x, y)) return;
+        var insideRect = p.X >= 0 && p.Y >= 0 && p.X <= ActualWidth && p.Y <= ActualHeight;
+        var isOverWindow = insideRect && hwnd != IntPtr.Zero && WindowOpacityApplier.IsPointOverWindow(hwnd, x, y);
+        if (!isOverWindow)
+        {
+            if (_pointerWasInsideWindow) SchedulePointerLeaveHide();
+            return;
+        }
+
+        _pointerWasInsideWindow = true;
+        _pointerLeaveTimer.Stop();
+        if (!moved) return;
         _lastInWindowCursorMoveMs = Environment.TickCount64;
 
-        // Top-edge band reveals a collapsed strip (spec 7.2: hover restores full chrome).
+        // Top-edge band reveals a collapsed strip (spec 7.2: hover restores full chrome), keeping
+        // the outermost 6 DIP resize rim free of reveal-induced jumps (POP-02).
         if (!_focusedSurfaceActive && _stripAutoHide &&
-            p.Y <= FadePolicy.TopEdgeRevealBandDip && ChromeStrip.Visibility != Visibility.Visible)
+            p.Y >= BorderlessResizeHitTestPolicy.CollapsedResizeInsetDip &&
+            p.Y <= FadePolicy.TopEdgeRevealBandDip &&
+            !BorderlessWindowHelper.IsLeftButtonDown() &&
+            ChromeStrip.Visibility != Visibility.Visible)
         {
             OnUserActivity();
             return;
@@ -1412,6 +1656,7 @@ public partial class PlayerWindow : Window
 
         _syncTimer.Stop();
         _idleTimer.Stop();
+        _pointerLeaveTimer.Stop();
         _shellReadyTimer.Stop();
         _opacityHoverPoll.Stop();
         _returnState.Topmost = Topmost;

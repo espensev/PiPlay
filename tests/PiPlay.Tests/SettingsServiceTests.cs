@@ -38,12 +38,12 @@ public class SettingsServiceTests : IDisposable
         Assert.Null(settings.ActiveProfileName);
         Assert.Equal("cyan", settings.Player.PinAccent);
         Assert.Equal("cyan", settings.Player.FadeAccent);
-        Assert.Equal(2500, settings.Player.FadeIdleDelayMs);
+        Assert.Equal(1200, settings.Player.FadeIdleDelayMs);
         Assert.Equal(1.0, settings.Player.IdleWindowOpacity);
         Assert.Equal(1.0, settings.Player.ConstantWindowOpacity);
         Assert.False(settings.Player.CompactMode);
         Assert.False(settings.Player.FocusedPresentation);
-        Assert.False(settings.Player.StripAutoHide);
+        Assert.True(settings.Player.StripAutoHide);
         Assert.Equal(ThemeCatalog.DefaultThemeId, settings.Theme.ThemeId);
         Assert.Equal(ThemeCatalog.DefaultAccentColor, settings.Theme.AccentColor);
         Assert.Equal(ThemeCatalog.DefaultFadeDelayPreset, settings.Theme.FadeDelayPreset);
@@ -66,7 +66,7 @@ public class SettingsServiceTests : IDisposable
         settings.Player.Topmost = true;
         settings.Player.PinAccent = "green";
         settings.Player.FadeAccent = "amber";
-        settings.Player.FadeIdleDelayMs = 4000;
+        settings.Player.FadeIdleDelayMs = 2200;
         settings.Player.IdleWindowOpacity = 0.62;
         settings.Player.ConstantWindowOpacity = 0.85;
         settings.Player.CompactMode = true;
@@ -88,7 +88,7 @@ public class SettingsServiceTests : IDisposable
         Assert.True(loaded.Player.Topmost);
         Assert.Equal("green", loaded.Player.PinAccent);
         Assert.Equal("amber", loaded.Player.FadeAccent);
-        Assert.Equal(4000, loaded.Player.FadeIdleDelayMs);
+        Assert.Equal(2200, loaded.Player.FadeIdleDelayMs);
         Assert.Equal(0.62, loaded.Player.IdleWindowOpacity);
         Assert.Equal(0.85, loaded.Player.ConstantWindowOpacity);
         Assert.True(loaded.Player.CompactMode);
@@ -106,7 +106,7 @@ public class SettingsServiceTests : IDisposable
         var settings = new AppSettings();
         settings.Player.PinAccent = "green";
         settings.Player.FadeAccent = "amber";
-        settings.Player.FadeIdleDelayMs = 4000;
+        settings.Player.FadeIdleDelayMs = 2200;
         settings.Theme = new ThemeSettings
         {
             ThemeId = "soft-glass",
@@ -123,7 +123,7 @@ public class SettingsServiceTests : IDisposable
 
         Assert.Equal("green", loaded.Player.PinAccent);
         Assert.Equal("amber", loaded.Player.FadeAccent);
-        Assert.Equal(4000, loaded.Player.FadeIdleDelayMs);
+        Assert.Equal(2200, loaded.Player.FadeIdleDelayMs);
         Assert.Equal("soft-glass", loaded.Theme.ThemeId);
         Assert.Equal("#A78BFA", loaded.Theme.AccentColor);
         Assert.Equal("short", loaded.Theme.FadeDelayPreset);
@@ -173,7 +173,7 @@ public class SettingsServiceTests : IDisposable
         Assert.True(loaded.Theme.StripAutoHide);
         Assert.Equal(0.82, loaded.Theme.ActiveWindowOpacity);
         Assert.Equal(0.44, loaded.Theme.IdleWindowOpacity);
-        Assert.Equal(4000, ThemePreferenceResolver.FadeIdleDelayMs(loaded.Theme, loaded.Player));
+        Assert.Equal(2200, ThemePreferenceResolver.FadeIdleDelayMs(loaded.Theme, loaded.Player));
         Assert.True(ThemePreferenceResolver.StripAutoHide(loaded.Theme, loaded.Player));
         Assert.Equal(0.82, ThemePreferenceResolver.ActiveWindowOpacity(loaded.Theme, loaded.Player));
         Assert.Equal(0.44, ThemePreferenceResolver.IdleWindowOpacity(loaded.Theme, loaded.Player));
@@ -187,7 +187,7 @@ public class SettingsServiceTests : IDisposable
     public void Theme_settings_override_legacy_fields_when_present()
     {
         File.WriteAllText(_path,
-            "{\"player\":{\"pinAccent\":\"amber\",\"fadeIdleDelayMs\":4000,\"stripAutoHide\":true," +
+            "{\"schemaVersion\":5,\"player\":{\"pinAccent\":\"amber\",\"fadeIdleDelayMs\":2200,\"stripAutoHide\":true," +
             "\"constantWindowOpacity\":0.9,\"idleWindowOpacity\":0.7}," +
             "\"theme\":{\"themeId\":\"minimal\",\"accentColor\":\"4d7ea8\",\"fadeDelayPreset\":\"short\"," +
             "\"stripAutoHide\":false,\"activeWindowOpacity\":0.6,\"idleWindowOpacity\":0.4}}");
@@ -196,7 +196,7 @@ public class SettingsServiceTests : IDisposable
         var loaded = svc.Load();
 
         Assert.Equal("#4D7EA8", ThemePreferenceResolver.AccentColor(loaded.Theme, loaded.Player));
-        Assert.Equal(1500, ThemePreferenceResolver.FadeIdleDelayMs(loaded.Theme, loaded.Player));
+        Assert.Equal(700, ThemePreferenceResolver.FadeIdleDelayMs(loaded.Theme, loaded.Player));
         Assert.False(ThemePreferenceResolver.StripAutoHide(loaded.Theme, loaded.Player));
         Assert.Equal(0.6, ThemePreferenceResolver.ActiveWindowOpacity(loaded.Theme, loaded.Player));
         Assert.Equal(0.4, ThemePreferenceResolver.IdleWindowOpacity(loaded.Theme, loaded.Player));
@@ -326,7 +326,7 @@ public class SettingsServiceTests : IDisposable
         Assert.Equal("https://www.youtube.com/", settings.LastUrl);
         Assert.Equal("cyan", settings.Player.PinAccent);
         Assert.Equal("cyan", settings.Player.FadeAccent);
-        Assert.Equal(2500, settings.Player.FadeIdleDelayMs);
+        Assert.Equal(1200, settings.Player.FadeIdleDelayMs);
         Assert.Equal(1.0, settings.Player.IdleWindowOpacity);
         Assert.Equal(1.0, settings.Player.ConstantWindowOpacity);
         Assert.Equal(960, settings.Player.LastWidth);
@@ -426,5 +426,23 @@ public class SettingsServiceTests : IDisposable
         Assert.True(File.Exists(logFile), "Reset must not delete logs.");
         Assert.True(File.Exists(sessionFile), "Reset must not delete the WebView2 session (login).");
         Assert.Equal("logged-in", File.ReadAllText(sessionFile));
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void Upgrade_from_schema_3_or_4_unlocks_legacy_fade_and_strip_autohide_locks(int legacySchema)
+    {
+        File.WriteAllText(_path,
+            $"{{\"schemaVersion\":{legacySchema},\"player\":{{\"fadeEnabled\":false,\"stripAutoHide\":false,\"fadeIdleDelayMs\":2500}},\"theme\":{{\"themeId\":\"minimal\",\"stripAutoHide\":false}}}}");
+        var svc = new SettingsService(_path);
+
+        var loaded = svc.Load();
+
+        Assert.Equal(AppSettings.CurrentSchemaVersion, loaded.SchemaVersion);
+        Assert.True(loaded.Player.FadeEnabled);
+        Assert.Null(loaded.Theme.StripAutoHide);
+        Assert.True(ThemePreferenceResolver.StripAutoHide(loaded.Theme, loaded.Player));
+        Assert.Equal(1200, loaded.Player.FadeIdleDelayMs);
     }
 }

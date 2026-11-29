@@ -12,9 +12,9 @@ public static class PlayerAppearancePolicy
 
     private static readonly FadeDelayOption[] FadeDelayOptionsValue =
     [
-        new("short", "Short", 1500),
+        new("short", "Short", 700),
         new("normal", "Normal", DefaultFadeIdleDelayMs),
-        new("long", "Long", 4000),
+        new("long", "Long", 2200),
     ];
 
     public static IReadOnlyList<FadeDelayOption> FadeDelayOptions => FadeDelayOptionsValue;
@@ -29,9 +29,14 @@ public static class PlayerAppearancePolicy
     }
 
     public static int NormalizeFadeIdleDelayMs(int milliseconds) =>
-        FadeDelayOptionsValue.Any(o => o.Milliseconds == milliseconds)
-            ? milliseconds
-            : DefaultFadeIdleDelayMs;
+        milliseconds switch
+        {
+            1500 => 700,
+            2500 => 1200,
+            4000 => 2200,
+            _ when FadeDelayOptionsValue.Any(o => o.Milliseconds == milliseconds) => milliseconds,
+            _ => DefaultFadeIdleDelayMs,
+        };
 
     public static FadeDelayOption FadeDelayOptionFor(int milliseconds)
     {

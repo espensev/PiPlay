@@ -16,6 +16,6 @@ While YouTube reports `ad-showing` or `ad-interrupting`, custom code must not wr
 
 ## Host-action boundary
 
-Focused may request only `close`, `pinToggle`, `fullscreenToggle`, and `settings`. Messages require the exact schema/version, window nonce, current document token, trusted top-level HTTPS YouTube source, and trusted input. Reject unknown fields/actions, malformed payloads, stale documents, foreign sources, and synthetic events. No message may expose arbitrary URLs, scripts, shell commands, credentials, filesystem access, or pointer coordinates. (`PlayerFirstSurfaceProtocol`, `PlayerSurfaceDragProtocol`.)
+Focused may request only `close`, `pinToggle`, `fullscreenToggle`, `settings`, `saveProfile`, and `togglePresentation`. Messages require the exact schema/version, window nonce, current document token, trusted top-level HTTPS YouTube source, and trusted input. Reject unknown fields/actions, malformed payloads, stale documents, foreign sources, and synthetic events. No message may expose arbitrary URLs, scripts, shell commands, credentials, filesystem access, or pointer coordinates. (`PlayerFirstSurfaceProtocol`, `PlayerSurfaceDragProtocol`.)
 
 Before public distribution, check the current [YouTube Terms of Service](https://www.youtube.com/static?template=terms) and [IFrame API documentation](https://developers.google.com/youtube/iframe_api_reference) against the requested behavior.

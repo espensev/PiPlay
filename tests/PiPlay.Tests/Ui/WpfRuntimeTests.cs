@@ -845,7 +845,7 @@ public class WpfRuntimeTests : IDisposable
         var prefs = w.EffectivePlayerPreferencesForTests;
 
         Assert.Equal("#A78BFA", prefs.AccentColor);
-        Assert.Equal(1500, prefs.FadeIdleDelayMs);
+        Assert.Equal(700, prefs.FadeIdleDelayMs);
         Assert.Equal(0.6, prefs.ActiveWindowOpacity);
         Assert.Equal(0.4, prefs.IdleWindowOpacity);
         Assert.False(prefs.StripAutoHide);
@@ -864,7 +864,7 @@ public class WpfRuntimeTests : IDisposable
             defaultHeight: 540,
             fadeEnabled: true,
             accentColor: "#38D996",
-            fadeIdleDelayMs: 4000);
+            fadeIdleDelayMs: 2200);
 
         var pin = (ToggleButton)w.FindName("PinToggle")!;
         var fade = (ToggleButton)w.FindName("FadeToggle")!;
@@ -874,12 +874,12 @@ public class WpfRuntimeTests : IDisposable
         Assert.Same(ToggleAccent.GetCheckedBrush(pin), ToggleAccent.GetCheckedBrush(fade));
         Assert.Equal(Color.FromRgb(0x38, 0xD9, 0x96), ((SolidColorBrush)ToggleAccent.GetCheckedBrush(pin)!).Color);
 
-        w.ApplyAppearance("#A78BFA", 1500);
+        w.ApplyAppearance("#A78BFA", 700);
         Assert.Equal(Color.FromRgb(0xA7, 0x8B, 0xFA), ((SolidColorBrush)ToggleAccent.GetCheckedBrush(pin)!).Color);
         Assert.Equal(Color.FromRgb(0xA7, 0x8B, 0xFA), ((SolidColorBrush)ToggleAccent.GetCheckedBrush(fade)!).Color);
-        Assert.Equal(TimeSpan.FromMilliseconds(1500), w.FadeIdleDelayForTests);
+        Assert.Equal(TimeSpan.FromMilliseconds(700), w.FadeIdleDelayForTests);
 
-        w.ApplyAppearance("#131820", 1500);
+        w.ApplyAppearance("#131820", 700);
         var surface = ((SolidColorBrush)Application.Current.Resources["SurfaceHover"]).Color;
         var darkDisplay = ((SolidColorBrush)ToggleAccent.GetCheckedBrush(pin)!).Color;
         Assert.True(ThemeColors.ContrastRatio(darkDisplay, surface) >= 3.0);
@@ -942,9 +942,9 @@ public class WpfRuntimeTests : IDisposable
                 ThemeId = "sharp-dark",
                 AccentColor = "#00D4FF",       // the GLOBAL accent: what a half-done revert would paint
                 AccentIntensity = 50,
-                // Deliberately NOT the dialog's default ("normal" = 2500ms): a persisted value the
+                // Deliberately NOT the dialog's default ("normal" = 1200ms): a persisted value the
                 // preview cannot coincidentally restore, so the fade assertion below discriminates.
-                FadeDelayPreset = "long",      // 4000ms
+                FadeDelayPreset = "long",      // 2200ms
             },
             Profiles =
             {
@@ -970,7 +970,7 @@ public class WpfRuntimeTests : IDisposable
             defaultHeight: 540,
             fadeEnabled: true,
             accentColor: "#A78BFA",
-            fadeIdleDelayMs: 4000);
+            fadeIdleDelayMs: 2200);
         w.AttachPlayerForTests(player);
 
         // Preview a different preset AND a different reach, exactly as dragging in Settings would.
@@ -979,7 +979,7 @@ public class WpfRuntimeTests : IDisposable
 
         // The preview really did reach the open popout — otherwise the revert below proves nothing.
         Assert.Equal((0.82, 0.72), player.WindowOpacityLevelsForTests);
-        Assert.Equal(TimeSpan.FromMilliseconds(2500), player.FadeIdleDelayForTests);
+        Assert.Equal(TimeSpan.FromMilliseconds(1200), player.FadeIdleDelayForTests);
 
         w.RevertAppearancePreviewForTests();
 
@@ -993,7 +993,7 @@ public class WpfRuntimeTests : IDisposable
 
         // ...and the open popout must be back on the persisted appearance, not the previewed one.
         Assert.Equal((1.0, 1.0), player.WindowOpacityLevelsForTests);
-        Assert.Equal(TimeSpan.FromMilliseconds(4000), player.FadeIdleDelayForTests);
+        Assert.Equal(TimeSpan.FromMilliseconds(2200), player.FadeIdleDelayForTests);
 
         w.AttachPlayerForTests(null);
         player.Close();
@@ -1042,7 +1042,7 @@ public class WpfRuntimeTests : IDisposable
             defaultHeight: 540,
             fadeEnabled: true,
             accentColor: "#38D996",
-            fadeIdleDelayMs: 4000,
+            fadeIdleDelayMs: 2200,
             constantWindowOpacity: 0.72,
             idleWindowOpacity: 0.48,
             stripAutoHide: true);
@@ -1053,7 +1053,7 @@ public class WpfRuntimeTests : IDisposable
         var fade = (ToggleButton)w.FindName("FadeToggle")!;
         Assert.Equal(Color.FromRgb(0xA7, 0x8B, 0xFA), ((SolidColorBrush)ToggleAccent.GetCheckedBrush(pin)!).Color);
         Assert.Same(ToggleAccent.GetCheckedBrush(pin), ToggleAccent.GetCheckedBrush(fade));
-        Assert.Equal(TimeSpan.FromMilliseconds(4000), w.FadeIdleDelayForTests);
+        Assert.Equal(TimeSpan.FromMilliseconds(2200), w.FadeIdleDelayForTests);
         Assert.Equal((0.72, 0.48), w.WindowOpacityLevelsForTests);
         Assert.True(w.StripAutoHideForTests);
     });
@@ -1220,13 +1220,20 @@ public class WpfRuntimeTests : IDisposable
         var w = new MainWindow();
         var icon = (TextBlock)w.FindName("PopOutButtonIcon")!;
         var label = (TextBlock)w.FindName("PopOutButtonText")!;
+        var title = (TextBlock)w.FindName("TitleText")!;
 
         w.ApplySourceToolbarLayout(800);
         Assert.Equal(Visibility.Collapsed, label.Visibility);
+        Assert.Equal(Visibility.Collapsed, title.Visibility);
         Assert.Equal(new Thickness(0), icon.Margin);
+
+        w.ApplySourceToolbarLayout(900);
+        Assert.Equal(Visibility.Collapsed, label.Visibility);
+        Assert.Equal(Visibility.Visible, title.Visibility);
 
         w.ApplySourceToolbarLayout(1180);
         Assert.Equal(Visibility.Visible, label.Visibility);
+        Assert.Equal(Visibility.Visible, title.Visibility);
         Assert.Equal(new Thickness(0, 0, 8, 0), icon.Margin);
     });
 
@@ -2055,7 +2062,7 @@ public class WpfRuntimeTests : IDisposable
         // browser stage blends seamlessly into the shell; Settings keeps the flat one.
         var wash = Assert.IsType<SolidColorBrush>(res["AppBackgroundWash"]);
         Assert.Same(wash, w.Background);
-        Assert.Same(wash, ((Grid)w.FindName("SourceToolbar")!).Background);
+        Assert.Null(((Grid)w.FindName("SourceToolbar")!).Background);
         Assert.Same(wash, ((Grid)w.FindName("SourceLetterbox")!).Background);
         Assert.NotEqual((Color)res["AppBackgroundColor"], wash.Color);
     });
@@ -2596,8 +2603,9 @@ public class WpfRuntimeTests : IDisposable
             var letterbox = (SolidColorBrush)Application.Current.Resources["AccentLetterbox"];
 
             var inset = BorderlessResizeHitTestPolicy.ResizeBorderDip;
+            var collapsedInset = BorderlessResizeHitTestPolicy.CollapsedResizeInsetDip;
             var threeEdgeMargin = new Thickness(inset, 0, inset, inset);
-            var fourEdgeMargin = new Thickness(inset);
+            var fourEdgeMargin = new Thickness(collapsedInset);
 
             // Before the Focused overlay handshake completes, the native strip is visible and the 1px edge + letterbox + 3-edge margin apply.
             Assert.Equal(new Thickness(1), edge.BorderThickness);
@@ -2605,7 +2613,7 @@ public class WpfRuntimeTests : IDisposable
             Assert.Same(letterbox, w.Background);
             Assert.Equal(threeEdgeMargin, playerView.Margin);
 
-            // Once Focused surface is active, PopoutEdgeBorder disappears, canvas becomes pure black, and top resize inset expands to match all 4 edges.
+            // Once Focused surface is active, PopoutEdgeBorder disappears, canvas becomes pure black, and all 4 edges collapse to the 6 DIP resize rim.
             w.ApplyFocusedSurfaceActiveForTests(true);
             Assert.Equal(new Thickness(0), edge.BorderThickness);
             Assert.Same(Brushes.Black, w.Background);
@@ -2617,7 +2625,7 @@ public class WpfRuntimeTests : IDisposable
             Assert.Same(letterbox, w.Background);
             Assert.Equal(threeEdgeMargin, playerView.Margin);
 
-            // Collapsing ChromeStrip on idle fade in Standard mode also hides PopoutEdgeBorder, switches canvas to black, and expands top resize inset.
+            // Collapsing ChromeStrip on idle fade in Standard mode also hides PopoutEdgeBorder, switches canvas to black, and collapses edges to 6 DIP.
             w.HideControlsForTests();
             w.CompleteHideFadeForTests();
             Assert.True(w.IsChromeStripCollapsedForTests);
@@ -2640,6 +2648,44 @@ public class WpfRuntimeTests : IDisposable
             w.ApplyCornerAppearance(DwmCornerMode.Square, 0);
             Assert.Equal(new Thickness(1), edge.BorderThickness);
         });
+
+    [Fact]
+    public void PlayerWindow_pointer_leave_timer_uses_fast_hide_delay_and_hides_chrome() => StaTestThread.Invoke(() =>
+    {
+        var w = new PlayerWindow(
+            environment: null!,
+            url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            topmost: false,
+            placement: null,
+            defaultWidth: 960,
+            defaultHeight: 540,
+            fadeEnabled: true,
+            stripAutoHide: true);
+
+        Assert.Equal(TimeSpan.FromMilliseconds(FadePolicy.PointerLeaveDelayMs), w.PointerLeaveDelayForTests);
+        Assert.False(w.IsChromeStripCollapsedForTests);
+
+        w.SchedulePointerLeaveHideForTests();
+        Assert.True(w.IsPointerLeaveTimerRunningForTests);
+
+        w.TriggerPointerLeaveTickForTests();
+        w.CompleteHideFadeForTests();
+        Assert.False(w.IsPointerLeaveTimerRunningForTests);
+        Assert.True(w.IsChromeStripCollapsedForTests);
+        Assert.Equal(Visibility.Collapsed, ((FrameworkElement)w.FindName("ChromeStrip")!).Visibility);
+    });
+
+    [Fact]
+    public void Prompt_validation_and_topmost_picker_cover_obsidian_stage_guards() => StaTestThread.Invoke(() =>
+    {
+        Assert.False(Prompt.ValidateRequiredName("   ", out _));
+        Assert.True(Prompt.ValidateRequiredName("  Work Mix  ", out var trimmed));
+        Assert.Equal("Work Mix", trimmed);
+
+        var (panel, getter) = Prompt.BuildTopmostPicker(true);
+        Assert.NotNull(panel);
+        Assert.True(getter());
+    });
 
     // --- Dark theme is actually wired at runtime (rebuts the stale "renders light" reports) ---
 

@@ -57,11 +57,46 @@ public static class YouTubeUrlHelper
 
         if (query.TryGetValue("list", out var list)) ApplyList(target, list);
         target.IsPlaylistOnly = target.VideoId is null && !string.IsNullOrEmpty(target.PlaylistId);
+        if (!string.IsNullOrEmpty(target.PlaylistId))
+        {
+            if (query.TryGetValue("index", out var idxStr) && int.TryParse(idxStr, out var idx) && idx > 0)
+                target.PlaylistIndex = idx;
+            if (query.TryGetValue("start_radio", out var radioStr) && radioStr == "1")
+                target.StartRadio = true;
+        }
 
         if (query.TryGetValue("t", out var ts)) target.StartSeconds = ParseTime(ts);
         else if (query.TryGetValue("start", out var st)) target.StartSeconds = ParseTime(st);
 
         return target.IsValid;
+    }
+
+    /// <summary>
+    /// Validate and normalize any YouTube URL suitable for saving as a Profile:
+    /// a concrete video, playlist, mix/radio, channel, search, playlists library, or YouTube Music page.
+    /// </summary>
+    public static bool IsSupportedProfileUrl(string? input, out string normalizedUrl)
+    {
+        normalizedUrl = string.Empty;
+        if (string.IsNullOrWhiteSpace(input)) return false;
+
+        if (TryParse(input, out var target))
+        {
+            normalizedUrl = BuildWatchUrl(target);
+            return true;
+        }
+
+        var text = input.Trim();
+        if (!text.Contains("://")) text = "https://" + text;
+        if (!Uri.TryCreate(text, UriKind.Absolute, out var uri)) return false;
+        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return false;
+        if (!string.IsNullOrEmpty(uri.UserInfo)) return false;
+
+        var host = uri.Host.ToLowerInvariant();
+        if (!NavigationPolicy.IsYouTubeHost(host)) return false;
+
+        normalizedUrl = uri.AbsoluteUri;
+        return true;
     }
 
     /// <summary>Build a normal-mode watch URL (default playback path, spec 10.1).</summary>
@@ -71,7 +106,12 @@ public static class YouTubeUrlHelper
         if (!string.IsNullOrEmpty(target.VideoId))
         {
             var url = $"https://www.youtube.com/watch?v={target.VideoId}";
-            if (!string.IsNullOrEmpty(target.PlaylistId)) url += $"&list={target.PlaylistId}";
+            if (!string.IsNullOrEmpty(target.PlaylistId))
+            {
+                url += $"&list={target.PlaylistId}";
+                if (target.PlaylistIndex is > 0) url += $"&index={target.PlaylistIndex.Value}";
+                if (target.StartRadio) url += "&start_radio=1";
+            }
             if (s is > 0) url += $"&t={s}s";
             return url;
         }

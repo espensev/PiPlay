@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:PiPlay.Controls"
         Title="PiPlay settings"
-        Width="520" Height="680" MinHeight="360"
+        Width="540" Height="620" MinHeight="360"
         WindowStyle="None"
         ResizeMode="NoResize"
         AllowsTransparency="False"
@@ -75,7 +75,6 @@
                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource BorderStrong}" />
               </Trigger>
               <Trigger Property="IsChecked" Value="True">
-                <Setter Property="Foreground" Value="{DynamicResource AccentPrimary}" />
                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
               </Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True">
@@ -96,6 +95,7 @@
     <Grid>
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
         <RowDefinition Height="*" />
         <RowDefinition Height="Auto" />
       </Grid.RowDefinitions>
@@ -104,21 +104,62 @@
       <Grid Grid.Row="0" Background="{DynamicResource SurfaceBase}" Height="42"
             MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
         <TextBlock Text="Settings" Margin="16,0" VerticalAlignment="Center"
+                   FontFamily="Segoe UI Variable Display, Segoe UI"
                    FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
         <Button x:Name="CloseButton" Style="{StaticResource CloseIconButton}"
                 Content="&#xE8BB;" ToolTip="Close" AutomationProperties.Name="Close settings"
                 HorizontalAlignment="Right" Margin="0,0,5,0" Click="CloseButton_Click" />
       </Grid>
 
-      <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto"
+      <!-- Segmented 3-tab inspector strip -->
+      <Border Grid.Row="1" Background="{DynamicResource SurfaceBase}"
+              BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1"
+              Padding="20,6,20,10">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="6" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="6" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <ToggleButton x:Name="AppearanceTabButton" Grid.Column="0" Style="{StaticResource PresetToggle}"
+                        Margin="0" IsChecked="True" Content="Appearance" Click="SettingsTab_Click" Tag="appearance"
+                        ToolTip="Theme, accent color, reach, and corners"
+                        AutomationProperties.Name="Appearance tab" />
+          <ToggleButton x:Name="StageTabButton" Grid.Column="2" Style="{StaticResource PresetToggle}"
+                        Margin="0" Content="Popout &amp; Stage" Click="SettingsTab_Click" Tag="stage"
+                        ToolTip="Popout presentation, auto-hide timing, and opacity"
+                        AutomationProperties.Name="Popout and Stage tab" />
+          <ToggleButton x:Name="PrivacyTabButton" Grid.Column="4" Style="{StaticResource PresetToggle}"
+                        Margin="0" Content="Privacy" Click="SettingsTab_Click" Tag="privacy"
+                        ToolTip="Reset app settings or clear browser session data"
+                        AutomationProperties.Name="Privacy tab" />
+        </Grid>
+      </Border>
+
+      <ScrollViewer x:Name="SettingsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto"
                     HorizontalScrollBarVisibility="Disabled" CanContentScroll="False"
                     Focusable="False">
       <StackPanel Margin="20">
 
+        <StackPanel x:Name="AppearanceSectionPanel">
         <!-- Appearance (overhaul Task 10): one theme preset + one shared accent replace the separate
              Pin/Fade color swatches. The accent drives Source Pin, Popout Pin, and Popout Fade. -->
-        <TextBlock x:Name="AppearanceSectionHeader" Text="Appearance" FontSize="16" FontWeight="SemiBold"
-                   Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,10" />
+        <Grid Margin="0,0,0,10">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <TextBlock x:Name="AppearanceSectionHeader" Text="Appearance"
+                     FontFamily="Segoe UI Variable Display, Segoe UI"
+                     FontSize="16" FontWeight="SemiBold"
+                     Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+          <Button x:Name="ResetPresetDefaultsButton" Grid.Column="1" Style="{StaticResource DarkButton}"
+                  Content="Reset to preset" Click="ResetPresetDefaultsButton_Click"
+                  ToolTip="Reset corners, intensity, fade delay, and opacity overrides to the active preset defaults"
+                  AutomationProperties.Name="Reset appearance overrides to preset defaults" />
+        </Grid>
 
         <TextBlock Text="Theme" FontSize="12" Foreground="{DynamicResource TextSecondary}"
                    Margin="0,0,0,6" />
@@ -240,33 +281,36 @@
                       AutomationProperties.Name="Use Focused overlay for new popouts" />
         <TextBlock Text="Fills new Popouts with the complete video without cropping and adds overlay controls."
                    TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}"
-                   Margin="0,6,0,12" />
-
-        <Border Height="1" Background="{DynamicResource BorderSubtle}" Margin="0,18" />
+                   Margin="0,6,0,4" />
+        </StackPanel>
 
         <!-- (removed) Playback section: embed Compact player dropped 2026-06 — embed-disabled
              videos break it for near-zero visible gain. New popouts are always Normal. -->
 
-        <!-- Advanced: fade/opacity/top-bar behavior tuning (overhaul Task 5; future reset-theme
-             defaults land here too). The opacity live-preview path (OpacitySlider_ValueChanged ->
-             OpacityPreviewChanged) survives the re-section untouched. -->
-        <TextBlock x:Name="AdvancedSectionHeader" Text="Advanced" FontSize="16" FontWeight="SemiBold"
+        <!-- Popout & Stage: fade/opacity/top-bar behavior tuning. -->
+        <StackPanel x:Name="AdvancedSectionPanel" Visibility="Collapsed">
+        <TextBlock x:Name="AdvancedSectionHeader" Text="Popout &amp; Stage"
+                   FontFamily="Segoe UI Variable Display, Segoe UI"
+                   FontSize="16" FontWeight="SemiBold"
                    Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,10" />
 
-        <TextBlock Text="Fade delay" FontSize="12" Foreground="{DynamicResource TextSecondary}"
+        <TextBlock Text="Auto-hide timing" FontSize="12" Foreground="{DynamicResource TextSecondary}"
                    Margin="0,0,0,6" />
+        <TextBlock Text="Controls hide 0.28s after the pointer leaves the Popout, or after this in-window pause."
+                   TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}"
+                   Margin="0,0,0,8" />
         <StackPanel Orientation="Horizontal">
           <ToggleButton x:Name="FadeDelayShortPreset" Style="{StaticResource PresetToggle}"
-                        Content="Short" Tag="1500" Click="FadeDelay_Click"
-                        ToolTip="Fade controls after 1.5 seconds"
+                        Content="Short (0.7s)" Tag="700" Click="FadeDelay_Click"
+                        ToolTip="Fade controls after 0.7 seconds"
                         AutomationProperties.Name="Fade delay Short" />
           <ToggleButton x:Name="FadeDelayNormalPreset" Style="{StaticResource PresetToggle}"
-                        Content="Normal" Tag="2500" Click="FadeDelay_Click"
-                        ToolTip="Fade controls after 2.5 seconds"
+                        Content="Normal (1.2s)" Tag="1200" Click="FadeDelay_Click"
+                        ToolTip="Fade controls after 1.2 seconds"
                         AutomationProperties.Name="Fade delay Normal" />
           <ToggleButton x:Name="FadeDelayLongPreset" Style="{StaticResource PresetToggle}"
-                        Content="Long" Tag="4000" Click="FadeDelay_Click"
-                        ToolTip="Fade controls after 4 seconds"
+                        Content="Long (2.2s)" Tag="2200" Click="FadeDelay_Click"
+                        ToolTip="Fade controls after 2.2 seconds"
                         AutomationProperties.Name="Fade delay Long" />
         </StackPanel>
 
@@ -274,7 +318,7 @@
              while the Popout implementation remains whole-window alpha. Sliders floor at 45%; values
              10-45% are honored only when hand-edited into settings.json (the explicit unlock). -->
         <TextBlock Text="Opacity" FontSize="12" Foreground="{DynamicResource TextSecondary}"
-                   Margin="0,12,0,6" />
+                   Margin="0,16,0,6" />
         <TextBlock Text="In use affects the Source top bar and whole Popout; idle affects only the whole Popout."
                    TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}"
                    Margin="0,0,0,6" />
@@ -311,21 +355,23 @@
                      Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
         </Grid>
 
-        <!-- Strip auto-hide (spec 7.2, Phase 4): selectable appearance behavior, default off.
+        <!-- Strip auto-hide (spec 7.2, Phase 4): selectable appearance behavior, default on.
              Only engages while the popout's Fade toggle is on (one idleness definition). -->
         <TextBlock Text="Popout top bar" FontSize="12" Foreground="{DynamicResource TextSecondary}"
-                   Margin="0,12,0,6" />
+                   Margin="0,16,0,6" />
         <ToggleButton x:Name="StripAutoHideToggle" Style="{StaticResource PresetToggle}"
                       MinWidth="150" HorizontalAlignment="Left"
                       Content="Auto-hide top bar" Click="StripAutoHideToggle_Click"
                       ToolTip="Collapse the popout's top bar while idle so the video fills the window; hover the top edge to bring it back"
                       AutomationProperties.Name="Auto-hide popout top bar" />
-
-        <Border Height="1" Background="{DynamicResource BorderSubtle}" Margin="0,18" />
+        </StackPanel>
 
         <!-- Privacy: distinct Reset app state vs Clear browser data wording/actions
              (REQ-PRIVACY-01/-02; text sourced from PrivacyService so tests pin it). -->
-        <TextBlock x:Name="PrivacySectionHeader" Text="Privacy" FontSize="16" FontWeight="SemiBold"
+        <StackPanel x:Name="PrivacySectionPanel" Visibility="Collapsed">
+        <TextBlock x:Name="PrivacySectionHeader" Text="Privacy"
+                   FontFamily="Segoe UI Variable Display, Segoe UI"
+                   FontSize="16" FontWeight="SemiBold"
                    Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,2" />
 
         <TextBlock x:Name="ResetDescriptionText" TextWrapping="Wrap" FontSize="12"
@@ -339,12 +385,13 @@
                    Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,8" />
         <Button x:Name="ClearBrowserDataButton" Style="{StaticResource DarkButton}"
                 HorizontalAlignment="Left" Click="ClearBrowserDataButton_Click" />
+        </StackPanel>
       </StackPanel>
       </ScrollViewer>
 
       <!-- Fixed footer: a visible affirmative "Done" (apply + close). Lives OUTSIDE SettingsScroll so it stays reachable at any scroll
            position; SurfaceBase + a top hairline pair it with the title bar as a matched action bar. -->
-      <Border Grid.Row="2" Background="{DynamicResource SurfaceBase}"
+      <Border Grid.Row="3" Background="{DynamicResource SurfaceBase}"
               BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="20,12">
         <Button x:Name="DoneButton" Style="{StaticResource AccentButton}"
                 Content="Done" MinWidth="96" HorizontalAlignment="Right"

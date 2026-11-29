@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.15.0 — 2026-11-29 (build 42)
+
+- **Obsidian Stage UI redesign:** Consolidated `MainWindow` into a unified `52 DIP` Studio Deck header with a Live Stage Monitor card in the Popout placeholder, added the `#E24A5B` Crimson accent preset and `#05070B` `PopoutHudBackground` token, upgraded `SettingsWindow` to a 3-tab segmented inspector (`Appearance` / `Stage` / `Privacy`) with `Reset to preset`, labeled `AccentColorPicker` RGB/HEX channels, and applied elevation-aware popup shadow margins.
+- **Popout fast auto-hide & live controls:** Tightened Fade delay presets to `700 / 1200 / 2200 ms`, added a `280 ms` pointer-leave fast-hide timer and `38 DIP` HUD strip with live `Standard ↔ Focused` toggle and 1-click `Save Profile`, reduced collapsed Popout resize inset to `6 DIP`, unlocked schema `3`/`4` fade preferences on schema `5` upgrade, and stopped persisting `FadeEnabled = false` from Popout session toggles.
+- **Profile & playlist reliability:** Preserved `index` and `start_radio=1` in YouTube target URLs, kept Profile commands active while Popout is open, prefilled stage titles with non-empty validation in scrollable `Prompt` dialogs, captured Popout `Topmost`/`Bounds` on quick-save and in `Edit Profile`, launched/retargeted Popout directly on Profile selection, and raised YouTube popup/overlay containers above `Focused` `#movie_player`.
 - An exact-source Stable publish now proves, before the test lane, that the source commit is already on origin's main line, so a Stable build can no longer be cut from an unmerged branch.
 
 ## 0.14.1 — 2026-10-25 (build 41)

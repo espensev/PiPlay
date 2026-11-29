@@ -1,8 +1,10 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using PiPlay.Controls;
+using PiPlay.Models;
 using PiPlay.Services;
 using PiPlay.Theme;
 
@@ -24,23 +26,40 @@ internal static class Prompt
     /// WPF test can assert the dark/borderless invariants without showing a modal.
     /// </summary>
     internal static Window BuildShell(Window? owner, string title, out StackPanel body)
+        => BuildShellCore(owner, title, out body, footerOut: null);
+
+    internal static Window BuildShell(Window? owner, string title, out StackPanel body, out Border footer)
     {
+        Border? capturedFooter = null;
+        var win = BuildShellCore(owner, title, out body, f => capturedFooter = f);
+        footer = capturedFooter!;
+        return win;
+    }
+
+    private static Window BuildShellCore(
+        Window? owner,
+        string title,
+        out StackPanel body,
+        Action<Border>? footerOut)
+    {
+        var maxHeight = Math.Max(420, SystemParameters.WorkArea.Height - 48);
         var win = new Window
         {
             Title = title,
             Owner = owner,
             Topmost = owner?.Topmost ?? false,
-            Width = 460,
+            Width = 480,
+            MaxHeight = maxHeight,
             SizeToContent = SizeToContent.Height,
             WindowStartupLocation = owner is null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
             ResizeMode = ResizeMode.NoResize,
             WindowStyle = WindowStyle.None,
             AllowsTransparency = false,
             ShowInTaskbar = false,
-            Background = Brush("AppBackground"),
             UseLayoutRounding = false,
             SnapsToDevicePixels = true,
         };
+        win.SetResourceReference(Control.BackgroundProperty, "AppBackground");
 
         // Same native corner shape as the themed owner windows (docs/Theme_Preset_Differences.md): without this,
         // a round/square theme would leave the prompt as the only differently-shaped dialog. And the
@@ -54,9 +73,10 @@ internal static class Prompt
 
         var root = new DockPanel();
 
-        var bar = new Grid { Height = 42, Background = Brush("SurfaceBase") };
+        var bar = new Grid { Height = 42 };
+        bar.SetResourceReference(Panel.BackgroundProperty, "SurfaceBase");
         bar.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) win.DragMove(); };
-        bar.Children.Add(new TextBlock
+        var titleText = new TextBlock
         {
             Text = title,
             Margin = new Thickness(16, 0, 0, 0),
@@ -64,8 +84,9 @@ internal static class Prompt
             HorizontalAlignment = HorizontalAlignment.Left,
             FontSize = 14,
             FontWeight = FontWeights.SemiBold,
-            Foreground = Brush("TextPrimary"),
-        });
+        };
+        titleText.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimary");
+        bar.Children.Add(titleText);
         var close = new Button
         {
             Style = Style("CloseIconButton"),
@@ -75,7 +96,7 @@ internal static class Prompt
             Margin = new Thickness(0, 0, 5, 0),
         };
         // Icon-only and code-built, so UIA would otherwise expose the bare glyph (REQ-UI-02).
-        System.Windows.Automation.AutomationProperties.SetName(close, "Close dialog");
+        AutomationProperties.SetName(close, "Close dialog");
         // Title-bar close behaves as Cancel: set DialogResult=false (which auto-closes the modal)
         // so ShowDialog() returns false, matching the IsCancel button. (Was win.Close() -> null.)
         close.Click += (_, _) => { win.DialogResult = false; };
@@ -83,8 +104,36 @@ internal static class Prompt
         DockPanel.SetDock(bar, Dock.Top);
         root.Children.Add(bar);
 
+        if (footerOut is not null)
+        {
+            var footer = new Border
+            {
+                BorderThickness = new Thickness(0, 1, 0, 0),
+                Padding = new Thickness(20, 12, 20, 12),
+            };
+            footer.SetResourceReference(Border.BackgroundProperty, "SurfaceBase");
+            footer.SetResourceReference(Border.BorderBrushProperty, "BorderSubtle");
+            DockPanel.SetDock(footer, Dock.Bottom);
+            root.Children.Add(footer);
+            footerOut(footer);
+        }
+
         body = new StackPanel { Margin = new Thickness(20) };
-        root.Children.Add(body);
+        if (footerOut is not null)
+        {
+            var scroll = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Focusable = false,
+                Content = body,
+            };
+            root.Children.Add(scroll);
+        }
+        else
+        {
+            root.Children.Add(body);
+        }
 
         win.Content = new Border
         {
@@ -165,8 +214,48 @@ internal static class Prompt
         return (combo, () => (combo.SelectedItem as ComboBoxItem)?.Tag as string);
     }
 
+    internal static (FrameworkElement Element, Func<bool?> SelectedTopmost) BuildTopmostPicker(bool? current)
+    {
+        ComboBoxItem Item(string text, bool? value) => new() { Content = text, Tag = value };
+        var useGlobal = Item("Use global default", null);
+        var pinned = Item("Pin Popout on top", true);
+        var unpinned = Item("Keep Popout unpinned", false);
+
+        var combo = new ComboBox { Style = Style("DarkComboBox"), Margin = new Thickness(0, 0, 0, 12) };
+        AutomationProperties.SetName(combo, "Popout pin override");
+        combo.Items.Add(useGlobal);
+        combo.Items.Add(pinned);
+        combo.Items.Add(unpinned);
+        combo.SelectedItem = current switch
+        {
+            true => pinned,
+            false => unpinned,
+            null => useGlobal,
+        };
+
+        return (combo, () => (combo.SelectedItem as ComboBoxItem)?.Tag as bool?);
+    }
+
+    internal static string FormatBoundsSummary(PlacementData? bounds)
+    {
+        if (bounds is null) return "Follows global Popout position";
+        var (w, h) = PlacementMath.ToDipSize(bounds);
+        return $"Saved stage: {w} × {h} DIP";
+    }
+
+    internal static bool ValidateRequiredName(string? input, out string trimmed)
+    {
+        trimmed = (input ?? string.Empty).Trim();
+        return trimmed.Length > 0;
+    }
+
     /// <summary>Themed text-input dialog (used for naming a profile). Returns null if cancelled.</summary>
-    public static string? AskText(Window owner, string title, string message, string initial = "")
+    public static string? AskText(
+        Window owner,
+        string title,
+        string message,
+        string initial = "",
+        bool requireNonEmpty = false)
     {
         var win = BuildShell(owner, title, out var body);
         body.Children.Add(new TextBlock
@@ -181,9 +270,19 @@ internal static class Prompt
         {
             Text = initial,
             Style = Style("DarkTextBox"),
-            Margin = new Thickness(0, 0, 0, 16),
+            Margin = new Thickness(0, 0, 0, 10),
         };
+        AutomationProperties.SetName(box, title);
         body.Children.Add(box);
+
+        var error = new TextBlock
+        {
+            Foreground = Brush("DangerPin"),
+            TextWrapping = TextWrapping.Wrap,
+            Visibility = Visibility.Collapsed,
+            Margin = new Thickness(0, 0, 0, 12),
+        };
+        body.Children.Add(error);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         var ok = new Button { Content = "Save", Style = Style("AccentButton"), MinWidth = 90, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
@@ -193,30 +292,39 @@ internal static class Prompt
         body.Children.Add(buttons);
 
         string? result = null;
-        ok.Click += (_, _) => { result = box.Text; win.DialogResult = true; };
+        box.TextChanged += (_, _) =>
+        {
+            if (error.Visibility == Visibility.Visible) error.Visibility = Visibility.Collapsed;
+        };
+        ok.Click += (_, _) =>
+        {
+            if (requireNonEmpty && !ValidateRequiredName(box.Text, out var trimmed))
+            {
+                error.Text = "Enter a profile name.";
+                error.Visibility = Visibility.Visible;
+                box.Focus();
+                return;
+            }
+
+            result = box.Text.Trim();
+            win.DialogResult = true;
+        };
         box.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
 
         return win.ShowDialog() == true ? result : null;
     }
 
     /// <summary>
-    /// Themed Name + URL profile editor (spec 17, Phase 2 edit path). Both fields are prefilled.
-    /// The URL is validated inline ("proactive validation UI"): an invalid URL or empty name shows
-    /// a themed error and keeps the dialog open instead of closing — so a broken edit fails
-    /// gracefully and is never saved. Returns the trimmed <c>(Name, Url)</c>, or null on cancel.
-    /// Name-collision policy is the caller's (ProfileService.Update + the overwrite prompt); this
-    /// dialog only validates the URL format, so it stays settings-agnostic. The playback-mode
-    /// override (spec 10, Phase 3) is carried through as the durable token (null / "normal" /
-    /// "compact"); normalization/precedence live in <see cref="PlaybackModePolicy"/>. The Popout
-    /// presentation override is a separate durable token (null / "standard" / "focused") owned by
-    /// <see cref="PopoutPresentationPolicy"/>.
+    /// Themed Name + URL + Popout overrides profile editor (spec 17, Phase 2 edit path).
+    /// Scrollable with a fixed footer so it fits comfortably at 125–150% DPI.
     /// </summary>
-    public static (string Name, string Url, string? Mode, string? Presentation, string? AccentColor)? EditProfile(
+    public static (string Name, string Url, string? Mode, string? Presentation, string? AccentColor, bool? Topmost, PlacementData? Bounds)? EditProfile(
         Window owner, string name, string url, string? mode, string? accentColor = null,
         string? fallbackAccentColor = null, Action<string>? accentPreview = null,
-        string? presentation = null)
+        string? presentation = null, bool? topmost = null,
+        PlacementData? currentBounds = null, PlacementData? capturableBounds = null)
     {
-        var win = BuildShell(owner, "Edit profile", out var body);
+        var win = BuildShell(owner, "Edit profile", out var body, out var footer);
 
         body.Children.Add(new TextBlock
         {
@@ -225,6 +333,7 @@ internal static class Prompt
             Margin = new Thickness(0, 0, 0, 4),
         });
         var nameBox = new TextBox { Text = name, Style = Style("DarkTextBox"), Margin = new Thickness(0, 0, 0, 12) };
+        AutomationProperties.SetName(nameBox, "Profile name");
         body.Children.Add(nameBox);
 
         body.Children.Add(new TextBlock
@@ -234,6 +343,7 @@ internal static class Prompt
             Margin = new Thickness(0, 0, 0, 4),
         });
         var urlBox = new TextBox { Text = url, Style = Style("DarkTextBox"), Margin = new Thickness(0, 0, 0, 12) };
+        AutomationProperties.SetName(urlBox, "Profile URL");
         body.Children.Add(urlBox);
 
         var (modePicker, selectedMode) = BuildModePicker(mode);
@@ -256,14 +366,78 @@ internal static class Prompt
             Margin = new Thickness(0, 0, 0, 4),
         });
         var (presentationPicker, selectedPresentation) = BuildPresentationPicker(presentation);
+        AutomationProperties.SetName(presentationPicker, "Popout presentation");
         body.Children.Add(presentationPicker);
+
+        body.Children.Add(new TextBlock
+        {
+            Text = "Popout pin",
+            Foreground = Brush("TextSecondary"),
+            Margin = new Thickness(0, 0, 0, 4),
+        });
+        var (topmostPicker, selectedTopmost) = BuildTopmostPicker(topmost);
+        body.Children.Add(topmostPicker);
+
+        body.Children.Add(new TextBlock
+        {
+            Text = "Popout stage position & size",
+            Foreground = Brush("TextSecondary"),
+            Margin = new Thickness(0, 0, 0, 4),
+        });
+        var editedBounds = PlacementMath.ForNextLaunch(currentBounds);
+        var boundsRow = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+        boundsRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        boundsRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        boundsRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var boundsSummary = new TextBlock
+        {
+            Text = FormatBoundsSummary(editedBounds),
+            Foreground = Brush("TextPrimary"),
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        boundsRow.Children.Add(boundsSummary);
+        if (capturableBounds is not null)
+        {
+            var captureBtn = new Button
+            {
+                Content = "Capture Popout",
+                Style = Style("DarkButton"),
+                Margin = new Thickness(8, 0, 0, 0),
+                ToolTip = "Save the open Popout window's current desktop position and size",
+            };
+            AutomationProperties.SetName(captureBtn, "Capture open Popout position and size");
+            Grid.SetColumn(captureBtn, 1);
+            captureBtn.Click += (_, _) =>
+            {
+                editedBounds = PlacementMath.ForNextLaunch(capturableBounds);
+                boundsSummary.Text = FormatBoundsSummary(editedBounds);
+            };
+            boundsRow.Children.Add(captureBtn);
+        }
+        var clearBoundsBtn = new Button
+        {
+            Content = "Reset",
+            Style = Style("DarkButton"),
+            Margin = new Thickness(8, 0, 0, 0),
+            ToolTip = "Clear saved position and size so this profile uses the global Popout layout",
+        };
+        AutomationProperties.SetName(clearBoundsBtn, "Reset saved Popout position and size");
+        Grid.SetColumn(clearBoundsBtn, 2);
+        clearBoundsBtn.Click += (_, _) =>
+        {
+            editedBounds = null;
+            boundsSummary.Text = FormatBoundsSummary(null);
+        };
+        boundsRow.Children.Add(clearBoundsBtn);
+        body.Children.Add(boundsRow);
 
         var useAccent = new CheckBox
         {
             Content = "Profile color",
             IsChecked = accentColor is not null,
             Foreground = Brush("TextPrimary"),
-            Margin = new Thickness(0, 12, 0, 8),
+            Margin = new Thickness(0, 6, 0, 8),
             ToolTip = "Use a custom identity color for this profile",
         };
         body.Children.Add(useAccent);
@@ -281,7 +455,7 @@ internal static class Prompt
             Foreground = Brush("DangerPin"),
             TextWrapping = TextWrapping.Wrap,
             Visibility = Visibility.Collapsed,
-            Margin = new Thickness(0, 0, 0, 12),
+            Margin = new Thickness(0, 0, 0, 4),
         };
         body.Children.Add(error);
 
@@ -290,7 +464,7 @@ internal static class Prompt
         var cancel = new Button { Content = "Cancel", Style = Style("DarkButton"), MinWidth = 90, IsCancel = true };
         buttons.Children.Add(ok);
         buttons.Children.Add(cancel);
-        body.Children.Add(buttons);
+        footer.Child = buttons;
 
         void UpdateAccentSaveState()
         {
@@ -319,7 +493,7 @@ internal static class Prompt
         };
         UpdateAccentSaveState();
 
-        (string Name, string Url, string? Mode, string? Presentation, string? AccentColor)? result = null;
+        (string Name, string Url, string? Mode, string? Presentation, string? AccentColor, bool? Topmost, PlacementData? Bounds)? result = null;
         ok.Click += (_, _) =>
         {
             var trimmedName = nameBox.Text.Trim();
@@ -346,7 +520,7 @@ internal static class Prompt
                 return;
             }
 
-            result = (trimmedName, urlBox.Text.Trim(), selectedMode(), selectedPresentation(), editedAccent);
+            result = (trimmedName, urlBox.Text.Trim(), selectedMode(), selectedPresentation(), editedAccent, selectedTopmost(), editedBounds);
             win.DialogResult = true;
         };
         nameBox.Loaded += (_, _) => { nameBox.Focus(); nameBox.SelectAll(); };

@@ -45,6 +45,10 @@
                 AutomationProperties.Name="Accent brightness" />
 
         <Grid Margin="0,10,0,0">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="8" />
@@ -52,23 +56,35 @@
             <ColumnDefinition Width="8" />
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
-          <TextBox x:Name="RInput" Grid.Column="0" Style="{StaticResource DarkTextBox}"
+          <TextBlock Grid.Row="0" Grid.Column="0" Text="R" FontSize="10" Foreground="{DynamicResource TextSecondary}" Margin="2,0,0,2" />
+          <TextBlock Grid.Row="0" Grid.Column="2" Text="G" FontSize="10" Foreground="{DynamicResource TextSecondary}" Margin="2,0,0,2" />
+          <TextBlock Grid.Row="0" Grid.Column="4" Text="B" FontSize="10" Foreground="{DynamicResource TextSecondary}" Margin="2,0,0,2" />
+          <TextBox x:Name="RInput" Grid.Row="1" Grid.Column="0" Style="{StaticResource DarkTextBox}"
+                   FontFamily="Cascadia Mono, Consolas, Segoe UI"
                    TextChanged="RgbInput_TextChanged" ToolTip="Red channel 0-255"
                    AutomationProperties.Name="Red channel" />
-          <TextBox x:Name="GInput" Grid.Column="2" Style="{StaticResource DarkTextBox}"
+          <TextBox x:Name="GInput" Grid.Row="1" Grid.Column="2" Style="{StaticResource DarkTextBox}"
+                   FontFamily="Cascadia Mono, Consolas, Segoe UI"
                    TextChanged="RgbInput_TextChanged" ToolTip="Green channel 0-255"
                    AutomationProperties.Name="Green channel" />
-          <TextBox x:Name="BInput" Grid.Column="4" Style="{StaticResource DarkTextBox}"
+          <TextBox x:Name="BInput" Grid.Row="1" Grid.Column="4" Style="{StaticResource DarkTextBox}"
+                   FontFamily="Cascadia Mono, Consolas, Segoe UI"
                    TextChanged="RgbInput_TextChanged" ToolTip="Blue channel 0-255"
                    AutomationProperties.Name="Blue channel" />
         </Grid>
 
-        <TextBox x:Name="HexInput" Style="{StaticResource DarkTextBox}" Margin="0,8,0,0"
-                 TextChanged="HexInput_TextChanged" ToolTip="Hex accent color"
-                 AutomationProperties.Name="Hex accent color" />
-
-        <Grid Margin="0,8,0,0">
-          <Border x:Name="PreviewSwatch" Width="26" Height="26"
+        <TextBlock Text="HEX" FontSize="10" Foreground="{DynamicResource TextSecondary}" Margin="2,8,0,2" />
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="8" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <TextBox x:Name="HexInput" Grid.Column="0" Style="{StaticResource DarkTextBox}"
+                   FontFamily="Cascadia Mono, Consolas, Segoe UI"
+                   TextChanged="HexInput_TextChanged" ToolTip="Hex accent color"
+                   AutomationProperties.Name="Hex accent color" />
+          <Border x:Name="PreviewSwatch" Grid.Column="2" Width="30" Height="30"
                   CornerRadius="{DynamicResource RadiusSwatch}"
                   BorderBrush="{DynamicResource BorderStrong}" BorderThickness="1"
                   ToolTip="Stored color; very dark chrome cues are lifted for visibility"

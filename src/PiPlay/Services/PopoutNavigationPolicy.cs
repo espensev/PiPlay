@@ -23,9 +23,13 @@ public enum PopoutNewWindowAction
 /// </summary>
 public static class PopoutNavigationPolicy
 {
-    public static PopoutNewWindowAction DecideNewWindow(string? uri, out YouTubeTarget? target)
+    public static PopoutNewWindowAction DecideNewWindow(
+        string? uri,
+        out YouTubeTarget? target,
+        bool allowPlaylistPages = false)
     {
-        if (YouTubeUrlHelper.TryParse(uri, out var parsed) && !string.IsNullOrEmpty(parsed.VideoId))
+        if (YouTubeUrlHelper.TryParse(uri, out var parsed)
+            && (!string.IsNullOrEmpty(parsed.VideoId) || (allowPlaylistPages && parsed.IsPlaylistOnly)))
         {
             target = parsed;
             return PopoutNewWindowAction.RetargetInPlace;

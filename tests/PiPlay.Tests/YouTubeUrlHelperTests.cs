@@ -233,4 +233,31 @@ public class YouTubeUrlHelperTests
     {
         Assert.Equal(expected, YouTubeUrlHelper.IsWatchUrl(url));
     }
+
+    [Fact]
+    public void Start_radio_and_index_survive_watch_roundtrip()
+    {
+        Assert.True(YouTubeUrlHelper.TryParse(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ&start_radio=1&index=4",
+            out var target));
+        Assert.True(target.StartRadio);
+        Assert.Equal(4, target.PlaylistIndex);
+        Assert.Equal(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ&index=4&start_radio=1",
+            YouTubeUrlHelper.BuildWatchUrl(target));
+    }
+
+    [Theory]
+    [InlineData("https://www.youtube.com/", true)]
+    [InlineData("https://music.youtube.com/library/playlists", true)]
+    [InlineData("https://www.youtube.com/@SomeCreator", true)]
+    [InlineData("https://www.youtube.com/results?search_query=lofi", true)]
+    [InlineData("https://www.youtube.com/watch?v=dQw4w9WgXcQ", true)]
+    [InlineData("https://example.com/watch?v=dQw4w9WgXcQ", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void IsSupportedProfileUrl_allows_first_party_youtube_pages_only(string? url, bool expected)
+    {
+        Assert.Equal(expected, YouTubeUrlHelper.IsSupportedProfileUrl(url, out _));
+    }
 }
