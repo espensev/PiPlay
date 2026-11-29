@@ -50,4 +50,16 @@ public class PopoutNavigationPolicyTests
         Assert.Equal(PopoutNewWindowAction.OpenExternal, action);
         Assert.Null(target);
     }
+
+    [Theory]
+    [InlineData("https://www.youtube.com/playlist?list=PL123abc")]
+    [InlineData("https://music.youtube.com/playlist?list=OLAK5uy_abc")]
+    public void Playlist_pages_stay_in_place_only_when_allowed(string uri)
+    {
+        var action = PopoutNavigationPolicy.DecideNewWindow(uri, out var target, allowPlaylistPages: true);
+
+        Assert.Equal(PopoutNewWindowAction.RetargetInPlace, action);
+        Assert.NotNull(target);
+        Assert.True(target!.IsPlaylistOnly);
+    }
 }

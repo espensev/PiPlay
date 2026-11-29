@@ -271,6 +271,57 @@ public partial class SettingsWindow : Window
         ThemePreviewChanged?.Invoke();
     }
 
+    private void SettingsTab_Click(object sender, RoutedEventArgs e)
+    {
+        var tab = (((FrameworkElement)sender).Tag as string) ?? "appearance";
+        SelectSettingsTab(tab);
+    }
+
+    internal void SelectSettingsTab(string tab)
+    {
+        AppearanceTabButton.IsChecked = tab == "appearance";
+        StageTabButton.IsChecked = tab == "stage";
+        PrivacyTabButton.IsChecked = tab == "privacy";
+
+        AppearanceSectionPanel.Visibility = tab == "appearance" ? Visibility.Visible : Visibility.Collapsed;
+        AdvancedSectionPanel.Visibility = tab == "stage" ? Visibility.Visible : Visibility.Collapsed;
+        PrivacySectionPanel.Visibility = tab == "privacy" ? Visibility.Visible : Visibility.Collapsed;
+        SettingsScroll.ScrollToTop();
+    }
+
+    private void ResetPresetDefaultsButton_Click(object sender, RoutedEventArgs e)
+    {
+        var preset = ThemeCatalog.PresetFor(ThemeId);
+        if (_accentFollowsThemePreset)
+            AccentColor = ThemeCatalog.NormalizeAccentColor(preset.DefaultAccentColor);
+        AccentIntensity = ThemeCatalog.DefaultAccentIntensity;
+        CornerStyle = ThemeCatalog.DefaultCornerStyle;
+        FadeIdleDelayMs = ThemeCatalog.FadeDelayMillisecondsForPreset(preset.DefaultFadeDelayPreset);
+        StripAutoHideOverride = null;
+        ActiveOpacityOverride = null;
+        IdleOpacityOverride = null;
+
+        _seedingAccentPicker = true;
+        AccentPicker.SelectedColor = AccentColor;
+        _seedingAccentPicker = false;
+        _seedingAccentIntensity = true;
+        AccentIntensitySlider.Value = AccentIntensity;
+        _seedingAccentIntensity = false;
+        UpdateAccentIntensityValueText();
+        StripAutoHideToggle.IsChecked = StripAutoHide;
+        _seedingOpacitySliders = true;
+        ActiveOpacitySlider.Value = DisplayPercent(ConstantWindowOpacity);
+        IdleOpacitySlider.Value = DisplayPercent(IdleWindowOpacity);
+        _seedingOpacitySliders = false;
+        UpdateOpacityValueTexts();
+
+        AppearanceChanged = true;
+        ApplyAppearanceSelections();
+        ApplyOwnCornerMode();
+        OpacityPreviewChanged?.Invoke(ConstantWindowOpacity, IdleWindowOpacity);
+        ThemePreviewChanged?.Invoke();
+    }
+
     private void FocusedOverlayToggle_Click(object sender, RoutedEventArgs e)
     {
         FocusedPresentation = FocusedOverlayToggle.IsChecked == true;

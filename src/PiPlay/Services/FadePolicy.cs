@@ -9,17 +9,20 @@ namespace PiPlay.Services;
 public static class FadePolicy
 {
     /// <summary>Idle delay before the controls fade out, in milliseconds.</summary>
-    public const int IdleDelayMs = 2500;
+    public const int IdleDelayMs = 1200;
+
+    /// <summary>Delay after the pointer leaves the Popout window before controls hide, in milliseconds.</summary>
+    public const int PointerLeaveDelayMs = 280;
 
     /// <summary>Opacity animation duration for show/hide, in milliseconds.</summary>
-    public const int FadeDurationMs = 150;
+    public const int FadeDurationMs = 140;
 
     /// <summary>
     /// Height of the top-edge hover band, in DIPs, that reveals a height-collapsed chrome strip
-    /// (Phase 4 strip auto-hide). Half the strip height: generous enough to hit at speed, small
-    /// enough that normal interaction with the video never reveals by accident.
+    /// (Phase 4 strip auto-hide). Begins inside the 6 DIP resize perimeter so top-edge sizing
+    /// stays clean while hovering just below it reveals the HUD.
     /// </summary>
-    public const int TopEdgeRevealBandDip = 16;
+    public const int TopEdgeRevealBandDip = 20;
 
     /// <summary>
     /// Whether the chrome strip should be hidden right now.

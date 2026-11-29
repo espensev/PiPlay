@@ -69,6 +69,9 @@ public class ThemeCatalogTests
     }
 
     [Theory]
+    [InlineData(700, "short")]
+    [InlineData(1200, "normal")]
+    [InlineData(2200, "long")]
     [InlineData(1500, "short")]
     [InlineData(2500, "normal")]
     [InlineData(4000, "long")]
@@ -76,7 +79,8 @@ public class ThemeCatalogTests
     public void Fade_delay_preset_maps_existing_millisecond_values(int milliseconds, string expected)
     {
         Assert.Equal(expected, ThemeCatalog.FadeDelayPresetForMilliseconds(milliseconds));
-        Assert.Equal(milliseconds == 777 ? 2500 : milliseconds, ThemeCatalog.FadeDelayMillisecondsForPreset(expected));
+        Assert.Equal(expected switch { "short" => 700, "long" => 2200, _ => 1200 },
+            ThemeCatalog.FadeDelayMillisecondsForPreset(expected));
     }
 
     // --- Visual token sets: radii + native corner mode (docs/Theme_Preset_Differences.md) ---

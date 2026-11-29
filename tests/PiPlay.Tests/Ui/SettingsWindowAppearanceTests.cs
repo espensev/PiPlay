@@ -15,11 +15,11 @@ public class SettingsWindowAppearanceTests : IDisposable
     public void SettingsWindow_reflects_and_updates_theme_and_accent_input() => StaTestThread.Invoke(() =>
     {
         var w = new SettingsWindow(isBrowserReady: true, themeId: "soft-glass", accentColor: "#38D996",
-            fadeIdleDelayMs: 4000);
+            fadeIdleDelayMs: 2200);
 
         Assert.Equal("soft-glass", w.ThemeId);
         Assert.Equal("#38D996", w.AccentColor);
-        Assert.Equal(4000, w.FadeIdleDelayMs);
+        Assert.Equal(2200, w.FadeIdleDelayMs);
         Assert.True(((ToggleButton)w.FindName("ThemeSoftGlassPreset")!).IsChecked);
         Assert.Equal("#38D996", ((AccentColorPicker)w.FindName("AccentPicker")!).SelectedColor);
         Assert.True(((ToggleButton)w.FindName("FadeDelayLongPreset")!).IsChecked);
@@ -30,7 +30,7 @@ public class SettingsWindowAppearanceTests : IDisposable
 
         Assert.True(w.AppearanceChanged);
         Assert.Equal("#9E84F0", w.AccentColor);
-        Assert.Equal(1500, w.FadeIdleDelayMs);
+        Assert.Equal(700, w.FadeIdleDelayMs);
         Assert.Equal("#9E84F0", ((AccentColorPicker)w.FindName("AccentPicker")!).SelectedColor);
         Assert.True(((ToggleButton)w.FindName("FadeDelayShortPreset")!).IsChecked);
 
@@ -60,7 +60,7 @@ public class SettingsWindowAppearanceTests : IDisposable
     {
         var w = new SettingsWindow(isBrowserReady: true, themeId: "sharp-dark",
             accentColor: ThemeCatalog.DefaultAccentColor,
-            fadeIdleDelayMs: 1500, activeOpacityOverride: 1.0, idleOpacityOverride: 1.0,
+            fadeIdleDelayMs: 700, activeOpacityOverride: 1.0, idleOpacityOverride: 1.0,
             stripAutoHideOverride: true, cornerStyle: "square");
         var previews = 0;
         w.ThemePreviewChanged += () => previews++;
@@ -271,6 +271,41 @@ public class SettingsWindowAppearanceTests : IDisposable
             Assert.True(glassCard.IsChecked);
             AssertCardVisuals(glassBd);
         });
+
+    [Fact]
+    public void SettingsWindow_tabs_switch_sections_and_reset_preset_clears_overrides() => StaTestThread.Invoke(() =>
+    {
+        var w = new SettingsWindow(isBrowserReady: true, themeId: "minimal",
+            fadeIdleDelayMs: 700, activeOpacityOverride: 0.65, idleOpacityOverride: 0.55,
+            stripAutoHideOverride: false, cornerStyle: "square");
+
+        var appearanceTab = (ToggleButton)w.FindName("AppearanceTabButton")!;
+        var stageTab = (ToggleButton)w.FindName("StageTabButton")!;
+        var privacyTab = (ToggleButton)w.FindName("PrivacyTabButton")!;
+        var appearancePanel = (UIElement)w.FindName("AppearanceSectionPanel")!;
+        var stagePanel = (UIElement)w.FindName("AdvancedSectionPanel")!;
+        var privacyPanel = (UIElement)w.FindName("PrivacySectionPanel")!;
+
+        Assert.True(appearanceTab.IsChecked);
+        Assert.Equal(Visibility.Visible, appearancePanel.Visibility);
+        Assert.Equal(Visibility.Collapsed, stagePanel.Visibility);
+
+        stageTab.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Assert.True(stageTab.IsChecked);
+        Assert.Equal(Visibility.Visible, stagePanel.Visibility);
+        Assert.Equal(Visibility.Collapsed, appearancePanel.Visibility);
+
+        privacyTab.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Assert.True(privacyTab.IsChecked);
+        Assert.Equal(Visibility.Visible, privacyPanel.Visibility);
+        Assert.Equal(Visibility.Collapsed, stagePanel.Visibility);
+
+        ((Button)w.FindName("ResetPresetDefaultsButton")!).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Assert.Null(w.StripAutoHideOverride);
+        Assert.Null(w.ActiveOpacityOverride);
+        Assert.Null(w.IdleOpacityOverride);
+        Assert.Equal(ThemeCatalog.DefaultCornerStyle, w.CornerStyle);
+    });
 
     public void Dispose() => StaTestThread.Invoke(() =>
     {

@@ -24,7 +24,8 @@ public partial class MainWindow : Window
     private const string GlyphRestore = "";
     private const string GlyphPopOut = "\uE8A7";
     private const string GlyphBringBack = "\uE73F";
-    private const double CompactToolbarThreshold = 940;
+    private const double CompactToolbarThreshold = 980;
+    private const double NarrowTitleCollapseThreshold = 840;
 
     private readonly SettingsService _settingsService = new();
     private AppSettings _settings;
@@ -32,7 +33,9 @@ public partial class MainWindow : Window
     private bool _browserReady;
     private bool _placementRestored;
     private bool _loadingProfiles;
+    private bool _savingProfile;
     private string? _pendingUrl;
+    private string? _pendingProfilePlaylistPopoutId;
 
     // Video Popout lifecycle state (spec 13).
     private bool _popoutInProgress;
@@ -291,6 +294,20 @@ public partial class MainWindow : Window
 
     private async void Core_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
+        if (!string.IsNullOrEmpty(_pendingProfilePlaylistPopoutId))
+        {
+            var pendingPlaylistId = _pendingProfilePlaylistPopoutId;
+            _pendingProfilePlaylistPopoutId = null;
+            if (e.IsSuccess && Browser.CoreWebView2 is { } core &&
+                YouTubeUrlHelper.TryParse(core.Source, out var currentTarget) &&
+                currentTarget.IsPlaylistOnly &&
+                string.Equals(currentTarget.PlaylistId, pendingPlaylistId, StringComparison.Ordinal))
+            {
+                await StartVideoPopoutAsync();
+                return;
+            }
+        }
+
         if (_pendingReturnReplay is null) return;
         if (!e.IsSuccess)
         {
@@ -519,6 +536,9 @@ public partial class MainWindow : Window
     internal void ApplySourceToolbarLayout(double width)
     {
         var compact = width > 0 && width < CompactToolbarThreshold;
+        var hideTitle = width > 0 && width < NarrowTitleCollapseThreshold;
+        TitleText.Visibility = hideTitle ? Visibility.Collapsed : Visibility.Visible;
+        ProfilesCombo.Width = compact ? 128 : 168;
         PopOutButtonText.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         PopOutButtonIcon.Margin = compact ? new Thickness(0) : new Thickness(0, 0, 8, 0);
         if (compact)
@@ -533,7 +553,7 @@ public partial class MainWindow : Window
 
     private void ProfileActionsButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!SourceCommandsAvailable) return;
+        if (!ProfileCommandsAvailable) return;
         UpdateProfileCommandState();
         ProfileActionsMenu.PlacementTarget = ProfileActionsButton;
         ProfileActionsMenu.Placement = PlacementMode.Bottom;
@@ -795,26 +815,34 @@ public partial class MainWindow : Window
         !_clearingBrowserData && !_mainWindowClosing &&
         RuntimeErrorPanel.Visibility != Visibility.Visible;
 
-    /// <summary>Hidden Source content cannot keep accepting navigation or profile commands.</summary>
+    private bool ProfileCommandsAvailable =>
+        !_returnInProgress && !_popoutInProgress &&
+        !_clearingBrowserData && !_mainWindowClosing &&
+        RuntimeErrorPanel.Visibility != Visibility.Visible;
+
+    /// <summary>Hidden Source content cannot keep accepting navigation, while Profiles stay usable.</summary>
     private void UpdateSourceCommandAvailability()
     {
         var enabled = SourceCommandsAvailable;
+        var profileEnabled = ProfileCommandsAvailable;
         SourceNavigationGroup.IsEnabled = enabled;
-        SourceProfileGroup.IsEnabled = enabled;
+        SourceProfileGroup.IsEnabled = profileEnabled;
         BackButton.IsEnabled = enabled && (_canGoBackForTests ?? (Browser.CoreWebView2?.CanGoBack ?? false));
         ReloadButton.IsEnabled = enabled;
         HomeButton.IsEnabled = enabled;
         UrlBox.IsEnabled = enabled;
-        ProfilesCombo.IsEnabled = enabled;
-        ProfileActionsButton.IsEnabled = enabled;
-        SaveProfileMenuItem.IsEnabled = enabled;
+        ProfilesCombo.IsEnabled = profileEnabled;
+        SaveProfileButton.IsEnabled = profileEnabled;
+        ProfileActionsButton.IsEnabled = profileEnabled;
+        SaveProfileMenuItem.IsEnabled = profileEnabled;
+        PlaceholderSaveProfileButton.IsEnabled = profileEnabled;
         AutoToggle.IsEnabled = enabled;
 
-        var hasProfile = enabled && ProfilesCombo.SelectedItem is Profile;
+        var hasProfile = profileEnabled && ProfilesCombo.SelectedItem is Profile;
         EditProfileMenuItem.IsEnabled = hasProfile;
         ClearProfileMenuItem.IsEnabled = hasProfile;
         DeleteProfileMenuItem.IsEnabled = hasProfile;
-        if (!enabled) ProfileActionsMenu.IsOpen = false;
+        if (!profileEnabled) ProfileActionsMenu.IsOpen = false;
         SettingsButton.IsEnabled = !_returnInProgress && !_privacyActionInProgress && !_mainWindowClosing;
     }
 
@@ -827,6 +855,7 @@ public partial class MainWindow : Window
         if (_loadingProfiles) return;
         if (ProfilesCombo.SelectedItem is not Profile profile)
         {
+            _pendingProfilePlaylistPopoutId = null;
             ProfileAccentService.ClearActiveProfile(_settings);
             ApplyResolvedAccent();
             ApplyTopmost(_settings.MainWindow.Topmost);
@@ -838,50 +867,157 @@ public partial class MainWindow : Window
         ApplyResolvedAccent();
         _settingsService.Save(_settings);
         ApplyTopmost(profile.Topmost ?? _settings.MainWindow.Topmost);
-        NavigateInternal(profile.Url);
-    }
 
-    private void ClearProfileButton_Click(object sender, RoutedEventArgs e) => ProfilesCombo.SelectedItem = null;
-
-    private void SaveProfileButton_Click(object sender, RoutedEventArgs e)
-    {
-        var currentUrl = Browser.CoreWebView2?.Source ?? _settings.LastUrl;
-        var (ok, error) = ProfileService.ValidateUrl(currentUrl);
-        if (!ok)
+        if (_player is not null)
         {
-            Prompt.ShowInfo(this, "Save profile", error!);
-            return;
-        }
-
-        var name = Prompt.AskText(this, "Save profile", "Name this profile:");
-        if (string.IsNullOrWhiteSpace(name)) return;
-        name = name.Trim();
-
-        var existing = ProfileService.Find(_settings, name);
-        if (existing is not null)
-        {
-            if (!Prompt.AskConfirm(this, "Overwrite profile?",
-                    $"A profile named \"{name}\" already exists. Overwrite it?", "Overwrite"))
+            if (YouTubeUrlHelper.TryParse(profile.Url, out var playerTarget)
+                && PopoutLaunchPolicy.IsLaunchableTarget(playerTarget))
             {
+                var (popoutTopmost, _, popoutPlacement) = ProfileService.ResolveLaunchOverrides(
+                    profile, playerTarget.VideoId, _settings.Player, playerTarget.PlaylistId);
+                var presentationOverride = ResolveActiveProfilePresentation(
+                    playerTarget.VideoId, playerTarget.PlaylistId);
+                var effectivePresentation = presentationOverride is null
+                    ? (PopoutPresentation?)null
+                    : PopoutPresentationPolicy.ResolveEffectivePresentation(
+                        presentationOverride, _settings.Player.FocusedPresentation);
+                PlaceholderTitleText.Text = profile.Name;
+                _player.SetStageTitle(profile.Name);
+                _player.RetargetInPlace(playerTarget, popoutTopmost, popoutPlacement, effectivePresentation);
                 return;
             }
         }
 
-        var defaultAccent = ProfileAccentService.PickDistinctProfileAccent(_settings, EffectiveAccentColor);
-        var saved = ProfileService.CreateQuickSaveProfile(existing, name, currentUrl, Topmost, defaultAccent);
-        ProfileService.Save(_settings, saved);
-        ProfileAccentService.SetActiveProfile(_settings, saved);
-        _settingsService.Save(_settings);
-        LoadProfilesIntoCombo();
-        Log.Info("Profile saved.");
+        _pendingProfilePlaylistPopoutId = null;
+        NavigateInternal(profile.Url);
+
+        if (_browserReady && _player is null &&
+            YouTubeUrlHelper.TryParse(profile.Url, out var launchTarget) &&
+            PopoutLaunchPolicy.IsLaunchableTarget(launchTarget))
+        {
+            if (!launchTarget.IsPlaylistOnly && !string.IsNullOrEmpty(launchTarget.VideoId))
+            {
+                _ = StartVideoPopoutAsync(launchTarget);
+            }
+            else if (launchTarget.IsPlaylistOnly && !string.IsNullOrEmpty(launchTarget.PlaylistId))
+            {
+                _pendingProfilePlaylistPopoutId = launchTarget.PlaylistId;
+            }
+        }
+    }
+
+    private void ClearProfileButton_Click(object sender, RoutedEventArgs e) => ProfilesCombo.SelectedItem = null;
+
+    private async void SaveProfileButton_Click(object sender, RoutedEventArgs e) =>
+        await SaveProfileCoreAsync(this);
+
+    private async void PlaceholderSaveProfileButton_Click(object sender, RoutedEventArgs e) =>
+        await SaveProfileCoreAsync(this);
+
+    private async void Player_SaveProfileRequested(object? sender, EventArgs e) =>
+        await SaveProfileCoreAsync(_player ?? (Window)this);
+
+    private async Task SaveProfileCoreAsync(Window dialogOwner)
+    {
+        if (_savingProfile || !ProfileCommandsAvailable) return;
+        _savingProfile = true;
+        try
+        {
+            string? candidateUrl;
+            string suggestedTitle;
+            bool profileTopmost;
+            PlacementData? profileBounds;
+
+            if (_player is not null)
+            {
+                candidateUrl = _player.CurrentLiveUrl;
+                if (!YouTubeUrlHelper.IsSupportedProfileUrl(candidateUrl, out _)
+                    && !string.IsNullOrEmpty(_player.ReturnVideoIdForTests))
+                {
+                    candidateUrl = YouTubeUrlHelper.BuildWatchUrl(new YouTubeTarget
+                    {
+                        VideoId = _player.ReturnVideoIdForTests,
+                        PlaylistId = _player.ReturnPlaylistIdForTests,
+                    });
+                }
+                suggestedTitle = PlayerWindow.CleanStageTitle(_player.CurrentDocumentTitle);
+                profileTopmost = _player.Topmost;
+                profileBounds = PlacementMath.ForNextLaunch(WindowPlacementService.TryCapture(_player))
+                    ?? _settings.Player.Placement;
+            }
+            else
+            {
+                var core = TryGetSourceCore();
+                candidateUrl = core?.Source ?? _settings.LastUrl;
+                if (core is not null && !YouTubeUrlHelper.TryParse(candidateUrl, out _))
+                {
+                    var canonical = await YouTubeDomBridge.ReadCanonicalUrlAsync(core);
+                    if (YouTubeUrlHelper.TryParse(canonical, out var canonicalTarget))
+                        candidateUrl = YouTubeUrlHelper.BuildWatchUrl(canonicalTarget);
+                }
+                suggestedTitle = PlayerWindow.CleanStageTitle(core?.DocumentTitle);
+                profileTopmost = _settings.Player.Topmost;
+                profileBounds = _settings.Player.Placement;
+            }
+
+            var (ok, error) = ProfileService.ValidateUrl(candidateUrl);
+            if (!ok || !YouTubeUrlHelper.IsSupportedProfileUrl(candidateUrl, out var normalizedUrl))
+            {
+                Prompt.ShowInfo(dialogOwner, "Save profile", error ?? "Enter a supported YouTube URL.");
+                return;
+            }
+
+            var name = Prompt.AskText(
+                dialogOwner,
+                "Save profile",
+                "Name this profile:",
+                initial: suggestedTitle,
+                requireNonEmpty: true);
+            if (string.IsNullOrWhiteSpace(name)) return;
+            name = name.Trim();
+
+            var existing = ProfileService.Find(_settings, name);
+            if (existing is not null)
+            {
+                if (!Prompt.AskConfirm(dialogOwner, "Overwrite profile?",
+                        $"A profile named \"{name}\" already exists. Overwrite it?", "Overwrite"))
+                {
+                    return;
+                }
+            }
+
+            var defaultAccent = ProfileAccentService.PickDistinctProfileAccent(_settings, EffectiveAccentColor);
+            var saved = ProfileService.CreateQuickSaveProfile(
+                existing, name, normalizedUrl, profileTopmost, defaultAccent, profileBounds);
+            ProfileService.Save(_settings, saved);
+            ProfileAccentService.SetActiveProfile(_settings, saved);
+            if (!_settingsService.Save(_settings))
+            {
+                Prompt.ShowInfo(dialogOwner, "Save profile",
+                    "PiPlay couldn't write settings.json to disk. Check folder permissions and try again.");
+                return;
+            }
+            LoadProfilesIntoCombo();
+            Log.Info("Profile saved.");
+        }
+        finally
+        {
+            _savingProfile = false;
+        }
     }
 
     private void EditProfileButton_Click(object sender, RoutedEventArgs e)
     {
         if (ProfilesCombo.SelectedItem is not Profile original) return;
 
-        var edited = Prompt.EditProfile(this, original.Name, original.Url, original.Mode, original.AccentColor,
-            EffectiveAccentColor, accentPreview: QueueAccentPreview, presentation: original.Presentation);
+        var capturableBounds = _player is not null
+            ? PlacementMath.ForNextLaunch(WindowPlacementService.TryCapture(_player))
+            : null;
+
+        var edited = Prompt.EditProfile(
+            this, original.Name, original.Url, original.Mode, original.AccentColor,
+            EffectiveAccentColor, accentPreview: QueueAccentPreview, presentation: original.Presentation,
+            topmost: original.Topmost, currentBounds: original.Bounds, capturableBounds: capturableBounds);
         CancelQueuedAccentPreview();
         if (edited is null)
         {
@@ -889,7 +1025,7 @@ public partial class MainWindow : Window
             return;   // cancelled (and an invalid edit never gets here)
         }
 
-        // Name, Url, and the Phase 3 playback Mode are editable; carry the other Phase 2 fields through.
+        // Name, Url, Mode, Presentation, Accent, Topmost, and Bounds are editable.
         var updated = new Profile
         {
             Name = edited.Value.Name,
@@ -897,9 +1033,9 @@ public partial class MainWindow : Window
             Mode = PlaybackModePolicy.NormalizeProfileMode(edited.Value.Mode),
             Presentation = PopoutPresentationPolicy.NormalizeProfilePresentation(edited.Value.Presentation),
             AccentColor = ProfileService.NormalizeAccentForStorage(edited.Value.AccentColor),
-            Topmost = original.Topmost,
+            Topmost = edited.Value.Topmost,
             FadeEnabled = original.FadeEnabled,
-            Bounds = original.Bounds,
+            Bounds = edited.Value.Bounds,
         };
 
         var outcome = ProfileService.Update(_settings, original.Name, updated);
@@ -1630,9 +1766,9 @@ public partial class MainWindow : Window
             // remain reserved data, but ResolveEffectivePopoutMode honors the compact-player
             // kill-switch, so new popouts force Normal while compact is disabled.
             var mode = PlaybackModePolicy.ResolveEffectivePopoutMode(
-                ResolveActiveProfileMode(target.VideoId), _settings.Player.CompactMode);
+                ResolveActiveProfileMode(target.VideoId, target.PlaylistId), _settings.Player.CompactMode);
             var presentation = PopoutPresentationPolicy.ResolveEffectivePresentation(
-                ResolveActiveProfilePresentation(target.VideoId), _settings.Player.FocusedPresentation);
+                ResolveActiveProfilePresentation(target.VideoId, target.PlaylistId), _settings.Player.FocusedPresentation);
             var launchSeconds = PopoutTargetResolver.ResolveLaunchSeconds(target, seconds);
             target.StartSeconds = launchSeconds;
             var popoutUrl = PlaybackModePolicy.BuildPopoutUrl(
@@ -1695,6 +1831,10 @@ public partial class MainWindow : Window
                 presentation: presentation);
             _player.PlayerClosed += Player_OnClosed;
             _player.SettingsRequested += Player_SettingsRequested;
+            _player.SaveProfileRequested += Player_SaveProfileRequested;
+            var stageTitle = PlayerWindow.CleanStageTitle(core.DocumentTitle);
+            PlaceholderTitleText.Text = string.IsNullOrEmpty(stageTitle) ? "Playing in Video Popout" : stageTitle;
+            _player.SetStageTitle(stageTitle);
             SuspendSourcePinForPopout();
             _player.Show();
 
@@ -1765,6 +1905,7 @@ public partial class MainWindow : Window
             _player = null;
             failedPlayer.PlayerClosed -= Player_OnClosed;
             failedPlayer.SettingsRequested -= Player_SettingsRequested;
+            failedPlayer.SaveProfileRequested -= Player_SaveProfileRequested;
             try { failedPlayer.Close(); } catch { /* ignore */ }
         }
         RestoreSourcePinAfterPopout();
@@ -1897,24 +2038,19 @@ public partial class MainWindow : Window
     /// profile's compact preference to an unrelated video. Null when no profile is selected, the
     /// profile carries no mode, or the popout target is not that profile's video.
     /// </summary>
-    private string? ResolveActiveProfileMode(string? targetVideoId)
+    private string? ResolveActiveProfileMode(string? targetVideoId, string? targetPlaylistId = null)
     {
         if (ProfilesCombo.SelectedItem is not Profile profile) return null;
-        var profileVideoId = YouTubeUrlHelper.TryParse(profile.Url, out var profileTarget)
-            ? profileTarget.VideoId
-            : null;
-        return PlaybackModePolicy.ResolveProfileOverride(profile.Mode, profileVideoId, targetVideoId);
+        if (!ProfileService.MatchesTarget(profile, targetVideoId, targetPlaylistId)) return null;
+        return PlaybackModePolicy.NormalizeProfileMode(profile.Mode);
     }
 
     /// <summary>Target-scoped profile override for the independent Popout presentation field.</summary>
-    private string? ResolveActiveProfilePresentation(string? targetVideoId)
+    private string? ResolveActiveProfilePresentation(string? targetVideoId, string? targetPlaylistId = null)
     {
         if (ProfilesCombo.SelectedItem is not Profile profile) return null;
-        var profileVideoId = YouTubeUrlHelper.TryParse(profile.Url, out var profileTarget)
-            ? profileTarget.VideoId
-            : null;
-        return PopoutPresentationPolicy.ResolveProfileOverride(
-            profile.Presentation, profileVideoId, targetVideoId);
+        if (!ProfileService.MatchesTarget(profile, targetVideoId, targetPlaylistId)) return null;
+        return PopoutPresentationPolicy.NormalizeProfilePresentation(profile.Presentation);
     }
 
     private static async Task<YouTubeTarget?> ResolvePopoutTargetAsync(CoreWebView2 core)
@@ -2028,9 +2164,9 @@ public partial class MainWindow : Window
         {
             _player = null;
 
-            // Persist Popout Player window state.
+            // Persist Popout Player window state. FadeEnabled stays true globally so a session-only
+            // FadeToggle click never strands future launches with a permanently pinned top bar.
             _settings.Player.Topmost = state.Topmost;
-            _settings.Player.FadeEnabled = state.FadeEnabled;
             if (state.Placement is not null)
             {
                 _settings.Player.Placement = state.Placement;

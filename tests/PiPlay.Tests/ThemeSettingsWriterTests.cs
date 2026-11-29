@@ -131,7 +131,7 @@ public class ThemeSettingsWriterTests
     {
         var settings = new AppSettings { Theme = new ThemeSettings { AccentIntensity = 0 } };
 
-        ThemeSettingsWriter.Apply(settings, "minimal", "#38D996", 1500, compactMode: false,
+        ThemeSettingsWriter.Apply(settings, "minimal", "#38D996", 700, compactMode: false,
             activeOpacityOverride: null, idleOpacityOverride: null, stripAutoHideOverride: null,
             cornerStyle: "theme");   // a preset switch: says nothing about the dial
 
@@ -143,7 +143,7 @@ public class ThemeSettingsWriterTests
     {
         var settings = new AppSettings();
 
-        ThemeSettingsWriter.Apply(settings, "sharp-dark", "#00D4FF", 1500, compactMode: true,
+        ThemeSettingsWriter.Apply(settings, "sharp-dark", "#00D4FF", 700, compactMode: true,
             activeOpacityOverride: 0.8, idleOpacityOverride: 5.0, stripAutoHideOverride: false,
             cornerStyle: "round");
 
@@ -153,7 +153,7 @@ public class ThemeSettingsWriterTests
         Assert.Null(settings.Theme.IdleWindowOpacity);
         Assert.Equal(false, settings.Theme.StripAutoHide);
         Assert.Equal("round", settings.Theme.CornerStyle);
-        Assert.Equal(1500, settings.Player.FadeIdleDelayMs);
+        Assert.Equal(700, settings.Player.FadeIdleDelayMs);
         Assert.Equal("short", settings.Theme.FadeDelayPreset);
         Assert.True(settings.Player.CompactMode);
         Assert.Equal(0.8, settings.Player.ConstantWindowOpacity);
@@ -167,7 +167,7 @@ public class ThemeSettingsWriterTests
     {
         var settings = new AppSettings();
 
-        ThemeSettingsWriter.Apply(settings, "HOLOGRAM", "a78bfa", 2500, compactMode: false,
+        ThemeSettingsWriter.Apply(settings, "HOLOGRAM", "a78bfa", 1200, compactMode: false,
             activeOpacityOverride: null, idleOpacityOverride: null, stripAutoHideOverride: null,
             cornerStyle: "dodecagon");
 

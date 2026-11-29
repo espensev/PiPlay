@@ -176,6 +176,7 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
     private readonly CoreWebView2 _core;
     private readonly string _nonce;
     private readonly PlayerFirstSurfaceAppearancePump _appearancePump;
+    private PlayerFirstSurfaceAppearance _latestAppearance;
     private ulong? _activeNavigationId;
     private int _documentGeneration;
     private string? _pendingDocumentToken;
@@ -191,6 +192,7 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
     {
         _core = core;
         _nonce = Guid.NewGuid().ToString("N");
+        _latestAppearance = appearance;
         _appearancePump = new PlayerFirstSurfaceAppearancePump(
             ApplyAppearanceAsync,
             ex => Log.Error("Failed to refresh the Focused popout surface.", ex));
@@ -236,8 +238,60 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
         bool maximized = false)
     {
         if (_disposed) return;
-        _appearancePump.Enqueue(new PlayerFirstSurfaceAppearance(
-            accentColor, fadeEnabled, fadeDelayMs, topmost, maximized));
+        _latestAppearance = new PlayerFirstSurfaceAppearance(
+            accentColor, fadeEnabled, fadeDelayMs, topmost, maximized);
+        _appearancePump.Enqueue(_latestAppearance);
+    }
+
+    internal async Task ActivateLiveDocumentAsync()
+    {
+        if (_disposed || !IsCurrentTrustedDocument()) return;
+        var generation = _documentGeneration;
+        var token = Guid.NewGuid().ToString("N");
+        try
+        {
+            var script = YouTubeDomBridge.BuildPlayerFirstSurfaceScript(
+                _nonce, _latestAppearance.AccentColor, _latestAppearance.FadeEnabled,
+                _latestAppearance.FadeDelayMs, _latestAppearance.Topmost, _latestAppearance.Maximized);
+            _ = await _core.ExecuteScriptAsync(script);
+            if (_disposed || generation != _documentGeneration || !IsCurrentTrustedDocument()) return;
+
+            var auth = await _core.ExecuteScriptAsync(
+                YouTubeDomBridge.BuildPlayerFirstDocumentTokenScript(token));
+            if (_disposed || generation != _documentGeneration || !IsCurrentTrustedDocument()
+                || !ScriptReturnedTrue(auth))
+            {
+                return;
+            }
+
+            _pendingDocumentToken = null;
+            _activeDocumentToken = token;
+            _ = await _core.ExecuteScriptAsync(YouTubeDomBridge.BuildActivatePlayerFirstSurfaceScript());
+            if (_disposed || generation != _documentGeneration) return;
+            _ = await _core.ExecuteScriptAsync(YouTubeDomBridge.BuildPlayerFirstStateRequestScript());
+            if (_disposed || generation != _documentGeneration) return;
+            _appearancePump.NavigationCompleted(succeeded: true);
+        }
+        catch (Exception ex)
+        {
+            LogDocumentConfigurationFailureOnce(ex);
+        }
+    }
+
+    internal async Task DeactivateLiveDocumentAsync()
+    {
+        if (_disposed) return;
+        _appearancePump.NavigationStarting();
+        _activeDocumentToken = null;
+        _pendingDocumentToken = null;
+        try
+        {
+            _ = await _core.ExecuteScriptAsync(YouTubeDomBridge.BuildDeactivatePlayerFirstSurfaceScript());
+        }
+        catch
+        {
+            // best-effort; native strip recovery already handles Standard display
+        }
     }
 
     private Task ApplyAppearanceAsync(PlayerFirstSurfaceAppearance appearance)

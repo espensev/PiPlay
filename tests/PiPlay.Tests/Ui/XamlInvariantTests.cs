@@ -42,7 +42,7 @@ public class XamlInvariantTests
     }
 
     [Theory]
-    [InlineData("MainWindow.xaml", "42")]
+    [InlineData("MainWindow.xaml", "52")]
     [InlineData("PlayerWindow.xaml", "0")]
     public void WindowChrome_invariants_hold(string file, string expectedCaptionHeight)
     {
@@ -119,20 +119,21 @@ public class XamlInvariantTests
         {
             "Browser", "UrlBox", "ProfilesCombo", "PinToggle", "AutoToggle", "TitleText", "PinnedHint", "MainBarBackdrop", "PopOutButton",
             "SourceToolbar", "SourceNavigationGroup", "SourceProfileGroup", "PopOutButtonIcon", "PopOutButtonText",
-            "BackButton", "ReloadButton", "HomeButton", "ProfileActionsButton", "ProfileActionsMenu",
+            "BackButton", "ReloadButton", "HomeButton", "SaveProfileButton", "ProfileActionsButton", "ProfileActionsMenu",
             "SaveProfileMenuItem", "EditProfileMenuItem", "DeleteProfileMenuItem", "ClearProfileMenuItem", "ShowPopoutButton",
             "SettingsButton", "MinimizeButton", "MaximizeButton", "CloseButton",
-            "SourcePlaceholder", "PlaceholderShowPopoutButton", "PlaceholderBringBackButton", "PlaceholderNoteText",
+            "SourcePlaceholder", "PlaceholderTitleText", "PlaceholderSaveProfileButton", "PlaceholderShowPopoutButton", "PlaceholderBringBackButton", "PlaceholderNoteText",
             "RuntimeErrorPanel", "RuntimeErrorTitle", "RuntimeErrorText", "DownloadRuntimeButton",
         }},
         new object[] { "PlayerWindow.xaml", new[]
         {
-            "ChromeStrip", "SettingsButton", "FadeToggle", "PinToggle", "ExpandButton", "CloseButton", "Player",
+            "ChromeStrip", "PopoutTitleText", "SaveProfileButton", "PresentationToggle", "SettingsButton", "FadeToggle", "PinToggle", "ExpandButton", "CloseButton", "Player",
             "ErrorBar", "ErrorText", "FallbackButton", "ErrorDismissButton",
         }},
         new object[] { "SettingsWindow.xaml", new[]
         {
             "SettingsScroll",
+            "AppearanceTabButton", "StageTabButton", "PrivacyTabButton", "ResetPresetDefaultsButton",
             "PrivacySectionHeader", "AppearanceSectionHeader", "AdvancedSectionHeader",
             "ResetAppStateButton", "ResetDescriptionText",
             "ClearBrowserDataButton", "ClearDescriptionText", "CloseButton",
@@ -296,7 +297,7 @@ public class XamlInvariantTests
         foreach (var accented in new[]
                  {
                      "BackButton", "ReloadButton", "HomeButton",
-                     "ProfileActionsButton", "ShowPopoutButton",
+                     "SaveProfileButton", "ProfileActionsButton", "ShowPopoutButton",
                  })
         {
             Assert.Equal("{StaticResource AccentIconButton}", StyleOf(accented));
@@ -371,18 +372,25 @@ public class XamlInvariantTests
     {
         var doc = XamlTestFiles.Load("MainWindow.xaml");
         var toolbarRow = doc.Descendants(XamlTestFiles.Pres + "RowDefinition")
-            .ElementAt(1)
+            .First()
             .Attribute("Height")?.Value;
-        Assert.Equal("50", toolbarRow);
+        Assert.Equal("52", toolbarRow);
+
+        var requiredHeight = ThemeCatalog.Presets.Max(p => p.Density.ControlHeight);
 
         var button = doc.Descendants(XamlTestFiles.Pres + "Button")
             .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "PopOutButton");
-        var margin = ParseThickness(button.Attribute("Margin")?.Value ?? "");
-        var availableHeight = 50 - margin.Top - margin.Bottom;
-        var requiredHeight = ThemeCatalog.Presets.Max(p => p.Density.ControlHeight);
+        var buttonMargin = ParseThickness(button.Attribute("Margin")?.Value ?? "");
+        var availableButtonHeight = 52 - buttonMargin.Top - buttonMargin.Bottom;
+        Assert.True(availableButtonHeight >= requiredHeight,
+            $"PopOutButton has {availableButtonHeight} DIP available, but the largest theme control height is {requiredHeight} DIP.");
 
-        Assert.True(availableHeight >= requiredHeight,
-            $"PopOutButton has {availableHeight} DIP available, but the largest theme control height is {requiredHeight} DIP.");
+        var urlBox = doc.Descendants(XamlTestFiles.Pres + "TextBox")
+            .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "UrlBox");
+        var urlMargin = ParseThickness(urlBox.Attribute("Margin")?.Value ?? "");
+        var availableUrlHeight = 52 - urlMargin.Top - urlMargin.Bottom;
+        Assert.True(availableUrlHeight >= requiredHeight,
+            $"UrlBox has {availableUrlHeight} DIP available, but the largest theme control height is {requiredHeight} DIP.");
     }
 
     private static Thickness ParseThickness(string value)
@@ -526,12 +534,12 @@ public class XamlInvariantTests
         {
             "SettingsButton", "MinimizeButton", "MaximizeButton", "CloseButton",
             "BackButton", "ReloadButton", "HomeButton", "UrlBox", "ProfilesCombo",
-            "ProfileActionsButton", "SaveProfileMenuItem", "EditProfileMenuItem", "ClearProfileMenuItem", "DeleteProfileMenuItem",
+            "SaveProfileButton", "ProfileActionsButton", "SaveProfileMenuItem", "EditProfileMenuItem", "ClearProfileMenuItem", "DeleteProfileMenuItem",
             "PinToggle", "AutoToggle", "ShowPopoutButton", "PopOutButton",
-            "PlaceholderShowPopoutButton", "PlaceholderBringBackButton",
+            "PlaceholderSaveProfileButton", "PlaceholderShowPopoutButton", "PlaceholderBringBackButton",
         }},
-        new object[] { "PlayerWindow.xaml", new[] { "SettingsButton", "FadeToggle", "PinToggle", "ExpandButton", "CloseButton" } },
-        new object[] { "SettingsWindow.xaml", new[] { "CloseButton", "DoneButton" } },
+        new object[] { "PlayerWindow.xaml", new[] { "SaveProfileButton", "PresentationToggle", "SettingsButton", "FadeToggle", "PinToggle", "ExpandButton", "CloseButton" } },
+        new object[] { "SettingsWindow.xaml", new[] { "AppearanceTabButton", "StageTabButton", "PrivacyTabButton", "ResetPresetDefaultsButton", "CloseButton", "DoneButton" } },
     };
 
     [Fact]
@@ -544,8 +552,8 @@ public class XamlInvariantTests
         foreach (var name in new[]
         {
             "SettingsButton", "MinimizeButton", "MaximizeButton", "CloseButton", "BackButton",
-            "ReloadButton", "HomeButton", "UrlBox", "ProfilesCombo", "ProfileActionsButton",
-            "PinToggle", "AutoToggle", "ShowPopoutButton", "PlaceholderShowPopoutButton",
+            "ReloadButton", "HomeButton", "UrlBox", "ProfilesCombo", "SaveProfileButton", "ProfileActionsButton",
+            "PinToggle", "AutoToggle", "ShowPopoutButton", "PlaceholderSaveProfileButton", "PlaceholderShowPopoutButton",
         })
         {
             Assert.False(string.IsNullOrWhiteSpace(byName[name].Attribute("ToolTip")?.Value),
@@ -590,7 +598,7 @@ public class XamlInvariantTests
 
         var strip = doc.Descendants()
             .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "ChromeStrip");
-        Assert.Equal("44", strip.Attribute("Height")?.Value);
+        Assert.Equal("38", strip.Attribute("Height")?.Value);
 
         var handle = doc.Descendants()
             .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "ChromeDragHandle");

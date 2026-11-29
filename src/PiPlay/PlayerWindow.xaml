@@ -37,9 +37,11 @@
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
 
-    <!-- Chrome strip: drag region + Pin + Close (fades on idle by default, spec 7.1; off keeps it always visible). -->
-    <Border x:Name="ChromeStrip" Grid.Row="0" Height="44" Background="{DynamicResource SurfaceBase}"
-            MouseLeftButtonDown="ChromeStrip_MouseLeftButtonDown">
+    <!-- Chrome strip: obsidian hover HUD + drag handle + Save + View + Settings + Fade + Pin + Expand + Close. -->
+    <Border x:Name="ChromeStrip" Grid.Row="0" Height="38" Background="{DynamicResource PopoutHudBackground}"
+            BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1"
+            MouseLeftButtonDown="ChromeStrip_MouseLeftButtonDown"
+            MouseLeave="ChromeStrip_MouseLeave">
       <Grid>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />
@@ -50,12 +52,26 @@
              remain in the separate right column and keep their ordinary click behavior. -->
         <Border x:Name="ChromeDragHandle" Grid.Column="0" Background="Transparent" Cursor="SizeAll"
                 ToolTip="Drag to move popout">
-          <TextBlock Text="PiPlay" Margin="10,0,0,0" VerticalAlignment="Center"
-                     FontSize="12" Foreground="{DynamicResource TextSecondary}" />
+          <StackPanel Orientation="Horizontal" Margin="12,0,8,0" VerticalAlignment="Center">
+            <Border Width="6" Height="6" Margin="0,0,8,0" VerticalAlignment="Center"
+                    CornerRadius="{DynamicResource RadiusSwatch}"
+                    Background="{DynamicResource AccentPrimary}" />
+            <TextBlock x:Name="PopoutTitleText" Text="PiPlay" VerticalAlignment="Center"
+                       FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12"
+                       Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
         </Border>
 
         <!-- Reserve the outer resize band; otherwise Close consumes the entire top-right corner. -->
         <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,12,0">
+          <Button x:Name="SaveProfileButton" Style="{StaticResource AccentIconButton}" Width="30" Height="30"
+                  Content="&#xE734;" Click="SaveProfileButton_Click"
+                  ToolTip="Save current video or playlist as profile"
+                  AutomationProperties.Name="Save as profile" />
+          <ToggleButton x:Name="PresentationToggle" Style="{StaticResource PinToggle}" Width="30" Height="30"
+                        Content="&#xE740;" Click="PresentationToggle_Click"
+                        ToolTip="Switch to Focused overlay"
+                        AutomationProperties.Name="Switch to Focused overlay" />
           <Button x:Name="SettingsButton" Style="{StaticResource IconButton}" Width="30" Height="30"
                   Content="&#xE713;" Click="SettingsButton_Click" ToolTip="Settings"
                   AutomationProperties.Name="Settings" />

@@ -67,14 +67,14 @@ public class ThemePreferenceResolverTests
         var player = new PlayerSettings
         {
             PinAccent = "violet",
-            FadeIdleDelayMs = 4000,
+            FadeIdleDelayMs = 2200,
             ConstantWindowOpacity = 0.8,
             IdleWindowOpacity = 0.6,
             StripAutoHide = true,
         };
 
         Assert.Equal("#9E84F0", ThemePreferenceResolver.AccentColor(null, player));
-        Assert.Equal(4000, ThemePreferenceResolver.FadeIdleDelayMs(null, player));
+        Assert.Equal(2200, ThemePreferenceResolver.FadeIdleDelayMs(null, player));
         Assert.Equal(0.8, ThemePreferenceResolver.ActiveWindowOpacity(null, player));
         Assert.Equal(0.6, ThemePreferenceResolver.IdleWindowOpacity(null, player));
         Assert.True(ThemePreferenceResolver.StripAutoHide(null, player));
@@ -87,7 +87,7 @@ public class ThemePreferenceResolverTests
         var player = new PlayerSettings
         {
             PinAccent = "green",
-            FadeIdleDelayMs = 4000,
+            FadeIdleDelayMs = 2200,
             ConstantWindowOpacity = 0.82,
             IdleWindowOpacity = 0.44,
             StripAutoHide = false,

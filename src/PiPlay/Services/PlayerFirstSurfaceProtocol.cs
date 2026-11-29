@@ -16,6 +16,8 @@ internal static class PlayerFirstSurfaceProtocol
     internal const string ActionPinToggle = "pinToggle";
     internal const string ActionFullscreenToggle = "fullscreenToggle";
     internal const string ActionSettings = "settings";
+    internal const string ActionSaveProfile = "saveProfile";
+    internal const string ActionTogglePresentation = "togglePresentation";
 
     internal static readonly IReadOnlySet<string> AllowedActions = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -23,6 +25,8 @@ internal static class PlayerFirstSurfaceProtocol
         ActionPinToggle,
         ActionFullscreenToggle,
         ActionSettings,
+        ActionSaveProfile,
+        ActionTogglePresentation,
     };
 
     internal static bool TryParse(

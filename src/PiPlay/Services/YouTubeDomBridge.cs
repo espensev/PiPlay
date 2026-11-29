@@ -406,6 +406,8 @@ public static class YouTubeDomBridge
     expand: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg>',
     restore: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14h5v5M20 10h-5V5M14 4v5h5M10 20v-5H5"/></svg>',
     close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>',
+    save: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.8 1-6.1-4.4-4.3 6.1-.9z"/></svg>',
+    standardView: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg>',
     play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M8 5l11 7-11 7z"/></svg>',
     pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>',
     next: '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M5 5l10 7-10 7zM16 5h3v14h-3z"/></svg>'
@@ -437,6 +439,11 @@ public static class YouTubeDomBridge
         width: 100% !important; height: 100% !important;
         left: 0 !important; top: 0 !important;
         object-fit: contain !important; background: #000 !important;
+      }
+      html.${ACTIVE_CLASS} ytd-popup-container,
+      html.${ACTIVE_CLASS} tp-yt-iron-overlay-backdrop,
+      html.${ACTIVE_CLASS} tp-yt-paper-dialog {
+        z-index: 2147483647 !important;
       }
       .piplay-focused-overlay {
         --piplay-accent: ${config.accent};
@@ -473,9 +480,9 @@ public static class YouTubeDomBridge
       .piplay-focused-overlay:not(.is-visible) .piplay-focused-bottom { transform: translateY(8px); }
       .piplay-focused-group { display: flex; align-items: center; gap: 8px; pointer-events: none; }
       .piplay-focused-button {
-        width: 38px; height: 38px; padding: 0; border-radius: 12px;
-        border: 1px solid rgba(255,255,255,.18); color: #fff;
-        background: rgba(8,12,18,.54); backdrop-filter: blur(14px);
+        width: 36px; height: 36px; padding: 0; border-radius: 10px;
+        border: 1px solid rgba(255,255,255,.12); color: #fff;
+        background: rgba(5,7,11,.78); backdrop-filter: blur(14px);
         display: grid; place-items: center; pointer-events: none; cursor: pointer;
         transition: background 120ms ease, border-color 120ms ease, transform 120ms ease;
       }
@@ -543,6 +550,8 @@ public static class YouTubeDomBridge
           ${button("pinToggle", "Pin popout on top", icons.pin)}
         </div>
         <div class="piplay-focused-group">
+          ${button("saveProfile", "Save as profile", icons.save)}
+          ${button("togglePresentation", "Switch to Standard view", icons.standardView)}
           ${button("fullscreenToggle", "Expand or restore popout", icons.expand)}
           ${button("close", "Close popout and return video", icons.close, "is-danger")}
         </div>
@@ -590,7 +599,7 @@ public static class YouTubeDomBridge
 
   function postWindowAction(action, trustedEvent) {
     if (!documentToken) return;
-    if (!trustedEvent || !["close", "pinToggle", "fullscreenToggle", "settings"].includes(action)) return;
+    if (!trustedEvent || !["close", "pinToggle", "fullscreenToggle", "settings", "saveProfile", "togglePresentation"].includes(action)) return;
     try {
       const host = window.chrome && window.chrome.webview;
       if (host) host.postMessage(JSON.stringify({
@@ -617,6 +626,8 @@ public static class YouTubeDomBridge
       mute: root.querySelector('[data-action="mute"]'),
       captions: root.querySelector('[data-action="captions"]'),
       pin: root.querySelector('[data-action="pinToggle"]'),
+      saveProfile: root.querySelector('[data-action="saveProfile"]'),
+      togglePresentation: root.querySelector('[data-action="togglePresentation"]'),
       fullscreenToggle: root.querySelector('[data-action="fullscreenToggle"]'),
       next: root.querySelector('[data-action="next"]'),
       progress: root.querySelector('[data-action="seek"]'),
@@ -834,7 +845,7 @@ public static class YouTubeDomBridge
       if (native) native.click();
     } else if (action === "pinToggle") {
       postWindowAction(action, event.isTrusted);
-    } else if (action === "close" || action === "fullscreenToggle" || action === "settings") {
+    } else if (action === "close" || action === "fullscreenToggle" || action === "settings" || action === "saveProfile" || action === "togglePresentation") {
       postWindowAction(action, event.isTrusted);
     }
     if (event.detail && typeof control.blur === "function") control.blur();
@@ -948,6 +959,12 @@ public static class YouTubeDomBridge
       postSurfaceState(!!(isWatchPage() && root && !root.hidden &&
         document.documentElement.classList.contains(ACTIVE_CLASS)));
     },
+    activate() {
+      install();
+    },
+    deactivate() {
+      deactivateSurface();
+    },
     configure(next) {
       if (next && typeof next.accent === "string") config.accent = next.accent;
       if (next && typeof next.fadeEnabled === "boolean") config.fadeEnabled = next.fadeEnabled;
@@ -988,6 +1005,28 @@ public static class YouTubeDomBridge
   const surface = window.__piplayFocusedSurface;
   if (!surface || typeof surface.reportState !== "function") return false;
   surface.reportState();
+  return true;
+})()
+""";
+
+    /// <summary>Activate the Focused surface on an already-loaded watch document.</summary>
+    internal static string BuildActivatePlayerFirstSurfaceScript() =>
+        """
+(() => {
+  const surface = window.__piplayFocusedSurface;
+  if (!surface || typeof surface.activate !== "function") return false;
+  surface.activate();
+  return true;
+})()
+""";
+
+    /// <summary>Withdraw the Focused surface on an already-loaded watch document (live switch back to Standard).</summary>
+    internal static string BuildDeactivatePlayerFirstSurfaceScript() =>
+        """
+(() => {
+  const surface = window.__piplayFocusedSurface;
+  if (!surface || typeof surface.deactivate !== "function") return false;
+  surface.deactivate();
   return true;
 })()
 """;

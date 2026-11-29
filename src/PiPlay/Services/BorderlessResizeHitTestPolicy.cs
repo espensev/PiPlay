@@ -7,6 +7,7 @@ namespace PiPlay.Services;
 internal static class BorderlessResizeHitTestPolicy
 {
     public const double ResizeBorderDip = 12;   // owner-tuned for reliable acquisition at fractional DPI
+    public const double CollapsedResizeInsetDip = 6; // 4-sided inset when Popout chrome strip collapses (spec 16.3)
     public const double CornerLengthDip = 96;   // generous diagonal reach along both adjoining edges
 
     public const int HTLEFT = 10;

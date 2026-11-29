@@ -18,11 +18,14 @@ public class PlayerAppearancePolicyTests
     }
 
     [Theory]
-    [InlineData(1500, 1500)]
-    [InlineData(2500, 2500)]
-    [InlineData(4000, 4000)]
-    [InlineData(0, 2500)]
-    [InlineData(1234, 2500)]
+    [InlineData(700, 700)]
+    [InlineData(1200, 1200)]
+    [InlineData(2200, 2200)]
+    [InlineData(1500, 700)]
+    [InlineData(2500, 1200)]
+    [InlineData(4000, 2200)]
+    [InlineData(0, 1200)]
+    [InlineData(1234, 1200)]
     public void NormalizeFadeIdleDelayMs_accepts_only_presets(int input, int expected)
     {
         Assert.Equal(expected, PlayerAppearancePolicy.NormalizeFadeIdleDelayMs(input));

@@ -27,11 +27,16 @@ public static class ProfileService
         settings.Profiles.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// Build the profile saved by the toolbar quick-save action: refresh the URL and current source
-    /// pin state while preserving profile-specific options that quick-save does not expose.
+    /// Build the profile saved by the toolbar quick-save action: refresh the URL and current
+    /// pin/layout state while preserving profile-specific options that quick-save does not expose.
     /// </summary>
     public static Profile CreateQuickSaveProfile(
-        Profile? existing, string name, string url, bool topmost, string? defaultAccentColor = null) => new()
+        Profile? existing,
+        string name,
+        string url,
+        bool topmost,
+        string? defaultAccentColor = null,
+        PlacementData? defaultBounds = null) => new()
     {
         Name = name,
         Url = url,
@@ -42,8 +47,29 @@ public static class ProfileService
             : NormalizeAccentForStorage(defaultAccentColor),
         Topmost = topmost,
         FadeEnabled = existing?.FadeEnabled,
-        Bounds = existing?.Bounds,
+        Bounds = existing is not null
+            ? (defaultBounds ?? existing.Bounds)
+            : defaultBounds,
     };
+
+    /// <summary>
+    /// Whether <paramref name="profile"/> governs the current Popout target by matching either
+    /// its playlist ID (staying matched across all tracks in a saved playlist/mix) or its video ID.
+    /// </summary>
+    public static bool MatchesTarget(Profile? profile, string? targetVideoId, string? targetPlaylistId)
+    {
+        if (profile is null || !YouTubeUrlHelper.TryParse(profile.Url, out var profileTarget))
+            return false;
+
+        if (!string.IsNullOrEmpty(profileTarget.PlaylistId) && !string.IsNullOrEmpty(targetPlaylistId)
+            && string.Equals(profileTarget.PlaylistId, targetPlaylistId, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return !string.IsNullOrEmpty(profileTarget.VideoId) && !string.IsNullOrEmpty(targetVideoId)
+            && string.Equals(profileTarget.VideoId, targetVideoId, StringComparison.Ordinal);
+    }
 
     /// <summary>
     /// Resolve per-profile Popout launch overrides (<see cref="Profile.Topmost"/>,
@@ -58,22 +84,12 @@ public static class ProfileService
         string? targetPlaylistId = null)
     {
         ArgumentNullException.ThrowIfNull(player);
-        if (activeProfile is not null && YouTubeUrlHelper.TryParse(activeProfile.Url, out var profileTarget))
+        if (MatchesTarget(activeProfile, targetVideoId, targetPlaylistId))
         {
-            var matches = !string.IsNullOrEmpty(profileTarget.VideoId)
-                ? !string.IsNullOrEmpty(targetVideoId) &&
-                  string.Equals(profileTarget.VideoId, targetVideoId, StringComparison.Ordinal)
-                : !string.IsNullOrEmpty(profileTarget.PlaylistId) &&
-                  !string.IsNullOrEmpty(targetPlaylistId) &&
-                  string.Equals(profileTarget.PlaylistId, targetPlaylistId, StringComparison.Ordinal);
-
-            if (matches)
-            {
-                return (
-                    activeProfile.Topmost ?? player.Topmost,
-                    activeProfile.FadeEnabled ?? player.FadeEnabled,
-                    activeProfile.Bounds ?? player.Placement);
-            }
+            return (
+                activeProfile!.Topmost ?? player.Topmost,
+                activeProfile.FadeEnabled ?? player.FadeEnabled,
+                activeProfile.Bounds ?? player.Placement);
         }
 
         return (player.Topmost, player.FadeEnabled, player.Placement);
@@ -134,8 +150,8 @@ public static class ProfileService
     {
         if (string.IsNullOrWhiteSpace(url))
             return (false, "Enter a YouTube URL.");
-        if (!YouTubeUrlHelper.TryParse(url, out _))
-            return (false, "Enter a supported YouTube video or playlist URL.");
+        if (!YouTubeUrlHelper.IsSupportedProfileUrl(url, out _))
+            return (false, "Enter a supported YouTube URL.");
         return (true, null);
     }
 

@@ -10,6 +10,12 @@ public sealed class YouTubeTarget
     public string? VideoId { get; set; }
     public string? PlaylistId { get; set; }
 
+    /// <summary>1-based playlist slot when present on the URL (&amp;index=N).</summary>
+    public int? PlaylistIndex { get; set; }
+
+    /// <summary>True when &amp;start_radio=1 was present on a Mix/Radio watch URL.</summary>
+    public bool StartRadio { get; set; }
+
     /// <summary>Start offset in seconds. Nullable; 0 is a valid, known offset.</summary>
     public int? StartSeconds { get; set; }
 

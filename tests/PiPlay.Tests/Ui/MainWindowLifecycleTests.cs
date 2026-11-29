@@ -232,12 +232,12 @@ public class MainWindowLifecycleTests : IDisposable
             Assert.False(reload.IsEnabled);
             Assert.False(home.IsEnabled);
             Assert.False(url.IsEnabled);
-            Assert.False(profiles.IsEnabled);
-            Assert.False(profileActions.IsEnabled);
-            Assert.False(saveProfile.IsEnabled);
-            Assert.False(editProfile.IsEnabled);
-            Assert.False(clearProfile.IsEnabled);
-            Assert.False(deleteProfile.IsEnabled);
+            Assert.True(profiles.IsEnabled);
+            Assert.True(profileActions.IsEnabled);
+            Assert.True(saveProfile.IsEnabled);
+            Assert.True(editProfile.IsEnabled);
+            Assert.True(clearProfile.IsEnabled);
+            Assert.True(deleteProfile.IsEnabled);
 
             window.ShowSourcePlaceholder(false);
 

@@ -397,7 +397,7 @@ class FakeDocument extends EventHub {
     const root = this.getElementById("piplay-focused-overlay");
     if (!root) return null;
     const controls = {};
-    for (const action of ["mute", "captions", "settings", "pinToggle", "fullscreenToggle", "close", "playPause", "next", "seek"]) {
+    for (const action of ["mute", "captions", "saveProfile", "togglePresentation", "settings", "pinToggle", "fullscreenToggle", "close", "playPause", "next", "seek"]) {
       controls[action] = root.querySelector(`[data-action="${action}"]`);
     }
     controls.current = root.querySelector('[data-time="current"]');
@@ -708,7 +708,7 @@ scenario("Focused surface rejects synthetic media and native actions", () => {
   const media = environment.document.media;
   const initialTime = media.currentTime;
 
-  for (const action of ["close", "pinToggle", "fullscreenToggle", "settings", "playPause", "mute", "captions", "next"]) {
+  for (const action of ["close", "pinToggle", "fullscreenToggle", "settings", "saveProfile", "togglePresentation", "playPause", "mute", "captions", "next"]) {
     root.emit("click", actionEvent(controls[action], false));
   }
   controls.seek.value = "900";
@@ -789,7 +789,7 @@ scenario("Focused surface buildRoot, configure, zero-volume unmute, seek fill, a
   assert(focused && focused.root, "buildRoot() must create and attach #piplay-focused-overlay");
   const { root, controls } = focused;
 
-  for (const name of ["mute", "captions", "settings", "pinToggle", "fullscreenToggle", "close", "playPause", "next", "seek", "current", "duration"]) {
+  for (const name of ["mute", "captions", "saveProfile", "togglePresentation", "settings", "pinToggle", "fullscreenToggle", "close", "playPause", "next", "seek", "current", "duration"]) {
     assert(controls[name] && controls[name].isConnected, `buildRoot() must populate connected control '${name}'`);
   }
   equal(controls.pinToggle.title, "Pin popout on top", "initial pin title");
@@ -806,8 +806,24 @@ scenario("Focused surface buildRoot, configure, zero-volume unmute, seek fill, a
   const style = environment.document.getElementById("piplay-focused-surface-style");
   assert(style && style.textContent.includes("object-fit: contain !important"),
     "Focused style must preserve aspect ratio with object-fit: contain !important");
+  assert(style && style.textContent.includes("ytd-popup-container") && style.textContent.includes("2147483647"),
+    "Focused style must keep native YouTube popup containers above #movie_player");
   assert(!style.textContent.toLowerCase().includes("object-fit: cover"),
     "Focused style must never crop with object-fit: cover");
+
+  environment.messages.length = 0;
+  root.emit("click", actionEvent(controls.saveProfile, true));
+  root.emit("click", actionEvent(controls.togglePresentation, true));
+  equal(environment.messages.length, 2, "trusted saveProfile and togglePresentation must post host actions");
+  equal(JSON.parse(environment.messages[0]).action, "saveProfile", "saveProfile action name");
+  equal(JSON.parse(environment.messages[1]).action, "togglePresentation", "togglePresentation action name");
+
+  environment.window.__piplayFocusedSurface.deactivate();
+  assert(!environment.document.documentElement.classList.contains("piplay-focused-active"),
+    "deactivate() must withdraw Focused surface classes immediately");
+  environment.window.__piplayFocusedSurface.activate();
+  assert(environment.document.documentElement.classList.contains("piplay-focused-active"),
+    "activate() must restore Focused surface classes");
 
   execute(environment, input.focusedConfigurePinnedMaxScript);
   equal(root.style.getPropertyValue("--piplay-accent"), "#FF5500", "configured accent color");

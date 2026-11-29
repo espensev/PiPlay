@@ -99,6 +99,8 @@ public class ProfileServiceTests
     [InlineData("https://example.com/watch?v=dQw4w9WgXcQ", false)]
     [InlineData("https://www.youtube.com/watch?v=dQw4w9WgXcQ", true)]
     [InlineData("https://youtu.be/dQw4w9WgXcQ", true)]
+    [InlineData("https://www.youtube.com/feed/playlists", true)]
+    [InlineData("https://music.youtube.com/playlist?list=PLabc", true)]
     public void ValidateUrl_accepts_only_supported_youtube_urls(string? url, bool ok)
     {
         var (actualOk, error) = ProfileService.ValidateUrl(url);
@@ -268,5 +270,22 @@ public class ProfileServiceTests
 
         Assert.Equal(ProfileUpdateOutcome.NotFound, outcome);
         Assert.Equal(new[] { "A", "B" }, s.Profiles.Select(p => p.Name));
+    }
+
+    [Fact]
+    public void QuickSave_captures_bounds_and_MatchesTarget_tracks_playlist_across_items()
+    {
+        var bounds = new PlacementData { X = 120, Y = 80, Width = 800, Height = 450 };
+        var profile = ProfileService.CreateQuickSaveProfile(
+            existing: null,
+            name: "Night Mix",
+            url: "https://www.youtube.com/watch?v=first000001&list=PLmix123456",
+            topmost: true,
+            defaultBounds: bounds);
+
+        Assert.NotNull(profile.Bounds);
+        Assert.Equal(800, profile.Bounds!.Width);
+        Assert.True(ProfileService.MatchesTarget(profile, "second00002", "PLmix123456"));
+        Assert.False(ProfileService.MatchesTarget(profile, "second00002", "PLother99999"));
     }
 }
