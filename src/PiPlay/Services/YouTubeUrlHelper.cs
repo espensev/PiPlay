@@ -32,28 +32,21 @@ public static class YouTubeUrlHelper
         var query = ParseQuery(uri.Query);
         var segments = uri.AbsolutePath.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
 
+        if (!NavigationPolicy.IsYouTubeHost(host)) return false;
+
         if (host == "youtu.be")
         {
             if (segments.Length >= 1 && IsVideoId(segments[0])) target.VideoId = segments[0];
-            if (query.TryGetValue("list", out var l)) ApplyList(target, l);
-            target.IsPlaylistOnly = target.VideoId is null && !string.IsNullOrEmpty(target.PlaylistId);
-            if (query.TryGetValue("t", out var t)) target.StartSeconds = ParseTime(t);
-            return target.IsValid;
         }
-
-        if (!NavigationPolicy.IsYouTubeHost(host)) return false;
-
-        // Path-based ids: /embed/ID, /shorts/ID, /v/ID, /live/ID (excluding /embed/videoseries)
-        if (segments.Length >= 2 &&
-            (segments[0] is "embed" or "shorts" or "v" or "live") &&
-            !(segments[0] == "embed" && string.Equals(segments[1], "videoseries", StringComparison.OrdinalIgnoreCase)) &&
-            IsVideoId(segments[1]))
+        else
         {
-            target.VideoId = segments[1];
-        }
+            if (segments.Length >= 2 && (segments[0] is "embed" or "shorts" or "v" or "live") &&
+                !(segments[0] == "embed" && segments[1].Equals("videoseries", StringComparison.OrdinalIgnoreCase)) &&
+                IsVideoId(segments[1]))
+                target.VideoId = segments[1];
 
-        // watch?v=ID (or any page carrying ?v=)
-        if (query.TryGetValue("v", out var v) && IsVideoId(v)) target.VideoId = v;
+            if (query.TryGetValue("v", out var videoId) && IsVideoId(videoId)) target.VideoId = videoId;
+        }
 
         if (query.TryGetValue("list", out var list)) ApplyList(target, list);
         target.IsPlaylistOnly = target.VideoId is null && !string.IsNullOrEmpty(target.PlaylistId);

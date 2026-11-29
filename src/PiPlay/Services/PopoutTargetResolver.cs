@@ -9,6 +9,10 @@ namespace PiPlay.Services;
 /// </summary>
 public static class PopoutTargetResolver
 {
+    internal static bool MatchesAddress(YouTubeTarget expected, string? uri) =>
+        YouTubeUrlHelper.TryParse(uri, out var current) &&
+        current.VideoId == expected.VideoId && current.PlaylistId == expected.PlaylistId;
+
     public static YouTubeTarget? Resolve(string? currentSource, string? canonical)
     {
         if (YouTubeUrlHelper.TryParse(currentSource, out var fromSource))
@@ -45,6 +49,21 @@ public static class PopoutTargetResolver
             IsPlaylistOnly = true,
             FallbackReason = target.FallbackReason,
         };
+    }
+
+    /// <summary>The playlist page can finish navigation before YouTube mounts its first row.</summary>
+    internal static async Task<YouTubeTarget?> ReadFirstPlaylistTargetAsync(YouTubeTarget playlist,
+        Func<Task<string?>> readFirstItem, Func<bool> current)
+    {
+        for (int attempt = 0; attempt < 12 && current(); attempt++)
+        {
+            var url = await readFirstItem();
+            if (!current()) return null;
+            var target = WithFirstPlaylistItem(playlist, url);
+            if (target.VideoId is not null) return target;
+            if (attempt < 11) await Task.Delay(150);
+        }
+        return current() ? playlist : null;
     }
 
     /// <summary>

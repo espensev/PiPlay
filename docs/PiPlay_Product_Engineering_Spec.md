@@ -122,7 +122,7 @@ Capture Source state and target, acknowledge mute+pause, hide Source WebView, sh
 
 ### 13.3 Source Placeholder
 
-While active, disable Source navigation and URL commands; profile switching/saving, **Save Profile** in the Live Stage Monitor card, Auto-off, and both recovery actions remain available. **Show Popout** and **Bring video back** remain separate. Must not leave WebView content bleeding through. (`MainWindow.xaml.cs`, XAML tests.)
+While active, disable Source navigation and URL commands; profile switching/saving, **Save Profile** in the Live Stage Monitor card, Auto-off, and both recovery actions remain available. **Show Popout** and **Bring video back** remain separate. The card displays the current Popout title as tracks advance. Selecting a browse-only profile during playback shows a reminder to bring video back first. Must not leave WebView content bleeding through. (`MainWindow.xaml.cs`, XAML tests.)
 
 ### 13.4 Race gate
 
@@ -188,7 +188,7 @@ No telemetry, analytics, crash upload, or credential collection (`PrivacyService
 
 | Data | Location | Contents |
 |---|---|---|
-| App state | `settings.json` | Schema `4` |
+| App state | `settings.json` | Schema `5` |
 | Diagnostics | `logs\piplay.log` | plus one `.1` backup |
 | Browser profile | `WebView2UserData\` | cookies, cache, permissions, YouTube/Google session; shared by Source and Popout |
 

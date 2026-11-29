@@ -504,10 +504,9 @@ internal static class Prompt
                 return;   // keep the dialog open
             }
 
-            var (valid, urlError) = ProfileService.ValidateUrl(urlBox.Text);
-            if (!valid)
+            if (!YouTubeUrlHelper.IsSupportedProfileUrl(urlBox.Text, out var normalizedUrl))
             {
-                error.Text = urlError!;
+                error.Text = "Enter a supported YouTube URL.";
                 error.Visibility = Visibility.Visible;
                 return;   // keep the dialog open; nothing is saved
             }
@@ -520,7 +519,7 @@ internal static class Prompt
                 return;
             }
 
-            result = (trimmedName, urlBox.Text.Trim(), selectedMode(), selectedPresentation(), editedAccent, selectedTopmost(), editedBounds);
+            result = (trimmedName, normalizedUrl, selectedMode(), selectedPresentation(), editedAccent, selectedTopmost(), editedBounds);
             win.DialogResult = true;
         };
         nameBox.Loaded += (_, _) => { nameBox.Focus(); nameBox.SelectAll(); };

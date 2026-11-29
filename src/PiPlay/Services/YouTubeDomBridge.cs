@@ -12,7 +12,11 @@ public sealed record PlayerState(
     int? Duration,
     double? Volume,
     bool? Muted,
-    double? PlaybackRate);
+    double? PlaybackRate)
+{
+    // Captured in the same script evaluation as the media state. Never persisted or logged.
+    internal string? DocumentUrl { get; init; }
+}
 
 /// <summary>
 /// The ONE place that talks to the YouTube page DOM (spec 12.5, Q-3). All JavaScript is
@@ -34,6 +38,7 @@ public static class YouTubeDomBridge
   const v = {VideoSelector};
   if (!v) return null;
   return {{
+    documentUrl: location.href,
     currentTime: Math.floor(v.currentTime || 0),
     paused: !!v.paused,
     duration: Number.isFinite(v.duration) ? Math.floor(v.duration) : null,
@@ -108,7 +113,10 @@ public static class YouTubeDomBridge
             double? playbackRate = root.TryGetProperty("playbackRate", out var r) && r.ValueKind == JsonValueKind.Number
                 ? r.GetDouble()
                 : null;
-            return new PlayerState(currentTime, paused, duration, volume, muted, playbackRate);
+            return new PlayerState(currentTime, paused, duration, volume, muted, playbackRate)
+            {
+                DocumentUrl = root.GetProperty("documentUrl").GetString()
+            };
         }
         catch (Exception ex)
         {
@@ -393,6 +401,7 @@ public static class YouTubeDomBridge
   let hideTimer = 0;
   let updateTimer = 0;
   let mutationQueued = false;
+  let enabled = false;
   let surfaceActive = null;
   let documentToken = null;
   let lastPaused = null;
@@ -879,6 +888,7 @@ public static class YouTubeDomBridge
 
   function install() {
     mutationQueued = false;
+    if (!enabled) return;
     if (!document.documentElement || !document.body) return;
     ensureStyle();
     const player = playerElement();
@@ -917,7 +927,7 @@ public static class YouTubeDomBridge
   }
 
   function queueInstall() {
-    if (mutationQueued) return;
+    if (!enabled || mutationQueued) return;
     mutationQueued = true;
     window.setTimeout(install, 0);
   }
@@ -960,10 +970,13 @@ public static class YouTubeDomBridge
         document.documentElement.classList.contains(ACTIVE_CLASS)));
     },
     activate() {
+      enabled = true;
       install();
     },
     deactivate() {
+      enabled = false;
       deactivateSurface();
+      documentToken = null;
     },
     configure(next) {
       if (next && typeof next.accent === "string") config.accent = next.accent;
@@ -1004,18 +1017,8 @@ public static class YouTubeDomBridge
 (() => {
   const surface = window.__piplayFocusedSurface;
   if (!surface || typeof surface.reportState !== "function") return false;
-  surface.reportState();
-  return true;
-})()
-""";
-
-    /// <summary>Activate the Focused surface on an already-loaded watch document.</summary>
-    internal static string BuildActivatePlayerFirstSurfaceScript() =>
-        """
-(() => {
-  const surface = window.__piplayFocusedSurface;
-  if (!surface || typeof surface.activate !== "function") return false;
   surface.activate();
+  surface.reportState();
   return true;
 })()
 """;

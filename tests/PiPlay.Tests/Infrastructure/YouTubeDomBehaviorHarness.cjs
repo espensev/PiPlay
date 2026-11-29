@@ -899,6 +899,20 @@ scenario("Focused selector failure withdraws harmlessly and reports inactive", (
     "selector failure must not leave the active fallback interval running");
 });
 
+scenario("Standard stays Standard on a later playlist track", () => {
+  const environment = createEnvironment();
+  execute(environment, input.focusedScript);
+  authorizeFocused(environment);
+  const active = () => environment.document.documentElement.classList.contains("piplay-focused-active");
+  equal(active(), true, "Focused before switching");
+  environment.window.__piplayFocusedSurface.deactivate();
+  equal(active(), false, "Standard immediately after switching");
+  environment.window.emit("yt-navigate-finish");
+  const installs = [...environment.timers.values()].filter(timer => !timer.interval && timer.delay === 0);
+  installs.forEach(timer => timer.callback());
+  equal(active(), false, "Standard should survive SPA navigation");
+});
+
 if (failures.length) {
   process.stderr.write(`\n${failures.join("\n\n")}\n`);
   process.exitCode = 1;
