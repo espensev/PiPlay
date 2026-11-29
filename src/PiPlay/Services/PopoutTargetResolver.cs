@@ -9,6 +9,10 @@ namespace PiPlay.Services;
 /// </summary>
 public static class PopoutTargetResolver
 {
+    internal static bool MatchesAddress(YouTubeTarget expected, string? uri) =>
+        YouTubeUrlHelper.TryParse(uri, out var current) &&
+        current.VideoId == expected.VideoId && current.PlaylistId == expected.PlaylistId;
+
     public static YouTubeTarget? Resolve(string? currentSource, string? canonical)
     {
         if (YouTubeUrlHelper.TryParse(currentSource, out var fromSource))

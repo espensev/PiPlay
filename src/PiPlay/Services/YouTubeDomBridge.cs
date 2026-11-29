@@ -12,7 +12,11 @@ public sealed record PlayerState(
     int? Duration,
     double? Volume,
     bool? Muted,
-    double? PlaybackRate);
+    double? PlaybackRate)
+{
+    // Captured in the same script evaluation as the media state. Never persisted or logged.
+    internal string? DocumentUrl { get; init; }
+}
 
 /// <summary>
 /// The ONE place that talks to the YouTube page DOM (spec 12.5, Q-3). All JavaScript is
@@ -34,6 +38,7 @@ public static class YouTubeDomBridge
   const v = {VideoSelector};
   if (!v) return null;
   return {{
+    documentUrl: location.href,
     currentTime: Math.floor(v.currentTime || 0),
     paused: !!v.paused,
     duration: Number.isFinite(v.duration) ? Math.floor(v.duration) : null,
@@ -108,7 +113,10 @@ public static class YouTubeDomBridge
             double? playbackRate = root.TryGetProperty("playbackRate", out var r) && r.ValueKind == JsonValueKind.Number
                 ? r.GetDouble()
                 : null;
-            return new PlayerState(currentTime, paused, duration, volume, muted, playbackRate);
+            return new PlayerState(currentTime, paused, duration, volume, muted, playbackRate)
+            {
+                DocumentUrl = root.GetProperty("documentUrl").GetString()
+            };
         }
         catch (Exception ex)
         {

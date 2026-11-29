@@ -550,7 +550,7 @@ public partial class PlayerWindow : Window
         if (_profilePlaylist is not { } playlist) return;
         var generation = _navigationGeneration;
         bool Current() => !_closing && generation == _navigationGeneration &&
-            ReferenceEquals(playlist, _profilePlaylist) && MainWindow.MatchesProfileNavigation(playlist, source());
+            ReferenceEquals(playlist, _profilePlaylist) && PopoutTargetResolver.MatchesAddress(playlist, source());
         var item = await PopoutTargetResolver.ReadFirstPlaylistTargetAsync(playlist, readFirstItem, Current);
         if (!Current()) return;
         _profilePlaylist = null;
@@ -942,7 +942,7 @@ public partial class PlayerWindow : Window
 
             // Recover a title that arrived just before the SPA address change.
             if (PopoutTitleText.Text == "PiPlay") UpdateStageTitleFromCore(core);
-            ApplyReturnPlaybackState(state);
+            ApplyReturnPlaybackState(state, core.Source);
         }
         finally
         {
@@ -961,13 +961,20 @@ public partial class PlayerWindow : Window
 
     private async Task CaptureCurrentPlaybackStateAsync()
     {
-        if (!PlaybackModePolicy.UsesDomSyncTimer(_mode) || Player.CoreWebView2 is null) return;
-        var state = await YouTubeDomBridge.ReadPlayerStateAsync(Player.CoreWebView2);
-        if (state is not null) ApplyReturnPlaybackState(state);
+        if (!PlaybackModePolicy.UsesDomSyncTimer(_mode) || Player.CoreWebView2 is not { } core) return;
+        var generation = _navigationGeneration;
+        var state = await YouTubeDomBridge.ReadPlayerStateAsync(core);
+        if (!_closing && generation == _navigationGeneration && state is not null)
+            ApplyReturnPlaybackState(state, core.Source);
     }
 
-    private void ApplyReturnPlaybackState(PlayerState state)
+    internal void ApplyReturnPlaybackState(PlayerState state, string? liveSource)
     {
+        // NavigationCompleted may still be pending when Bring video back samples the mounted video.
+        if (!YouTubeUrlHelper.TryParse(state.DocumentUrl, out var target) || target.VideoId is null ||
+            !PopoutTargetResolver.MatchesAddress(target, liveSource)) return;
+        _returnState.VideoId = target.VideoId;
+        _returnState.PlaylistId = target.PlaylistId;
         _returnState.LastKnownSeconds = state.CurrentTime;
         _returnState.Paused = state.Paused;
         _returnState.Volume = state.Volume;

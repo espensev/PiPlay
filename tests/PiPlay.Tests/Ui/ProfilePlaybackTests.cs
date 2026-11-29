@@ -38,6 +38,22 @@ public class ProfilePlaybackTests
     });
 
     [Fact]
+    public void Capture_during_profile_navigation_pairs_identity_with_the_sampled_document() => StaTestThread.Invoke(() =>
+    {
+        var (_, player) = Open(new Profile { Name = "First", Url = Watch(FirstId) });
+        var first = new PlayerState(13, false, 100, 0.5, false, 1) { DocumentUrl = Watch(FirstId) };
+        player.ApplyReturnPlaybackState(first, Watch(FirstId));
+        var second = new PlayerState(73, true, 120, 0.7, false, 1) { DocumentUrl = Watch(SecondId) };
+        player.ApplyReturnPlaybackState(second, Watch(FirstId));
+        Assert.Equal(FirstId, player.ReturnVideoIdForTests);
+        Assert.Equal(13, player.ReturnSecondsForTests);
+        player.ApplyReturnPlaybackState(second, Watch(SecondId));
+        Assert.Equal(SecondId, player.ReturnVideoIdForTests);
+        Assert.Equal(ListId, player.ReturnPlaylistIdForTests);
+        Assert.Equal(73, player.ReturnSecondsForTests);
+    });
+
+    [Fact]
     public void Ordinary_return_targets_the_new_video_and_playlist() => StaTestThread.Invoke(() =>
     {
         var (main, player) = Open(new Profile { Name = "Saved collection", Url = Watch(FirstId) });

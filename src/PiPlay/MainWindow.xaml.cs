@@ -321,7 +321,7 @@ public partial class MainWindow : Window
         if (_pendingProfileTarget is not { } target || _profileNavigationId != navigationId) return false;
         bool OwnsRequest() => ReferenceEquals(target, _pendingProfileTarget) && _profileNavigationId == navigationId;
         bool Current() => OwnsRequest() && !_mainWindowClosing && !_clearingBrowserData &&
-            MatchesProfileNavigation(target, source());
+            PopoutTargetResolver.MatchesAddress(target, source());
         try
         {
             if (succeeded && Current() && (target.IsPlaylistOnly || await waitForVideo(Current)) && Current())
@@ -351,15 +351,11 @@ public partial class MainWindow : Window
     internal void ObserveProfileNavigation(ulong navigationId, string uri)
     {
         if (_pendingProfileTarget is not { } target) return;
-        if (MatchesProfileNavigation(target, uri))
+        if (PopoutTargetResolver.MatchesAddress(target, uri))
             _profileNavigationId = navigationId;
         else if (_profileNavigationId is not null)
             _pendingProfileTarget = null;
     }
-
-    internal static bool MatchesProfileNavigation(YouTubeTarget expected, string? uri) =>
-        YouTubeUrlHelper.TryParse(uri, out var current) &&
-        current.VideoId == expected.VideoId && current.PlaylistId == expected.PlaylistId;
 
     private void ClearStalePendingReturnReplay(string? uri)
     {
