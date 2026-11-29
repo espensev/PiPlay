@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.15.1 — 2026-11-29 (build 43)
+
+- The Source card follows the playing track through profile selection and playlist advances. Bring video back checks the current Source page, and Auto can be switched off during playback.
+- Video and playlist profiles wait for their destination. An open Popout applies the selected profile’s Fade, presentation, Pin, and placement. Standard view persists across track changes.
+- Edited channel links and shared Mix links retain their destination. A failed quick-save restores the previous profile selection and list.
+
 ## 0.15.0 — 2026-11-29 (build 42)
 
 - **Obsidian Stage UI redesign:** Consolidated `MainWindow` into a unified `52 DIP` Studio Deck header with a Live Stage Monitor card in the Popout placeholder, added the `#E24A5B` Crimson accent preset and `#05070B` `PopoutHudBackground` token, upgraded `SettingsWindow` to a 3-tab segmented inspector (`Appearance` / `Stage` / `Privacy`) with `Reset to preset`, labeled `AccentColorPicker` RGB/HEX channels, and applied elevation-aware popup shadow margins.
