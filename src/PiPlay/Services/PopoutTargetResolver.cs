@@ -47,6 +47,21 @@ public static class PopoutTargetResolver
         };
     }
 
+    /// <summary>The playlist page can finish navigation before YouTube mounts its first row.</summary>
+    internal static async Task<YouTubeTarget?> ReadFirstPlaylistTargetAsync(YouTubeTarget playlist,
+        Func<Task<string?>> readFirstItem, Func<bool> current)
+    {
+        for (int attempt = 0; attempt < 12 && current(); attempt++)
+        {
+            var url = await readFirstItem();
+            if (!current()) return null;
+            var target = WithFirstPlaylistItem(playlist, url);
+            if (target.VideoId is not null) return target;
+            if (attempt < 11) await Task.Delay(150);
+        }
+        return current() ? playlist : null;
+    }
+
     /// <summary>
     /// Chooses the initial Popout timestamp. A playlist-only page may expose an unrelated video
     /// element through a miniplayer or preview, so neither that DOM timestamp nor a timestamp on the

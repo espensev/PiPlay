@@ -113,6 +113,9 @@ public partial class PlayerWindow : Window
 
     /// <summary>Requests saving the currently playing Popout video/playlist/bounds as a Profile.</summary>
     internal event EventHandler? SaveProfileRequested;
+    internal event Action<string?>? StageTitleChanged;
+    private YouTubeTarget? _profilePlaylist;
+    private Task? _focusedBridgeSetup;
 
     internal TimeSpan FadeIdleDelayForTests => _idleTimer.Interval;
     internal TimeSpan PointerLeaveDelayForTests => _pointerLeaveTimer.Interval;
@@ -308,28 +311,7 @@ public partial class PlayerWindow : Window
             }
 
             if (_presentation == PopoutPresentation.Focused)
-            {
-                try
-                {
-                    var playerFirstSurfaceBridge = await PlayerFirstSurfaceBridge.CreateAsync(
-                        core, _accentColor, _fadeEnabled, (int)_idleTimer.Interval.TotalMilliseconds,
-                        Topmost, WindowState == WindowState.Maximized);
-                    if (!IsPlayerInitializationCurrent(initializationGeneration))
-                    {
-                        playerFirstSurfaceBridge.Dispose();
-                        return;
-                    }
-
-                    playerFirstSurfaceBridge.ActionRequested += PlayerFirstSurfaceBridge_ActionRequested;
-                    playerFirstSurfaceBridge.ActiveChanged += PlayerFirstSurfaceBridge_ActiveChanged;
-                    _playerFirstSurfaceBridge = playerFirstSurfaceBridge;
-                }
-                catch (Exception ex)
-                {
-                    if (!IsPlayerInitializationCurrent(initializationGeneration)) return;
-                    Log.Error("Focused popout controls could not be initialized; using the watch page.", ex);
-                }
-            }
+                await EnsureFocusedBridgeAsync(core);
 
             // Registration awaits above may pump a close or a replacement initialization. Never
             // navigate from work that no longer owns this window's initialization generation.
@@ -420,12 +402,15 @@ public partial class PlayerWindow : Window
 
     internal void SetStageTitle(string? title)
     {
+        if (_closing) return;
         var cleaned = CleanStageTitle(title);
         PopoutTitleText.Text = string.IsNullOrEmpty(cleaned) ? "PiPlay" : cleaned;
+        StageTitleChanged?.Invoke(cleaned);
     }
 
     private void UpdateStageTitleFromCore(CoreWebView2 core)
     {
+        if (!_navCompleted || !YouTubeUrlHelper.TryParse(core.Source, out var target) || target.VideoId is null) return;
         try { SetStageTitle(core.DocumentTitle); }
         catch { /* best-effort */ }
     }
@@ -442,19 +427,14 @@ public partial class PlayerWindow : Window
 
     internal void RetargetInPlace(
         YouTubeTarget target,
-        bool? topmost = null,
-        PlacementData? bounds = null,
-        PopoutPresentation? presentation = null)
+        bool topmost, bool fadeEnabled, PlacementData? bounds, PopoutPresentation presentation)
     {
         if (_closing) return;
-        if (topmost is bool pin)
-        {
-            Topmost = pin;
-            PinToggle.IsChecked = pin;
-            UpdatePinAffordance(pin);
-            _returnState.Topmost = pin;
-            RefreshFocusedSurfaceAppearance();
-        }
+        Topmost = topmost;
+        PinToggle.IsChecked = topmost;
+        UpdatePinAffordance(topmost);
+        _returnState.Topmost = topmost;
+        SetFadeEnabled(fadeEnabled);
         if (bounds is not null && new System.Windows.Interop.WindowInteropHelper(this).Handle != IntPtr.Zero)
         {
             var minWidth = PlaybackModePolicy.MinWidthFor(_mode);
@@ -463,22 +443,8 @@ public partial class PlayerWindow : Window
             WindowPlacementService.Restore(this, safeBounds);
             ApplyCornerModeToHwnd(forceRegionRefresh: true, applyDwmAttributes: false);
         }
-        if (presentation is PopoutPresentation nextPresentation && nextPresentation != _presentation)
-            _ = SetPresentationAsync(nextPresentation);
-
-        var url = PlaybackModePolicy.BuildPopoutUrl(
-            _mode, target, target.StartSeconds, WebViewEnvironmentService.ShellPlayerUrl);
-        _currentTarget = target;
-        _returnState.VideoId = target.VideoId;
-        _returnState.PlaylistId = target.PlaylistId;
-        ResetReturnMediaStateForNewTarget();
-        _nudgedPlay = false;
-        _finalReturnPlaybackCaptured = false;
-        _navCompleted = false;
-        _syncTimer.Stop();
-        _maximizedForFullScreenElement = false;
-        _currentUrl = url;
-        Player.CoreWebView2?.Navigate(_currentUrl);
+        if (presentation != _presentation) _ = SetPresentationAsync(presentation);
+        RetargetTo(target, profileSelection: true);
     }
 
     /// <summary>
@@ -488,11 +454,16 @@ public partial class PlayerWindow : Window
     /// timestamp (unknown until the new page/shell reports), the one-shot play nudge, and the
     /// compact ready-watchdog (a dead NEW shell must still surface the error bar).
     /// </summary>
-    private void RetargetTo(YouTubeTarget target)
+    private void RetargetTo(YouTubeTarget target, bool profileSelection = false)
     {
+        SetStageTitle(null);
+        _profilePlaylist = target.IsPlaylistOnly && target.VideoId is null ? target : null;
         _currentTarget = target;
-        _returnState.VideoId = target.VideoId;
-        _returnState.PlaylistId = target.PlaylistId;
+        if (!profileSelection)
+        {
+            _returnState.VideoId = target.VideoId;
+            _returnState.PlaylistId = target.PlaylistId;
+        }
         ResetReturnMediaStateForNewTarget();
         _nudgedPlay = false;
         _finalReturnPlaybackCaptured = false;
@@ -528,9 +499,15 @@ public partial class PlayerWindow : Window
     private void Core_SourceChanged(object? sender, CoreWebView2SourceChangedEventArgs e)
     {
         var source = Player.CoreWebView2?.Source;
-        TrackReturnIdentity(source);
+        var previousVideo = _returnState.VideoId;
+        if (_navCompleted) TrackReturnIdentity(source);
         if (!string.IsNullOrWhiteSpace(source)) _currentUrl = source;
-        if (Player.CoreWebView2 is { } core) UpdateStageTitleFromCore(core);
+        if (previousVideo != _returnState.VideoId && Player.CoreWebView2 is { } core)
+        {
+            // YouTube often updates its address before changing document.title on playlist Next.
+            if (CleanStageTitle(core.DocumentTitle) == PopoutTitleText.Text) SetStageTitle(null);
+            else UpdateStageTitleFromCore(core);
+        }
     }
 
     /// <summary>Internal for the WPF test lane (CoreWebView2 event args cannot be constructed).</summary>
@@ -545,13 +522,19 @@ public partial class PlayerWindow : Window
         }
     }
 
-    private void Core_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
+    private async void Core_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
         // A superseded navigation may complete after a newer one has started. It must not mark the
         // new document ready or restart polling against a page that is still loading.
         // CompleteNavigation sets _navCompleted for the current generation.
         if (_activeNavigationId != e.NavigationId ||
             !CompleteNavigation(_navigationGeneration, e.IsSuccess)) return;
+
+        if (e.IsSuccess && _profilePlaylist is not null && Player.CoreWebView2 is { } core)
+        {
+            await StartRetargetedPlaylistAsync(() => core.Source,
+                () => YouTubeDomBridge.ReadFirstPlaylistItemUrlAsync(core));
+        }
 
         // A compact shell that failed to load outright can never message the host — surface the
         // error bar now instead of waiting out the watchdog (spec 10.3 / Q-6, Stage 4).
@@ -562,12 +545,25 @@ public partial class PlayerWindow : Window
         }
     }
 
+    internal async Task StartRetargetedPlaylistAsync(Func<string?> source, Func<Task<string?>> readFirstItem)
+    {
+        if (_profilePlaylist is not { } playlist) return;
+        var generation = _navigationGeneration;
+        bool Current() => !_closing && generation == _navigationGeneration &&
+            ReferenceEquals(playlist, _profilePlaylist) && MainWindow.MatchesProfileNavigation(playlist, source());
+        var item = await PopoutTargetResolver.ReadFirstPlaylistTargetAsync(playlist, readFirstItem, Current);
+        if (!Current()) return;
+        _profilePlaylist = null;
+        if (item?.VideoId is not null) RetargetTo(item, profileSelection: true);
+    }
+
     private int BeginNavigation()
     {
         if (_closing) return _navigationGeneration;
         // Any full navigation destroys the injected overlay. Restore native recovery chrome now;
         // only the new document's positive, source-gated handshake may hide it again.
         if (_focusedOverlayReady || _focusedSurfaceActive) ApplyFocusedSurfaceActive(false);
+        SetStageTitle(null);
         _navigationGeneration++;
         _navCompleted = false;
         _syncTimer.Stop();
@@ -585,7 +581,11 @@ public partial class PlayerWindow : Window
             return true;
         }
 
-        if (Player.CoreWebView2 is { } core) UpdateStageTitleFromCore(core);
+        if (Player.CoreWebView2 is { } core)
+        {
+            TrackReturnIdentity(core.Source);
+            UpdateStageTitleFromCore(core);
+        }
 
         // Normal mode polls the YouTube page DOM for the timestamp; compact mode reads it from the
         // shell bridge (IFrame API). A failed navigation never starts either source.
@@ -730,30 +730,35 @@ public partial class PlayerWindow : Window
         try { core = Player.CoreWebView2; } catch { /* headless test lane */ }
         if (core is null) return;
 
-        if (_playerFirstSurfaceBridge is null)
+        await EnsureFocusedBridgeAsync(core);
+        if (!_closing && _presentation == PopoutPresentation.Focused && _playerFirstSurfaceBridge is { } bridge)
+            await bridge.ActivateLiveDocumentAsync();
+    }
+
+    private async Task EnsureFocusedBridgeAsync(CoreWebView2 core)
+    {
+        if (_playerFirstSurfaceBridge is not null) return;
+        await (_focusedBridgeSetup ??= CreateFocusedBridgeAsync(core));
+        _focusedBridgeSetup = null;
+    }
+
+    private async Task CreateFocusedBridgeAsync(CoreWebView2 core)
+    {
+        try
         {
-            try
+            var bridge = await PlayerFirstSurfaceBridge.CreateAsync(core, _accentColor, _fadeEnabled,
+                (int)_idleTimer.Interval.TotalMilliseconds, Topmost, WindowState == WindowState.Maximized);
+            if (_closing)
             {
-                var bridge = await PlayerFirstSurfaceBridge.CreateAsync(
-                    core, _accentColor, _fadeEnabled, (int)_idleTimer.Interval.TotalMilliseconds,
-                    Topmost, WindowState == WindowState.Maximized);
-                if (_closing)
-                {
-                    bridge.Dispose();
-                    return;
-                }
-                bridge.ActionRequested += PlayerFirstSurfaceBridge_ActionRequested;
-                bridge.ActiveChanged += PlayerFirstSurfaceBridge_ActiveChanged;
-                _playerFirstSurfaceBridge = bridge;
-            }
-            catch (Exception ex)
-            {
-                Log.Error("Focused popout controls could not be initialized on live toggle.", ex);
+                bridge.Dispose();
                 return;
             }
+            _playerFirstSurfaceBridge = bridge;
+            bridge.ActionRequested += PlayerFirstSurfaceBridge_ActionRequested;
+            bridge.ActiveChanged += PlayerFirstSurfaceBridge_ActiveChanged;
+            if (_presentation == PopoutPresentation.Standard) await bridge.DeactivateLiveDocumentAsync();
         }
-
-        await _playerFirstSurfaceBridge.ActivateLiveDocumentAsync();
+        catch (Exception ex) { Log.Error("Focused popout controls could not be initialized.", ex); }
     }
 
     private void UpdatePresentationAffordance()
@@ -935,6 +940,8 @@ public partial class PlayerWindow : Window
                 if (!IsSyncPollCurrent(generation) || _finalReturnPlaybackCaptured) return;
             }
 
+            // Recover a title that arrived just before the SPA address change.
+            if (PopoutTitleText.Text == "PiPlay") UpdateStageTitleFromCore(core);
             ApplyReturnPlaybackState(state);
         }
         finally
@@ -1122,9 +1129,12 @@ public partial class PlayerWindow : Window
     private void SettingsButton_Click(object sender, RoutedEventArgs e) =>
         SettingsRequested?.Invoke(this, EventArgs.Empty);
 
-    private void FadeToggle_Click(object sender, RoutedEventArgs e)
+    private void FadeToggle_Click(object sender, RoutedEventArgs e) => SetFadeEnabled(FadeToggle.IsChecked == true);
+
+    private void SetFadeEnabled(bool enabled)
     {
-        _fadeEnabled = FadeToggle.IsChecked == true;
+        _fadeEnabled = enabled;
+        FadeToggle.IsChecked = enabled;
         _returnState.FadeEnabled = _fadeEnabled;
         ApplyFadeState();
         RefreshFocusedSurfaceAppearance();

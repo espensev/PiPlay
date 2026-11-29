@@ -177,6 +177,8 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
     private readonly string _nonce;
     private readonly PlayerFirstSurfaceAppearancePump _appearancePump;
     private PlayerFirstSurfaceAppearance _latestAppearance;
+    private bool _enabled = true;
+    private bool _navigating;
     private ulong? _activeNavigationId;
     private int _documentGeneration;
     private string? _pendingDocumentToken;
@@ -245,42 +247,17 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
 
     internal async Task ActivateLiveDocumentAsync()
     {
-        if (_disposed || !IsCurrentTrustedDocument()) return;
-        var generation = _documentGeneration;
-        var token = Guid.NewGuid().ToString("N");
-        try
-        {
-            var script = YouTubeDomBridge.BuildPlayerFirstSurfaceScript(
-                _nonce, _latestAppearance.AccentColor, _latestAppearance.FadeEnabled,
-                _latestAppearance.FadeDelayMs, _latestAppearance.Topmost, _latestAppearance.Maximized);
-            _ = await _core.ExecuteScriptAsync(script);
-            if (_disposed || generation != _documentGeneration || !IsCurrentTrustedDocument()) return;
-
-            var auth = await _core.ExecuteScriptAsync(
-                YouTubeDomBridge.BuildPlayerFirstDocumentTokenScript(token));
-            if (_disposed || generation != _documentGeneration || !IsCurrentTrustedDocument()
-                || !ScriptReturnedTrue(auth))
-            {
-                return;
-            }
-
-            _pendingDocumentToken = null;
-            _activeDocumentToken = token;
-            _ = await _core.ExecuteScriptAsync(YouTubeDomBridge.BuildActivatePlayerFirstSurfaceScript());
-            if (_disposed || generation != _documentGeneration) return;
-            _ = await _core.ExecuteScriptAsync(YouTubeDomBridge.BuildPlayerFirstStateRequestScript());
-            if (_disposed || generation != _documentGeneration) return;
-            _appearancePump.NavigationCompleted(succeeded: true);
-        }
-        catch (Exception ex)
-        {
-            LogDocumentConfigurationFailureOnce(ex);
-        }
+        if (_disposed) return;
+        _enabled = true;
+        if (_navigating || !IsCurrentTrustedDocument()) return;
+        await AuthorizeCompletedDocumentAsync(_activeNavigationId, true, installInCurrentDocument: true);
     }
 
     internal async Task DeactivateLiveDocumentAsync()
     {
         if (_disposed) return;
+        _enabled = false;
+        _documentGeneration++;
         _appearancePump.NavigationStarting();
         _activeDocumentToken = null;
         _pendingDocumentToken = null;
@@ -308,22 +285,24 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
         if (e.Cancel) return;
         _documentGeneration++;
         _activeNavigationId = e.NavigationId;
+        _navigating = true;
         _activeDocumentToken = null;
-        _pendingDocumentToken = Guid.NewGuid().ToString("N");
+        _pendingDocumentToken = null;
         _appearancePump.NavigationStarting();
     }
 
     private void Core_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
         if (_disposed || _activeNavigationId != e.NavigationId) return;
-        _ = AuthorizeCompletedDocumentAsync(e.NavigationId, e.IsSuccess);
+        _navigating = false;
+        if (_enabled) _ = AuthorizeCompletedDocumentAsync(e.NavigationId, e.IsSuccess);
     }
 
-    private async Task AuthorizeCompletedDocumentAsync(ulong navigationId, bool succeeded)
+    private async Task AuthorizeCompletedDocumentAsync(ulong? navigationId, bool succeeded, bool installInCurrentDocument = false)
     {
         var generation = _documentGeneration;
-        var token = _pendingDocumentToken;
-        if (!succeeded || string.IsNullOrEmpty(token) || !IsCurrentTrustedDocument())
+        var token = _pendingDocumentToken = Guid.NewGuid().ToString("N");
+        if (!succeeded || !IsCurrentTrustedDocument())
         {
             if (IsDocumentCurrent(navigationId, generation, token)) _pendingDocumentToken = null;
             _appearancePump.NavigationCompleted(succeeded: false);
@@ -332,6 +311,14 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
 
         try
         {
+            if (installInCurrentDocument)
+            {
+                var script = YouTubeDomBridge.BuildPlayerFirstSurfaceScript(_nonce,
+                    _latestAppearance.AccentColor, _latestAppearance.FadeEnabled, _latestAppearance.FadeDelayMs,
+                    _latestAppearance.Topmost, _latestAppearance.Maximized);
+                await _core.ExecuteScriptAsync(script);
+                if (!IsDocumentCurrent(navigationId, generation, token) || !IsCurrentTrustedDocument()) return;
+            }
             var authorizationResult = await _core.ExecuteScriptAsync(
                 YouTubeDomBridge.BuildPlayerFirstDocumentTokenScript(token));
             if (!IsDocumentCurrent(navigationId, generation, token)) return;
@@ -368,7 +355,7 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
         }
     }
 
-    private bool IsDocumentCurrent(ulong navigationId, int generation, string? token) =>
+    private bool IsDocumentCurrent(ulong? navigationId, int generation, string? token) =>
         !_disposed
         && _activeNavigationId == navigationId
         && _documentGeneration == generation

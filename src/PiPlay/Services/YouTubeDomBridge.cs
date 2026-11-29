@@ -393,6 +393,7 @@ public static class YouTubeDomBridge
   let hideTimer = 0;
   let updateTimer = 0;
   let mutationQueued = false;
+  let enabled = false;
   let surfaceActive = null;
   let documentToken = null;
   let lastPaused = null;
@@ -879,6 +880,7 @@ public static class YouTubeDomBridge
 
   function install() {
     mutationQueued = false;
+    if (!enabled) return;
     if (!document.documentElement || !document.body) return;
     ensureStyle();
     const player = playerElement();
@@ -917,7 +919,7 @@ public static class YouTubeDomBridge
   }
 
   function queueInstall() {
-    if (mutationQueued) return;
+    if (!enabled || mutationQueued) return;
     mutationQueued = true;
     window.setTimeout(install, 0);
   }
@@ -960,10 +962,13 @@ public static class YouTubeDomBridge
         document.documentElement.classList.contains(ACTIVE_CLASS)));
     },
     activate() {
+      enabled = true;
       install();
     },
     deactivate() {
+      enabled = false;
       deactivateSurface();
+      documentToken = null;
     },
     configure(next) {
       if (next && typeof next.accent === "string") config.accent = next.accent;
@@ -1004,18 +1009,8 @@ public static class YouTubeDomBridge
 (() => {
   const surface = window.__piplayFocusedSurface;
   if (!surface || typeof surface.reportState !== "function") return false;
-  surface.reportState();
-  return true;
-})()
-""";
-
-    /// <summary>Activate the Focused surface on an already-loaded watch document.</summary>
-    internal static string BuildActivatePlayerFirstSurfaceScript() =>
-        """
-(() => {
-  const surface = window.__piplayFocusedSurface;
-  if (!surface || typeof surface.activate !== "function") return false;
   surface.activate();
+  surface.reportState();
   return true;
 })()
 """;

@@ -35,7 +35,8 @@ public partial class MainWindow : Window
     private bool _loadingProfiles;
     private bool _savingProfile;
     private string? _pendingUrl;
-    private string? _pendingProfilePlaylistPopoutId;
+    private YouTubeTarget? _pendingProfileTarget;
+    private ulong? _profileNavigationId;
 
     // Video Popout lifecycle state (spec 13).
     private bool _popoutInProgress;
@@ -230,7 +231,7 @@ public partial class MainWindow : Window
 
             var startUrl = _pendingUrl ?? _settings.LastUrl;
             _pendingUrl = null;
-            NavigateInternal(startUrl);
+            NavigateInternal(startUrl, _pendingProfileTarget);
             UpdateAutoDetector();   // start the Auto detector if Auto was left on
             Log.Info("Source browser initialized.");
         }
@@ -284,6 +285,10 @@ public partial class MainWindow : Window
         if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) &&
             NavigationPolicy.IsAllowed(uri, NavigationSurface.Source))
         {
+            if (e.IsRedirected && _profileNavigationId == e.NavigationId && _pendingProfileTarget?.IsPlaylistOnly == true &&
+                YouTubeUrlHelper.TryParse(e.Uri, out var redirected) && redirected.PlaylistId == _pendingProfileTarget.PlaylistId)
+                _pendingProfileTarget = redirected;
+            ObserveProfileNavigation(e.NavigationId, e.Uri);
             return;
         }
 
@@ -294,19 +299,9 @@ public partial class MainWindow : Window
 
     private async void Core_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
-        if (!string.IsNullOrEmpty(_pendingProfilePlaylistPopoutId))
-        {
-            var pendingPlaylistId = _pendingProfilePlaylistPopoutId;
-            _pendingProfilePlaylistPopoutId = null;
-            if (e.IsSuccess && Browser.CoreWebView2 is { } core &&
-                YouTubeUrlHelper.TryParse(core.Source, out var currentTarget) &&
-                currentTarget.IsPlaylistOnly &&
-                string.Equals(currentTarget.PlaylistId, pendingPlaylistId, StringComparison.Ordinal))
-            {
-                await StartVideoPopoutAsync();
-                return;
-            }
-        }
+        if (await CompleteProfileNavigationAsync(e.NavigationId, e.IsSuccess,
+                () => TryGetSourceCore()?.Source, WaitForProfileVideoAsync, target => StartVideoPopoutAsync(target)))
+            return;
 
         if (_pendingReturnReplay is null) return;
         if (!e.IsSuccess)
@@ -319,6 +314,52 @@ public partial class MainWindow : Window
 
         await ReplayPendingReturnStateAsync();
     }
+
+    internal async Task<bool> CompleteProfileNavigationAsync(ulong navigationId, bool succeeded,
+        Func<string?> source, Func<Func<bool>, Task<bool>> waitForVideo, Func<YouTubeTarget, Task> launch)
+    {
+        if (_pendingProfileTarget is not { } target || _profileNavigationId != navigationId) return false;
+        bool OwnsRequest() => ReferenceEquals(target, _pendingProfileTarget) && _profileNavigationId == navigationId;
+        bool Current() => OwnsRequest() && !_mainWindowClosing && !_clearingBrowserData &&
+            MatchesProfileNavigation(target, source());
+        try
+        {
+            if (succeeded && Current() && (target.IsPlaylistOnly || await waitForVideo(Current)) && Current())
+                await launch(target);
+        }
+        finally
+        {
+            if (OwnsRequest()) _pendingProfileTarget = null;
+        }
+        return true;
+    }
+
+    private async Task<bool> WaitForProfileVideoAsync(Func<bool> current)
+    {
+        // NavigationCompleted can precede YouTube mounting its media element.
+        for (var attempt = 0; attempt < 12 && current() && CanStartVideoPopout; attempt++)
+        {
+            if (TryGetSourceCore() is not { } core) return false;
+            if (await YouTubeDomBridge.ReadPlayerStateAsync(core) is not null) return true;
+            await Task.Delay(150);
+        }
+        if (current() && CanStartVideoPopout)
+            Log.Warn("Profile video did not become ready. Pop out video remains available.");
+        return false;
+    }
+
+    internal void ObserveProfileNavigation(ulong navigationId, string uri)
+    {
+        if (_pendingProfileTarget is not { } target) return;
+        if (MatchesProfileNavigation(target, uri))
+            _profileNavigationId = navigationId;
+        else if (_profileNavigationId is not null)
+            _pendingProfileTarget = null;
+    }
+
+    internal static bool MatchesProfileNavigation(YouTubeTarget expected, string? uri) =>
+        YouTubeUrlHelper.TryParse(uri, out var current) &&
+        current.VideoId == expected.VideoId && current.PlaylistId == expected.PlaylistId;
 
     private void ClearStalePendingReturnReplay(string? uri)
     {
@@ -454,18 +495,12 @@ public partial class MainWindow : Window
     // --- Navigation entry points ---
 
     /// <summary>Navigate the Source Window, queuing until the browser is ready (used by single-instance hand-off).</summary>
-    public void NavigateTo(string url)
-    {
-        if (!_browserReady)
-        {
-            _pendingUrl = url;
-            return;
-        }
-        NavigateInternal(url);
-    }
+    public void NavigateTo(string url) => NavigateInternal(url);
 
-    private void NavigateInternal(string? input)
+    private void NavigateInternal(string? input, YouTubeTarget? profileTarget = null)
     {
+        _pendingProfileTarget = profileTarget;
+        _profileNavigationId = null;
         if (!_browserReady || Browser.CoreWebView2 is null)
         {
             _pendingUrl = input;
@@ -474,16 +509,15 @@ public partial class MainWindow : Window
 
         var target = ResolveNavigationUrl(input);
         try { Browser.CoreWebView2.Navigate(target); }
-        catch (Exception ex) { Log.Error("Navigate failed.", ex); }
+        catch (Exception ex) { _pendingProfileTarget = null; Log.Error("Navigate failed.", ex); }
     }
 
-    private static string ResolveNavigationUrl(string? input)
+    internal static string ResolveNavigationUrl(string? input)
     {
         input = (input ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(input)) return "https://www.youtube.com/";
 
-        if (YouTubeUrlHelper.TryParse(input, out var target))
-            return YouTubeUrlHelper.BuildWatchUrl(target);
+        if (YouTubeUrlHelper.IsSupportedProfileUrl(input, out var normalized)) return normalized;
 
         if (Uri.TryCreate(input, UriKind.Absolute, out var uri) &&
             (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
@@ -675,6 +709,7 @@ public partial class MainWindow : Window
         var on = AutoToggle.IsChecked == true;
         _settings.AutoPopout = on;
         UpdateSourceAutoAffordance(on);
+        UpdateSourceCommandAvailability();
         _settingsService.Save(_settings);
         UpdateAutoDetector();
     }
@@ -721,7 +756,7 @@ public partial class MainWindow : Window
     {
         // One tick at a time (a slow DOM read must not stack); skip while a popout owns the source.
         if (_autoTickInProgress) return;
-        if (!_browserReady || !_settings.AutoPopout) return;
+        if (!_browserReady || !_settings.AutoPopout || _pendingProfileTarget is not null) return;
         if (_popoutInProgress || _returnInProgress || _player is not null || _clearingBrowserData) return;
         var core = Browser.CoreWebView2;
         if (core is null) return;
@@ -764,7 +799,7 @@ public partial class MainWindow : Window
                 lastHandledVideoId: _autoLastHandledVideoId,
                 popoutActive: _popoutInProgress || _returnInProgress || _player is not null);
 
-            if (decision == AutoPopDecision.Pop)
+            if (decision == AutoPopDecision.Pop && _pendingProfileTarget is null && _settings.AutoPopout)
             {
                 Log.Info("Auto: playback detected on a new video; starting Video Popout.");
                 // Carry the exact identity Auto just evaluated into launch. Re-resolving through a
@@ -836,7 +871,7 @@ public partial class MainWindow : Window
         ProfileActionsButton.IsEnabled = profileEnabled;
         SaveProfileMenuItem.IsEnabled = profileEnabled;
         PlaceholderSaveProfileButton.IsEnabled = profileEnabled;
-        AutoToggle.IsEnabled = enabled;
+        AutoToggle.IsEnabled = enabled || (_sourceNavigationSuspended && profileEnabled && AutoToggle.IsChecked == true);
 
         var hasProfile = profileEnabled && ProfilesCombo.SelectedItem is Profile;
         EditProfileMenuItem.IsEnabled = hasProfile;
@@ -855,11 +890,21 @@ public partial class MainWindow : Window
         if (_loadingProfiles) return;
         if (ProfilesCombo.SelectedItem is not Profile profile)
         {
-            _pendingProfilePlaylistPopoutId = null;
+            _pendingProfileTarget = null;
             ProfileAccentService.ClearActiveProfile(_settings);
             ApplyResolvedAccent();
             ApplyTopmost(_settings.MainWindow.Topmost);
             _settingsService.Save(_settings);
+            return;
+        }
+
+        var playable = YouTubeUrlHelper.TryParse(profile.Url, out var target) &&
+            PopoutLaunchPolicy.IsLaunchableTarget(target);
+        if (_player is not null && !playable)
+        {
+            LoadProfilesIntoCombo();
+            PlaceholderNoteText.Text = "Bring video back before opening a browsing profile.";
+            PlaceholderNoteText.Visibility = Visibility.Visible;
             return;
         }
 
@@ -870,40 +915,16 @@ public partial class MainWindow : Window
 
         if (_player is not null)
         {
-            if (YouTubeUrlHelper.TryParse(profile.Url, out var playerTarget)
-                && PopoutLaunchPolicy.IsLaunchableTarget(playerTarget))
-            {
-                var (popoutTopmost, _, popoutPlacement) = ProfileService.ResolveLaunchOverrides(
-                    profile, playerTarget.VideoId, _settings.Player, playerTarget.PlaylistId);
-                var presentationOverride = ResolveActiveProfilePresentation(
-                    playerTarget.VideoId, playerTarget.PlaylistId);
-                var effectivePresentation = presentationOverride is null
-                    ? (PopoutPresentation?)null
-                    : PopoutPresentationPolicy.ResolveEffectivePresentation(
-                        presentationOverride, _settings.Player.FocusedPresentation);
-                PlaceholderTitleText.Text = profile.Name;
-                _player.SetStageTitle(profile.Name);
-                _player.RetargetInPlace(playerTarget, popoutTopmost, popoutPlacement, effectivePresentation);
-                return;
-            }
+            var (pin, fade, bounds) = ProfileService.ResolveLaunchOverrides(
+                profile, target.VideoId, _settings.Player, target.PlaylistId);
+            var presentation = PopoutPresentationPolicy.ResolveEffectivePresentation(
+                profile.Presentation, _settings.Player.FocusedPresentation);
+            PlaceholderNoteText.Visibility = Visibility.Collapsed;
+            _player.RetargetInPlace(target, pin, fade, bounds, presentation);
+            return;
         }
 
-        _pendingProfilePlaylistPopoutId = null;
-        NavigateInternal(profile.Url);
-
-        if (_browserReady && _player is null &&
-            YouTubeUrlHelper.TryParse(profile.Url, out var launchTarget) &&
-            PopoutLaunchPolicy.IsLaunchableTarget(launchTarget))
-        {
-            if (!launchTarget.IsPlaylistOnly && !string.IsNullOrEmpty(launchTarget.VideoId))
-            {
-                _ = StartVideoPopoutAsync(launchTarget);
-            }
-            else if (launchTarget.IsPlaylistOnly && !string.IsNullOrEmpty(launchTarget.PlaylistId))
-            {
-                _pendingProfilePlaylistPopoutId = launchTarget.PlaylistId;
-            }
-        }
+        NavigateInternal(profile.Url, playable ? target : null);
     }
 
     private void ClearProfileButton_Click(object sender, RoutedEventArgs e) => ProfilesCombo.SelectedItem = null;
@@ -960,10 +981,9 @@ public partial class MainWindow : Window
                 profileBounds = _settings.Player.Placement;
             }
 
-            var (ok, error) = ProfileService.ValidateUrl(candidateUrl);
-            if (!ok || !YouTubeUrlHelper.IsSupportedProfileUrl(candidateUrl, out var normalizedUrl))
+            if (!YouTubeUrlHelper.IsSupportedProfileUrl(candidateUrl, out var normalizedUrl))
             {
-                Prompt.ShowInfo(dialogOwner, "Save profile", error ?? "Enter a supported YouTube URL.");
+                Prompt.ShowInfo(dialogOwner, "Save profile", "Enter a supported YouTube URL.");
                 return;
             }
 
@@ -989,10 +1009,15 @@ public partial class MainWindow : Window
             var defaultAccent = ProfileAccentService.PickDistinctProfileAccent(_settings, EffectiveAccentColor);
             var saved = ProfileService.CreateQuickSaveProfile(
                 existing, name, normalizedUrl, profileTopmost, defaultAccent, profileBounds);
+            var previousProfiles = _settings.Profiles;
+            var previousActiveName = _settings.ActiveProfileName;
+            _settings.Profiles = previousProfiles.ToList();
             ProfileService.Save(_settings, saved);
             ProfileAccentService.SetActiveProfile(_settings, saved);
             if (!_settingsService.Save(_settings))
             {
+                _settings.Profiles = previousProfiles;
+                _settings.ActiveProfileName = previousActiveName;
                 Prompt.ShowInfo(dialogOwner, "Save profile",
                     "PiPlay couldn't write settings.json to disk. Check folder permissions and try again.");
                 return;
@@ -1511,7 +1536,18 @@ public partial class MainWindow : Window
     internal void RevertAppearancePreviewForTests() => RevertAppearancePreview();
     /// Lets the cancel-transaction guard observe the half of the revert that only an OPEN popout can
     /// show. Without a player attached, dropping ApplyOpenPlayerAppearance from the revert is invisible.
-    internal void AttachPlayerForTests(PlayerWindow? player) => _player = player;
+    private void SetPlayer(PlayerWindow? player)
+    {
+        if (_player is not null) _player.StageTitleChanged -= SetPlaceholderTitle;
+        _player = player;
+        SetPlaceholderTitle(null);
+        if (player is not null) player.StageTitleChanged += SetPlaceholderTitle;
+    }
+
+    private void SetPlaceholderTitle(string? title) =>
+        PlaceholderTitleText.Text = string.IsNullOrEmpty(title) ? "Playing in Video Popout" : title;
+
+    internal void AttachPlayerForTests(PlayerWindow? player) => SetPlayer(player);
     internal void PrepareExistingSettingsDialogForTests(SettingsWindow dialog, Window requester) =>
         PrepareExistingSettingsDialog(dialog, requester);
 
@@ -1744,15 +1780,14 @@ public partial class MainWindow : Window
             // playlist page itself — spec 22.1's "may launch" covers that.
             if (target.IsPlaylistOnly && string.IsNullOrEmpty(target.VideoId))
             {
-                var firstItemUrl = await YouTubeDomBridge.ReadFirstPlaylistItemUrlAsync(core);
+                var playlist = target;
+                var item = await PopoutTargetResolver.ReadFirstPlaylistTargetAsync(playlist,
+                    () => YouTubeDomBridge.ReadFirstPlaylistItemUrlAsync(core),
+                    () => !_mainWindowClosing && !_clearingBrowserData &&
+                        PopoutTargetResolver.CapturedTargetStillMatchesSource(playlist, core.Source));
                 ThrowIfPopoutLaunchOvertaken(core);
-                if (!PopoutTargetResolver.CapturedTargetStillMatchesSource(target, core.Source))
-                {
-                    Log.Info("Video Popout: the Source moved away from the captured playlist while resolving its first item; abandoning this launch.");
-                    return;
-                }
-
-                target = PopoutTargetResolver.WithFirstPlaylistItem(target, firstItemUrl);
+                if (item is null) return;
+                target = item;
             }
 
             // A playlist page shows no video the popout took over: a first-item id resolved above is
@@ -1821,7 +1856,7 @@ public partial class MainWindow : Window
             // keep the live/fallback timestamp, while a playlist-only first item starts at zero.
             var (popoutTopmost, popoutFadeEnabled, popoutPlacement) = ProfileService.ResolveLaunchOverrides(
                 ProfilesCombo.SelectedItem as Profile, target.VideoId, _settings.Player, target.PlaylistId);
-            _player = new PlayerWindow(env, popoutUrl, popoutTopmost,
+            var player = new PlayerWindow(env, popoutUrl, popoutTopmost,
                 popoutPlacement, _settings.Player.LastWidth, _settings.Player.LastHeight,
                 popoutFadeEnabled, ResolvedAccentColor,
                 EffectiveFadeIdleDelayMs, mode, target,
@@ -1829,14 +1864,12 @@ public partial class MainWindow : Window
                 EffectiveStripAutoHide, EffectiveDwmCornerMode, EffectivePopoutCornerRadiusDip,
                 nudgePlayOnInitialPause: _sourceWasPlayingAtPopout || _popoutLaunchedWithoutVideo,
                 presentation: presentation);
-            _player.PlayerClosed += Player_OnClosed;
-            _player.SettingsRequested += Player_SettingsRequested;
-            _player.SaveProfileRequested += Player_SaveProfileRequested;
-            var stageTitle = PlayerWindow.CleanStageTitle(core.DocumentTitle);
-            PlaceholderTitleText.Text = string.IsNullOrEmpty(stageTitle) ? "Playing in Video Popout" : stageTitle;
-            _player.SetStageTitle(stageTitle);
+            SetPlayer(player);
+            player.PlayerClosed += Player_OnClosed;
+            player.SettingsRequested += Player_SettingsRequested;
+            player.SaveProfileRequested += Player_SaveProfileRequested;
             SuspendSourcePinForPopout();
-            _player.Show();
+            player.Show();
 
             if (target.FallbackReason is not null) Log.Info($"Popout fallback: {target.FallbackReason}");
             Log.Info($"Video Popout started at t={launchSeconds?.ToString() ?? "0"}s, " +
@@ -1902,7 +1935,7 @@ public partial class MainWindow : Window
         if (_player is not null)
         {
             var failedPlayer = _player;
-            _player = null;
+            SetPlayer(null);
             failedPlayer.PlayerClosed -= Player_OnClosed;
             failedPlayer.SettingsRequested -= Player_SettingsRequested;
             failedPlayer.SaveProfileRequested -= Player_SaveProfileRequested;
@@ -2162,7 +2195,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            _player = null;
+            SetPlayer(null);
 
             // Persist Popout Player window state. FadeEnabled stays true globally so a session-only
             // FadeToggle click never strands future launches with a permanently pinned top bar.
@@ -2232,9 +2265,19 @@ public partial class MainWindow : Window
         // REQ-RETURN-01/P4: resume from the popout's current paused state when known; otherwise
         // fall back to the older source-was-playing snapshot. 0 is a valid timestamp distinct from
         // unknown. Decision lives in ReturnPolicy.
+        var sourceVideo = _popoutSourceVideoId;
+        var sourceList = _popoutSourcePlaylistId;
+        var needsNavigation = _popoutLaunchedWithoutVideo;
+        if (core?.Source is { } liveSource)
+        {
+            YouTubeUrlHelper.TryParse(liveSource, out var live);
+            sourceVideo = live.VideoId;
+            sourceList = live.PlaylistId;
+            needsNavigation = sourceVideo is null;
+        }
         var action = ReturnPolicy.Decide(state.LastKnownSeconds, _sourceWasPlayingAtPopout,
-            state.Paused, state.VideoId, _popoutSourceVideoId, _popoutLaunchedWithoutVideo,
-            state.PlaylistId, _popoutSourcePlaylistId);
+            state.Paused, state.VideoId, sourceVideo, needsNavigation,
+            state.PlaylistId, sourceList);
         LastReturnActionForTests = action;
         LastSeekScriptForTests = null;
 
@@ -2243,7 +2286,7 @@ public partial class MainWindow : Window
         // return exposes the player's final video. Either way, return-resume is not a new Auto edge.
         var returnedSourceVideoId = action == ReturnAction.Navigate
             ? state.VideoId
-            : _popoutSourceVideoId ?? state.VideoId;
+            : sourceVideo ?? state.VideoId;
         if (!string.IsNullOrEmpty(returnedSourceVideoId))
             _autoLastHandledVideoId = returnedSourceVideoId;
 
