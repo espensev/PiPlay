@@ -13,7 +13,7 @@ public class NavigationPolicyTests
     [InlineData("https://music.youtube.com/")]
     [InlineData("https://youtu.be/abc")]
     [InlineData("https://www.youtube-nocookie.com/embed/abc")]
-    public void Youtube_allowed_on_both_surfaces(string url)
+    public void Youtube_urls_are_allowed(string url)
     {
         Assert.True(NavigationPolicy.IsAllowed(U(url)));
     }
@@ -27,10 +27,10 @@ public class NavigationPolicyTests
     [InlineData("https://accounts.google.no/accounts/SetSID")]
     [InlineData("https://consent.google.de/")]
     [InlineData("https://accounts.google.co.uk/")]
-    public void Google_auth_allowed_on_both_surfaces(string url)
+    public void Google_auth_urls_are_allowed(string url)
     {
-        // The allowlist is a guardrail, not a blocker: Google sign-in is allowed on the Source
-        // Window and the Popout Player alike so a login/consent redirect never dead-ends.
+        // The allowlist is a guardrail, not a blocker: a Google sign-in or consent redirect
+        // never dead-ends.
         Assert.True(NavigationPolicy.IsAllowed(U(url)));
     }
 
@@ -41,7 +41,7 @@ public class NavigationPolicyTests
     [InlineData("https://evil.youtube.com.attacker.test/")]
     [InlineData("ftp://youtube.com/")]
     [InlineData("file:///C:/test.html")]
-    public void Other_sites_blocked_everywhere(string url)
+    public void Other_sites_are_not_allowed(string url)
     {
         Assert.False(NavigationPolicy.IsAllowed(U(url)));
     }
@@ -70,7 +70,7 @@ public class NavigationPolicyTests
         Assert.False(NavigationPolicy.IsGoogleAuthHost("google.com"));
     }
 
-    // --- In-app runtime schemes + null guard (relied on by both NavigationStarting handlers) ---
+    // --- In-app runtime schemes + null guard (what each NavigationStarting handler asks) ---
 
     [Theory]
     [InlineData("about:blank")]
