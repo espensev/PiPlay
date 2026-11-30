@@ -371,7 +371,7 @@ public partial class SettingsWindow : Window
         if (int.TryParse(tag, out var delay))
         {
             FadeDelayPreset = PlayerAppearancePolicy.FadeDelayOptions
-                .FirstOrDefault(o => o.Milliseconds == delay).Key
+                .FirstOrDefault(o => o.Milliseconds == delay)?.Key
                 ?? ThemeCatalog.DefaultFadeDelayPreset;
             AppearanceChanged = true;
         }

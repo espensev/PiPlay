@@ -29,7 +29,7 @@ internal enum SourceToolbarTier
     Full = 0,
     /// <summary>Primary label hidden (icon only) and the combo narrows.</summary>
     Compact = 1,
-    /// <summary>Brand title text and channel tag hidden; icon and pinned hint remain.</summary>
+    /// <summary>Brand title text, channel tag and the pinned hint hidden; the icon remains.</summary>
     Narrow = 2,
     /// <summary>Whole brand column hidden and the combo narrows further.</summary>
     Tight = 3,
@@ -53,6 +53,10 @@ public partial class MainWindow : Window
     // currently applied tier decides whether it (and the brand) are visible.
     private bool _channelTitled;
     private SourceToolbarTier _toolbarTier = SourceToolbarTier.Full;
+    internal SourceToolbarTier ToolbarTierForTests => _toolbarTier;
+    // Whether the Source window is pinned. The header's hint for it only shows while the tier has
+    // room for it (see UpdatePinnedHint).
+    private bool _sourcePinned;
 
     private bool _browserReady;
     // Recovery after a browser-process exit (spec 15.4): the environment and Browser control are
@@ -778,6 +782,7 @@ public partial class MainWindow : Window
     internal void ApplySourceToolbarTier(SourceToolbarTier tier)
     {
         _toolbarTier = tier;
+        UpdatePinnedHint();   // before any measurement: the hint counts towards the brand column
         var compact = tier >= SourceToolbarTier.Compact;
         SourceBrandGroup.Visibility = tier >= SourceToolbarTier.Tight ? Visibility.Collapsed : Visibility.Visible;
         TitleText.Visibility = tier >= SourceToolbarTier.Narrow ? Visibility.Collapsed : Visibility.Visible;
@@ -842,16 +847,30 @@ public partial class MainWindow : Window
             _sourceTopmostBeforePopout = on;
             Topmost = false;
             SeedSourceToggleChecked(PinToggle, false);
-            PinnedHint.Visibility = Visibility.Collapsed;
+            _sourcePinned = false;
+            UpdatePinnedHint();
             UpdateSourcePinAffordance(false);
             return;
         }
 
         Topmost = on;
         SeedSourceToggleChecked(PinToggle, on);
-        PinnedHint.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        _sourcePinned = on;
+        UpdatePinnedHint();
         UpdateSourcePinAffordance(on);
     }
+
+    /// <summary>
+    /// The "• Pinned" hint rides in the brand column, so it costs header width. It shows only while
+    /// the tier has room for it (Full and Compact). Once the header is narrowing the hint steps away
+    /// before the brand does: the pin button already shows the pinned state, and keeping the hint
+    /// pushed a pinned window to the tightest tier a few DIP sooner, losing the brand and squeezing
+    /// the profile list while the address box had room to spare.
+    /// </summary>
+    private void UpdatePinnedHint() =>
+        PinnedHint.Visibility = _sourcePinned && _toolbarTier < SourceToolbarTier.Narrow
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
     private void SuspendSourcePinForPopout()
     {
@@ -861,7 +880,8 @@ public partial class MainWindow : Window
         PinToggle.IsEnabled = false;
         Topmost = false;
         SeedSourceToggleChecked(PinToggle, false);
-        PinnedHint.Visibility = Visibility.Collapsed;
+        _sourcePinned = false;
+        UpdatePinnedHint();
         UpdateSourcePinAffordance(false);
     }
 
