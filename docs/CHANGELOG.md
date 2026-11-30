@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A profile's Pin now applies to the video Popout only; the Source Window keeps its own Pin no matter which profile is active.
+- Saving a profile without an open Popout no longer copies the global Popout Pin and placement into it: new profiles leave both unset, and overwriting keeps what the profile already had.
+- Editing the address of the active profile now takes effect in the Source Window right away, and selecting a profile without its own saved placement no longer moves an open Popout.
+
 ## 0.15.1 — 2026-11-29 (build 43)
 
 - The Source card follows the playing track through profile selection and playlist advances. Bring video back checks the current Source page, and Auto can be switched off during playback.

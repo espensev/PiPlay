@@ -1,5 +1,6 @@
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
 using PiPlay.Models;
 using PiPlay.Services;
 
@@ -89,6 +90,44 @@ public class ProfilePlaybackTests
     {
         var (_, player) = Open(new Profile { Name = "No Fade", Url = Watch(SecondId), FadeEnabled = false });
         Assert.False(((ToggleButton)player.FindName("FadeToggle")).IsChecked);
+    });
+
+    [Fact]
+    public void Retarget_without_profile_bounds_keeps_the_popout_where_the_user_put_it() => StaTestThread.Invoke(() =>
+    {
+        var profile = new Profile { Name = "No bounds", Url = Watch(SecondId) };
+        var main = new MainWindow();
+        var settings = new AppSettings { Profiles = [profile] };
+        settings.Player.FocusedPresentation = false;
+        settings.Player.Placement = new PlacementData { X = 444, Y = 333, Width = 960, Height = 540 };
+        main.ReplaceSettingsForTests(settings);
+        var player = new PlayerWindow(null!, Watch(FirstId), false, null, 960, 540, true,
+                                      presentation: PopoutPresentation.Focused);
+        main.AttachPlayerForTests(player);
+        main.ShowSourcePlaceholder(true);
+        main.SeedPopoutReturnForTests(FirstId, true, sourcePlaylistId: ListId);
+        _ = new WindowInteropHelper(player).EnsureHandle();
+        var before = WindowPlacementService.TryCapture(player);
+
+        ((ComboBox)main.FindName("ProfilesCombo")).SelectedItem = profile;
+
+        var after = WindowPlacementService.TryCapture(player);
+        Assert.NotNull(before);
+        Assert.NotNull(after);
+        Assert.Equal((before!.X, before.Y), (after!.X, after.Y));
+    });
+
+    [Fact]
+    public void Edited_profile_address_navigates_the_Source_like_selecting_the_profile() => StaTestThread.Invoke(() =>
+    {
+        var main = new MainWindow(new AppSettings
+        {
+            Profiles = { new Profile { Name = "P", Url = Watch(FirstId) } },
+        });
+
+        main.ApplyEditedProfileAddress(Watch(SecondId));
+
+        Assert.Equal(Watch(SecondId), main.PendingUrlForTests);
     });
 
     [Fact]
