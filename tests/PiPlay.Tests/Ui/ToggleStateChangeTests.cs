@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.IO;
+using System.Text.Json.Nodes;
 using System.Windows.Interop;
 using Microsoft.Web.WebView2.Core;
 using PiPlay;
@@ -10,7 +12,7 @@ using PiPlay.Services;
 namespace PiPlay.Tests;
 
 /// <summary>
-/// Review M-1/M-4/M-5: every ToggleButton must act when <see cref="ToggleButton.IsChecked"/>
+/// Every ToggleButton must act when <see cref="ToggleButton.IsChecked"/>
 /// changes by any path (UI Automation's Toggle pattern sets IsChecked and never raises Click),
 /// programmatic seeding must stay side-effect free, and idle opacity must not be coupled to the
 /// Fade toggle. Each test drives the control exactly the way the Toggle pattern does.
@@ -25,7 +27,7 @@ public class ToggleStateChangeTests : IDisposable
             topmost: false, placement: null, defaultWidth: 960, defaultHeight: 540,
             constantWindowOpacity: constantOpacity, idleWindowOpacity: idleOpacity);
 
-    // --- Source Window toggles (M-1) ---
+    // --- Source Window toggles ---
 
     [Fact]
     public void Source_pin_toggle_acts_on_IsChecked_changes() => StaTestThread.Invoke(() =>
@@ -119,6 +121,51 @@ public class ToggleStateChangeTests : IDisposable
     });
 
     [Fact]
+    public void Popout_fade_off_is_session_only_and_writes_nothing_to_the_settings_file() => StaTestThread.Invoke(() =>
+    {
+        new SettingsService().Save(new AppSettings());
+        var main = new MainWindow(new AppSettings());
+        var player = NewPlayer();
+        main.AttachPlayerForTests(player);
+        try
+        {
+            var settingsFile = AppPaths.SettingsFile;
+            var fileBefore = File.ReadAllBytes(settingsFile);
+
+            ((ToggleButton)player.FindName("FadeToggle")!).IsChecked = false;
+            Assert.False(player.FadeEnabledForTests);
+            main.CompleteReturnForTests();
+            Assert.Equal(fileBefore, File.ReadAllBytes(settingsFile));
+
+            // Fade is a choice for this Popout only: nothing in the file could bring it back.
+            Assert.False(ContainsFadeEnabled(JsonNode.Parse(File.ReadAllText(settingsFile))!));
+
+            var next = NewPlayer();
+            try
+            {
+                Assert.True(next.FadeEnabledForTests);
+                Assert.True(((ToggleButton)next.FindName("FadeToggle")!).IsChecked);
+            }
+            finally
+            {
+                next.Close();
+            }
+        }
+        finally
+        {
+            player.Close();
+            main.Close();
+        }
+    });
+
+    private static bool ContainsFadeEnabled(JsonNode node)
+    {
+        if (node is JsonObject obj)
+            return obj.Any(p => p.Key.Contains("fadeEnabled", StringComparison.OrdinalIgnoreCase)
+                || (p.Value is not null && ContainsFadeEnabled(p.Value)));
+        return node is JsonArray array && array.Any(item => item is not null && ContainsFadeEnabled(item));
+    }
+
     public void Popout_fade_toggle_acts_on_IsChecked_changes() => StaTestThread.Invoke(() =>
     {
         var w = NewPlayer();
