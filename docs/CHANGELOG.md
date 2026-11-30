@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A pinned Source window keeps the app icon and the full profile name at narrow window widths. The "• Pinned" hint now steps away first when the header gets tight; the pin button still shows the pinned state.
+
 ## 0.16.0 — 2026-11-30 (build 44)
 
 - **Profiles behave predictably:** A profile's Pin now applies to the video Popout only; the Source Window keeps its own Pin no matter which profile is active. Saving a profile without an open Popout no longer copies the global Popout Pin and placement into it: new profiles leave both unset, and overwriting keeps what the profile already had. Editing the address of the active profile now takes effect in the Source Window right away, and selecting a profile without its own saved placement no longer moves an open Popout. Overwriting a profile by saving onto its name keeps its place in the list instead of moving it to the end.

@@ -1329,6 +1329,46 @@ public class WpfRuntimeTests : IDisposable
         select new object[] { width, toThemeId, livePreview };
 
     /// <summary>
+    /// Seen on a real desktop, never in an off-screen render: a pinned Source window 827 DIP wide on the
+    /// Stable channel fell to the tightest tier (no brand, profile list squeezed to 96 DIP) while the
+    /// address box had 266 DIP to spare. The "• Pinned" hint sits in the brand column, and it made the
+    /// narrow tier miss by a few DIP. The hint must step away before the brand does, so a pinned window
+    /// needs exactly the width an unpinned one does.
+    /// </summary>
+    [Fact]
+    public void Pinned_source_header_needs_no_more_width_than_an_unpinned_one() => StaTestThread.Invoke(() =>
+    {
+        var settings = new AppSettings();
+        settings.Theme.ThemeId = "sharp-dark";
+        ThemeResourceApplier.Apply(Application.Current.Resources, settings.Theme);
+        var w = new MainWindow(settings);
+        w.ApplyChannelTitleForTests(PiPlayChannel.Stable);   // the widest brand: title plus "Stable" tag
+        var brand = (FrameworkElement)w.FindName("SourceBrandGroup")!;
+        var hint = (TextBlock)w.FindName("PinnedHint")!;
+        var combo = (ComboBox)w.FindName("ProfilesCombo")!;
+
+        // The narrowest width at which the unpinned header is not tight, found by asking the header itself.
+        double? edge = null;
+        for (var width = 700; width <= 1180 && edge is null; width++)
+        {
+            w.ApplySourceToolbarLayout(width);
+            if (w.ToolbarTierForTests != SourceToolbarTier.Tight) edge = width;
+        }
+        Assert.NotNull(edge);
+
+        ((ToggleButton)w.FindName("PinToggle")!).IsChecked = true;   // the Checked wiring pins the window
+
+        w.ApplySourceToolbarLayout(1180);
+        Assert.Equal(Visibility.Visible, hint.Visibility);           // room to spare: the hint shows
+
+        w.ApplySourceToolbarLayout(edge.Value);
+        Assert.NotEqual(SourceToolbarTier.Tight, w.ToolbarTierForTests);
+        Assert.Equal(Visibility.Visible, brand.Visibility);          // the brand icon stays
+        Assert.Equal(Visibility.Collapsed, hint.Visibility);         // the hint went first
+        Assert.Equal(128, combo.Width);
+    });
+
+    /// <summary>
     /// M-7, the half a resize never covers: switching the theme re-measures the header's fixed columns
     /// at the new density while the window keeps its width, so no SizeChanged follows and the tier picked
     /// for the old density goes stale — the wider columns then run under the URL box. Both theme paths
