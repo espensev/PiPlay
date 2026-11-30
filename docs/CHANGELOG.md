@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A switched-on Pin button keeps its color while the pointer is over it.
 - A profile's Pin now applies to the video Popout only; the Source Window keeps its own Pin no matter which profile is active.
 - Saving a profile without an open Popout no longer copies the global Popout Pin and placement into it: new profiles leave both unset, and overwriting keeps what the profile already had.
 - Editing the address of the active profile now takes effect in the Source Window right away, and selecting a profile without its own saved placement no longer moves an open Popout.

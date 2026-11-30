@@ -1226,4 +1226,28 @@ public class XamlInvariantTests
         Assert.Contains("PerMonitorV2", dpiAwareness!.Value);
     }
 
+    [Fact]
+    public void Checked_pin_toggle_keeps_an_accent_fill_and_readable_glyph_while_hovered()
+    {
+        // Review L-40: the plain hover trigger replaced the checked background with the hover
+        // surface, so a switched-on Pin read as switched off while the pointer was over it. The
+        // checked+hovered pair must keep an accent-derived fill (AccentHover) and a glyph
+        // foreground picked for that fill (OnAccentHover — derived and WCAG-gated per accent).
+        var styles = XamlTestFiles.Load("Theme/ControlStyles.xaml");
+        var pin = styles.Descendants(XamlTestFiles.Pres + "Style")
+            .Single(e => (string?)e.Attribute(XamlTestFiles.X + "Key") == "PinToggle");
+
+        var hoverChecked = pin.Descendants(XamlTestFiles.Pres + "MultiTrigger").Single(t =>
+            t.Descendants(XamlTestFiles.Pres + "Condition")
+                .Select(c => (string?)c.Attribute("Property"))
+                .ToHashSet().SetEquals(["IsChecked", "IsMouseOver"]));
+
+        string SetterValue(string property, string? target) => hoverChecked
+            .Descendants(XamlTestFiles.Pres + "Setter")
+            .Single(s => (string?)s.Attribute("Property") == property
+                         && (string?)s.Attribute("TargetName") == target)
+            .Attribute("Value")!.Value;
+        Assert.Equal("{DynamicResource AccentHover}", SetterValue("Background", "bd"));
+        Assert.Equal("{DynamicResource OnAccentHover}", SetterValue("Foreground", "glyph"));
+    }
 }
