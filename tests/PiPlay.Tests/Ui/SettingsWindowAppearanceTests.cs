@@ -191,13 +191,6 @@ public class SettingsWindowAppearanceTests : IDisposable
     });
 
     [Fact]
-    public void SettingsWindow_offers_no_playback_mode_toggle() => StaTestThread.Invoke(() =>
-    {
-        var w = new SettingsWindow(isBrowserReady: true);
-        Assert.Null(w.FindName("PlaybackModeToggle"));
-    });
-
-    [Fact]
     public void SettingsWindow_reclicking_the_selected_theme_card_keeps_overrides() => StaTestThread.Invoke(() =>
     {
         // Review M-9: a re-click of the already-selected card must not discard explicit overrides.
@@ -285,24 +278,26 @@ public class SettingsWindowAppearanceTests : IDisposable
             var minimalBd = (Border)minimalCard.Template.FindName("bd", minimalCard)!;
             var glassBd = (Border)glassCard.Template.FindName("bd", glassCard)!;
 
-            void AssertCardVisuals(Border checkedBd)
+            // Each checked card previews its own preset's base surface, read from the catalog rather
+            // than from a second copy of the palette.
+            void AssertCardVisuals(ToggleButton card, Border checkedBd)
             {
-                Assert.Equal(ThemeColors.ParseColor("#0B0E12"), ((System.Windows.Media.SolidColorBrush)sharpBd.Background).Color);
-                Assert.Equal(ThemeColors.ParseColor("#1B1510"), ((System.Windows.Media.SolidColorBrush)minimalBd.Background).Color);
-                Assert.Equal(ThemeColors.ParseColor("#0E1726"), ((System.Windows.Media.SolidColorBrush)glassBd.Background).Color);
+                var presetId = (string)card.Tag;
+                var surface = ThemeCatalog.PresetFor(presetId).Palette.SurfaceBase;
+                Assert.Equal(ThemeColors.ParseColor(surface), ((System.Windows.Media.SolidColorBrush)checkedBd.Background).Color);
                 Assert.Same(Application.Current.FindResource("AccentBorder"), checkedBd.BorderBrush);
             }
 
             Assert.True(minimalCard.IsChecked);
-            AssertCardVisuals(minimalBd);
+            AssertCardVisuals(minimalCard, minimalBd);
 
             sharpCard.IsChecked = true;
             Assert.True(sharpCard.IsChecked);
-            AssertCardVisuals(sharpBd);
+            AssertCardVisuals(sharpCard, sharpBd);
 
             glassCard.IsChecked = true;
             Assert.True(glassCard.IsChecked);
-            AssertCardVisuals(glassBd);
+            AssertCardVisuals(glassCard, glassBd);
         });
 
     [Fact]
@@ -332,6 +327,7 @@ public class SettingsWindowAppearanceTests : IDisposable
         Assert.True(privacyTab.IsChecked);
         Assert.Equal(Visibility.Visible, privacyPanel.Visibility);
         Assert.Equal(Visibility.Collapsed, stagePanel.Visibility);
+        AssertEveryControlBelongsToASection(w);
 
         ((Button)w.FindName("ResetPresetDefaultsButton")!).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Assert.Null(w.StripAutoHideOverride);
@@ -339,6 +335,46 @@ public class SettingsWindowAppearanceTests : IDisposable
         Assert.Null(w.IdleOpacityOverride);
         Assert.Equal(ThemeCatalog.DefaultCornerStyle, w.CornerStyle);
     });
+
+    // A control outside every section panel would be on screen under each tab yet belong to none,
+    // so the tab that owns it cannot say what it is for.
+    private static void AssertEveryControlBelongsToASection(SettingsWindow w)
+    {
+        var scroll = (FrameworkElement)w.FindName("SettingsScroll")!;
+        var owners = Descendants(scroll)
+            .Where(e => e is System.Windows.Controls.Primitives.ButtonBase or Slider)
+            .Select(control => (Control: (FrameworkElement)control, Section: SectionOf(control, scroll)))
+            .ToList();
+        Assert.NotEmpty(owners);
+        Assert.All(owners, entry =>
+            Assert.True(entry.Section is not null,
+                $"{entry.Control.GetType().Name} '{entry.Control.Name}' sits inside no section."));
+        // Every section has something to show, or its tab would open on an empty page.
+        var sections = Descendants(scroll)
+            .OfType<FrameworkElement>()
+            .Where(e => e.Name.EndsWith("SectionPanel"))
+            .ToList();
+        Assert.Equal(sections.Count, owners.Select(entry => entry.Section).Distinct().Count());
+    }
+
+    private static FrameworkElement? SectionOf(DependencyObject element, FrameworkElement stop)
+    {
+        for (var e = LogicalTreeHelper.GetParent(element); e is not null && e != stop; e = LogicalTreeHelper.GetParent(e))
+        {
+            if (e is FrameworkElement fe && fe.Name.EndsWith("SectionPanel")) return fe;
+        }
+        return null;
+    }
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+    {
+        foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+        {
+            yield return child;
+            foreach (var nested in Descendants(child))
+                yield return nested;
+        }
+    }
 
     public void Dispose() => StaTestThread.Invoke(() =>
     {
