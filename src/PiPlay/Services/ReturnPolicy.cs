@@ -17,7 +17,7 @@ public enum ReturnAction
 }
 
 /// <summary>
-/// Pure decision for REQ-RETURN-01, extracted from <see cref="MainWindow"/> so it is testable
+/// Pure decision for the return contract (spec 14), extracted from <see cref="MainWindow"/> so it is testable
 /// without WebView2. Resume uses the popout's current paused state when known, otherwise the older
 /// source-was-playing snapshot. Treat a null <paramref name="lastKnownSeconds"/> as "unknown"
 /// (0 is a valid timestamp, not unknown).
@@ -33,7 +33,7 @@ public static class ReturnPolicy
     }
 
     /// <summary>
-    /// Video-aware overload (overhaul Task 3): when the player reports it ended on a DIFFERENT
+    /// Video-aware overload: when the player reports it ended on a DIFFERENT
     /// video than the one popped out, the source must NAVIGATE there — seeking the original video
     /// to the new video's timestamp is the corruption this fixes. Either id unknown (null/empty)
     /// falls back to the timestamp-only decision above, preserving pre-Task-3 behavior.
@@ -50,7 +50,7 @@ public static class ReturnPolicy
         bool popoutLaunchedWithoutVideo = false,
         string? returnedPlaylistId = null, string? sourcePlaylistIdAtPopout = null)
     {
-        // Playlist-page launch (spec 13.1 / 22.1): there was no source video id to compare against,
+        // Playlist-page launch (spec 13.1): there was no source video id to compare against,
         // so ANY video the popout reports is somewhere the source's playlist page is not. Without
         // this, an empty sourceVideoIdAtPopout would fall into the timestamp branch and strand the
         // user on the playlist page, losing their position in the queue.

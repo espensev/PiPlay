@@ -4,7 +4,7 @@ using System.Windows.Media;
 namespace PiPlay.Theme;
 
 /// <summary>
-/// Pure color helpers for the theme resource layer (overhaul Task 9). Turns a normalized accent hex
+/// Pure color helpers for the theme resource layer. Turns a normalized accent hex
 /// (<see cref="ThemeCatalog.NormalizeAccentColor"/>) into WPF brushes/colors and derives the lighter
 /// hover variant. No WPF dispatcher affinity: <see cref="Color"/> is a struct and the math is
 /// thread-agnostic; only <see cref="Brush"/> allocates a Freezable (frozen before return so it is
@@ -22,7 +22,7 @@ public static class ThemeColors
 
     /// <summary>
     /// The title-bar wash at accent intensity 100. Above this it stops being a tint and becomes a
-    /// saturated banner, which re-adds the heavy "framed" look P1 exists to remove — so this is a hard
+    /// saturated banner, which re-adds the heavy "framed" look the borderless shell exists to remove — so this is a hard
     /// ceiling, pinned by <c>ThemeColorsTests</c>, not a suggestion.
     /// </summary>
     internal const double ShellTintContrastCeiling = 1.90;
@@ -136,7 +136,7 @@ public static class ThemeColors
         return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
     }
 
-    /// <summary>The dark button-text foreground used on light accents (theme-v2 spec).</summary>
+    /// <summary>The dark button-text foreground used on light accents.</summary>
     private static readonly Color DarkForeground = Color.FromRgb(0x06, 0x14, 0x1A);
 
     /// <summary>
@@ -152,7 +152,7 @@ public static class ThemeColors
     }
 
     /// <summary>
-    /// The text-grade foreground pick (review 2026-11-29 M-10): the theme's preferred dark/white
+    /// The text-grade foreground pick: the theme's preferred dark/white
     /// candidate when it already clears WCAG AA 4.5:1 on <paramref name="fill"/>, otherwise the
     /// better black/white pole. Every fill has one pole at >= ~4.58:1, so unlike
     /// <see cref="PickReadableForeground"/> this always reaches 4.5:1 — mid-tone dead-zone fills
@@ -181,7 +181,7 @@ public static class ThemeColors
             Mix(backdrop.B, source.B, a));
     }
 
-    /// <summary>The theme-v2 accent derivation profile for a theme id (spec "Suggested profiles").</summary>
+    /// <summary>The accent derivation profile for a theme id.</summary>
     public static ThemeAccentProfile AccentProfileFor(string? themeId) =>
         ThemeCatalog.NormalizeThemeId(themeId) switch
         {
@@ -195,8 +195,8 @@ public static class ThemeColors
     private const double BackgroundWashMixCeiling = 0.04;
 
     /// <summary>
-    /// Derive the accent state tokens for one base accent under a theme (theme-v2 "Derivation
-    /// algorithm"). Each theme reads the same base accent differently via its
+    /// Derive the accent state tokens for one base accent under a theme (the derivation
+    /// algorithm). Each theme reads the same base accent differently via its
     /// <see cref="ThemeAccentProfile"/> and its own raised surface.
     /// </summary>
     public static DerivedAccentSet DeriveAccentSet(
@@ -211,7 +211,7 @@ public static class ThemeColors
         // finish their fade-in at the midpoint so default 50 reproduces v0.9.0 exactly.
         var reach = ThemeCatalog.NormalizeAccentIntensity(accentIntensity) / 100.0;
         var glyphReach = Math.Min(reach * 2.0, 1.0);
-        // REQ-UI-01 / spec section 17: arbitrary stored colors remain exact, while the presentation
+        // Spec 5: arbitrary stored colors remain exact, while the presentation
         // token clears the 3:1 non-text contrast floor on the lightest shipped dark interaction surface.
         var primary = EnsureContrast(requested, surfaceHover);
 
@@ -240,7 +240,7 @@ public static class ThemeColors
         // wash deepens. The glyphs sit on the title-bar gradient whose lightest point is the tint
         // itself (the gradient start), so the 3:1 floor is checked against the TINT, not SurfaceHover —
         // checking the wrong surface let Steel blue, Crimson and Steel fall to ~2.4:1 at full reach
-        // (review 2026-11-29 M-10). Re-run EnsureContrast on the BLEND because a midpoint between two
+        // Re-run EnsureContrast on the BLEND because a midpoint between two
         // individually legible colors is not automatically legible.
         var chromeGlyph = EnsureContrast(
             Mix(ParseColor(preset.Palette.TextPrimary), primary, glyphReach), shellTint);
@@ -248,7 +248,7 @@ public static class ThemeColors
         var onAccent = EnsureReadableForeground(primary);
         // Each button state paints its own fill, so each state gets its own AA-grade label: the
         // hovered fill is lighter than the resting one and the resting label does not survive the
-        // trip (review 2026-11-29 M-10). CON-1 keeps the pressed flip for dim accents.
+        // trip. The pressed flip stays for dim accents.
         var onAccentHover = EnsureReadableForeground(hover);
         var onAccentPressed = EnsureReadableForeground(pressed);
 
@@ -259,7 +259,7 @@ public static class ThemeColors
         var letterbox = Mix(Colors.Black, primary, LetterboxMixCeiling * reach);
         var backgroundWash = Mix(appBackground, primary, BackgroundWashMixCeiling * reach);
 
-        // Text-safe accent (review 2026-11-29 M-11): AccentPrimary as SMALL text needs 4.5:1, not the
+        // Text-safe accent: AccentPrimary as SMALL text needs 4.5:1, not the
         // 3:1 presentation floor, and it is painted on several surfaces — the title tint ("• Pinned"),
         // the subtle-washed chip/badge backgrounds, and the raised combo item. Lift the requested
         // accent until it clears AA on every one of them; the fill tokens above stay untouched.
@@ -279,8 +279,7 @@ public static class ThemeColors
 }
 
 /// <summary>
-/// Per-theme recipe for turning one base accent into the derived accent state tokens (theme-v2
-/// spec "Derivation algorithm"). The same base accent reads differently per theme because each
+/// Per-theme recipe for turning one base accent into the derived accent state tokens (the derivation algorithm). The same base accent reads differently per theme because each
 /// preset mixes it toward white/black/its own raised surface by different amounts.
 /// </summary>
 public sealed record ThemeAccentProfile(
@@ -307,11 +306,11 @@ public sealed record DerivedAccentSet(
     /// <summary>Toolbar glyph color: ordinary text at accent intensity 0, the full accent from 50 up.</summary>
     Color ChromeGlyph,
     Color OnAccent,
-    /// <summary>Hovered accent-button label: picked for the lighter hover fill (review 2026-11-29 M-10).</summary>
+    /// <summary>Hovered accent-button label: picked for the lighter hover fill.</summary>
     Color OnAccentHover,
     Color OnAccentPressed,
     /// <summary>Text-safe accent for small text (the "• Pinned" hint, chip/badge/combo labels): the requested
-    /// accent lifted to WCAG AA 4.5:1 on every surface it is painted on (review 2026-11-29 M-11).</summary>
+    /// accent lifted to WCAG AA 4.5:1 on every surface it is painted on.</summary>
     Color AccentText,
     /// <summary>Near-black room tint framing the video (docs/Theme_Preset_Differences.md); pure black at intensity 0.</summary>
     Color Letterbox,

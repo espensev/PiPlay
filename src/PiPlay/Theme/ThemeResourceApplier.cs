@@ -10,7 +10,7 @@ namespace PiPlay.Theme;
 /// resources. Every theme-controlled consumer references these keys via <c>DynamicResource</c>, so
 /// REPLACING the dictionary entries re-resolves every consumer — including controls already
 /// realized in open windows. (Compiled BAML freezes the seed brushes, so mutating them in place is
-/// a no-op; replacing the dictionary entry is the mechanism that actually works — overhaul Task 9.)
+/// a no-op; replacing the dictionary entry is the mechanism that actually works.)
 /// Call at <c>App.OnStartup</c> for the persisted theme and again whenever it changes for a live
 /// restyle. Native window corners are NOT applied here — windows apply
 /// <see cref="ThemePreferenceResolver.DwmCorners"/> to their own HWND.
@@ -46,10 +46,10 @@ public static class ThemeResourceApplier
 
     /// <summary>
     /// Derive the accent state set for the resolved (accent x theme) and keep every accent token
-    /// AND its companion <c>*Color</c> entry in step (review BL-09 — the companions used to go stale).
+    /// AND its companion <c>*Color</c> entry in step (the companions used to go stale).
     /// Changed entries are replaced so <c>DynamicResource</c> consumers re-resolve; equal frozen
     /// brushes/colors retain identity so intensity preview does not invalidate unrelated consumers.
-    /// OnAccentPressed carries the CON-1 fix: a dim accent's pressed fill gets a readable foreground
+    /// OnAccentPressed is derived separately: a dim accent's pressed fill gets a readable foreground
     /// rather than the reused OnAccent.
     /// </summary>
     public static void ApplyAccentOnly(
@@ -68,7 +68,7 @@ public static class ThemeResourceApplier
         SetColorPair(resources, "OnAccent", set.OnAccent);
         SetColorPair(resources, "OnAccentHover", set.OnAccentHover);
         SetColorPair(resources, "OnAccentPressed", set.OnAccentPressed);
-        // AccentText: the same accent, lifted to WCAG AA wherever it is small text (review M-11).
+        // AccentText: the same accent, lifted to WCAG AA wherever it is small text.
         SetColorPair(resources, "AccentText", set.AccentText);
         // Background room tones (docs/Theme_Preset_Differences.md): the letterbox framing the video and the
         // washed window background follow the accent and the intensity dial.
@@ -106,7 +106,7 @@ public static class ThemeResourceApplier
         var hudBg = ThemeColors.Mix(Colors.Black, ThemeColors.ParseColor(palette.SurfaceBase), 0.35);
         resources["PopoutHudBackground"] = Frozen(hudBg);
         resources["PopoutHudBackgroundColor"] = hudBg;
-        // The destructive label is picked for the preset's Danger fill (review 2026-11-29 M-10):
+        // The destructive label is picked for the preset's Danger fill:
         // white on the shipped reds is only ~3.5:1.
         SetColorPair(resources, "OnDanger", ThemeColors.EnsureReadableForeground(
             ThemeColors.ParseColor(palette.Danger)));

@@ -10,7 +10,7 @@ public static class ProfileAccentService
         settings.ActiveProfileName is null ? null : ProfileService.Find(settings, settings.ActiveProfileName);
 
     /// <summary>
-    /// The accent the app actually paints with (roadmap P2). The active profile's identity color IS the
+    /// The accent the app actually paints with. The active profile's identity color IS the
     /// app accent; the global accent is the fallback, used when no profile is active, when the active
     /// profile carries no color of its own, or when its stored value is unusable. A colorless profile
     /// must inherit the global accent rather than blank the app out.
@@ -48,7 +48,7 @@ public static class ProfileAccentService
     }
 
     /// <summary>
-    /// Commits a color picked in Settings to whatever is actually painting the app (P2, spec decision 7):
+    /// Commits a color picked in Settings to whatever is actually painting the app:
     /// the active profile's own color if it has one, otherwise the global default.
     /// <para>
     /// Writing unconditionally to the global would be the bug: with a colored profile overriding it, the

@@ -1,5 +1,5 @@
 <!--
-  PiPlay color tokens - spec section 5.2.
+  PiPlay color tokens - spec section 5.
   Matte black, a single preset-driven accent, utility-first dark UI.
   Each token is exposed as both a Color and a SolidColorBrush.
 
@@ -26,14 +26,14 @@
   <Color x:Key="AccentAmberColor">#FFD69A2E</Color>
   <Color x:Key="DangerPinColor">#FFE45D75</Color>
 
-  <!-- Theme accent (overhaul Task 9): the single, preset-driven accent. Defaults to the sharp-dark
+  <!-- Theme accent: the single, preset-driven accent. Defaults to the sharp-dark
        cyan as a markup fallback; ThemeResourceApplier replaces the AccentPrimary brushes below with
        the chosen accent and derived hover color at startup. -->
   <Color x:Key="AccentPrimaryColor">#FF2BAED0</Color>
 
-  <!-- Derived accent state seeds (theme-v2 Phase B / Task 4): cyan under the sharp-dark profile, the
+  <!-- Derived accent state seeds: cyan under the sharp-dark profile, the
        default theme. ThemeResourceApplier replaces these from ThemeColors.DeriveAccentSet at startup
-       and on accent change. OnAccentPressed re-picks the foreground for the darker pressed fill (CON-1)
+       and on accent change. OnAccentPressed re-picks the foreground for the darker pressed fill
        — dark here because cyan's pressed stays bright. -->
   <Color x:Key="AccentHoverColor">#FF51BDD8</Color>
   <Color x:Key="AccentPressedColor">#FF2492AF</Color>
@@ -43,11 +43,11 @@
   <!-- Toolbar glyph color at the DEFAULT accent intensity (50). Replaced at runtime by
        ThemeResourceApplier; this seed covers design time and the pre-Apply instant, so it must BE the
        derived default or a fresh launch flashes the wrong glyph color. Pinned by
-       XamlInvariantTests.Colors_xaml_accent_seeds_match_the_default_derived_set_REQ_UI_01 — do not
+       XamlInvariantTests.Colors_xaml_accent_seeds_match_the_default_derived_set — do not
        hand-edit; take the value the derivation produces. -->
   <Color x:Key="AccentChromeGlyphColor">#FF2BAED0</Color>
   <Color x:Key="OnAccentColor">#FF06141A</Color>
-  <!-- New tokens (review 2026-11-29): the hovered label picked for the hover fill, the AA-grade
+  <!-- New tokens: the hovered label picked for the hover fill, the AA-grade
        AccentText for accent-as-small-text, and the label picked for the Danger fill. Like the seeds
        above, these ARE the derived defaults — pinned by the XamlInvariantTests seed gate. -->
   <Color x:Key="OnAccentHoverColor">#FF06141A</Color>
@@ -122,7 +122,7 @@
   <Thickness x:Key="DensityMenuItemPadding">8,5</Thickness>
   <Thickness x:Key="DensityPresetChipPadding">8,0</Thickness>
   <Thickness x:Key="DensityToolTipPadding">7,4</Thickness>
-  <!-- Uniform default stroke weight (theme-v2: constant 1 across all three v2 themes until border
+  <!-- Uniform default stroke weight (constant 1 across all three presets until border
        weight earns its own pixel-snapping/layout-rounding gate). -->
   <Thickness x:Key="BorderThicknessDefault">1</Thickness>
 

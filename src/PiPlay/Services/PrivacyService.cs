@@ -3,8 +3,8 @@ using Microsoft.Web.WebView2.Core;
 namespace PiPlay.Services;
 
 /// <summary>
-/// Privacy actions (spec 19, Phase 2). Owns the user-facing wording for both actions as
-/// constants so "worded separately" (REQ-PRIVACY-02) and the login-kept / signed-out promises
+/// Privacy actions (spec 19). Owns the user-facing wording for both actions as
+/// constants so "worded separately" (spec 19) and the login-kept / signed-out promises
 /// are regression-testable, plus the browsing-data scope and a thin clear adapter. The Settings
 /// window binds its visible text to these constants; MainWindow performs the work.
 /// </summary>
@@ -13,7 +13,7 @@ public static class PrivacyService
     /// <summary>Clearing AllProfile (cookies + cache + site storage) signs the user out of YouTube.</summary>
     public const CoreWebView2BrowsingDataKinds ClearKinds = CoreWebView2BrowsingDataKinds.AllProfile;
 
-    // --- Reset app state (REQ-PRIVACY-01) — keeps the YouTube session ---
+    // --- Reset app state (spec 19) — keeps the YouTube session ---
     public const string ResetActionLabel = "Reset app state";
     public const string ResetDescription =
         "Clears PiPlay settings, saved profiles, and window placement. You'll stay signed in to YouTube.";
@@ -24,7 +24,7 @@ public static class PrivacyService
     public const string ResetDoneTitle = "App state reset";
     public const string ResetDoneBody = "PiPlay settings were reset. You're still signed in to YouTube.";
 
-    // --- Clear browser data (REQ-PRIVACY-02) — separate, confirmed, signs the user out ---
+    // --- Clear browser data (spec 19) — separate, confirmed, signs the user out ---
     public const string ClearActionLabel = "Clear browser data";
     public const string ClearDescription =
         "Signs you out of YouTube and clears PiPlay's browsing data — cookies, cache, and site data. " +

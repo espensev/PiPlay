@@ -7,7 +7,7 @@ namespace PiPlay.Theme;
 /// Native (DWM) corner preference for a top-level window. XAML radius tokens shape the controls
 /// INSIDE a window; this enum shapes the real outer HWND corner via
 /// DWMWA_WINDOW_CORNER_PREFERENCE. <see cref="Default"/> means "leave the window untouched"
-/// (the pristine pre-theme look), so default-theme windows stay byte-identical to today.
+/// (the pristine pre-theme look), so default-theme windows are left untouched.
 /// </summary>
 public enum DwmCornerMode
 {
@@ -154,9 +154,8 @@ public static class ThemeCatalog
     // Per-preset control density (docs/Theme_Preset_Differences.md): Sharp compact,
     // Minimal normal, Soft Glass airy. ControlHeight/IconButtonSize climb strictly sharp<minimal<soft;
     // ScrollbarThickness thickens off Sharp then ties (8/10/10); BorderThicknessDefault is a uniform 1
-    // across all three this pass (border weight is not a v2 differentiation axis yet). The applier
-    // replaces the Density* / BorderThicknessDefault resources from these; control consumers migrate to
-    // the tokens in the density-consumer pass.
+    // across all three (border weight is not a preset differentiator). The applier
+    // replaces the Density* / BorderThicknessDefault resources from these.
     private static readonly ThemeDensity SharpDensity = new(
         ControlHeight: 30, IconButtonSize: 30, ScrollbarThickness: 8,
         ButtonPadding: new Thickness(10, 5, 10, 5), InputPadding: new Thickness(8, 0, 8, 0),
@@ -302,10 +301,10 @@ public static class ThemeCatalog
         if (string.IsNullOrWhiteSpace(style)) return DefaultCornerStyle;
         var normalized = style.Trim().ToLowerInvariant();
         // Legacy alias: "soft" and "round" originally produced the same DWMWCP_ROUND outer corner,
-        // so the duplicate "Soft" option was dropped 2026-06. A stored "soft" keeps the same radius
+        // so the duplicate "Soft" option is no longer offered. A stored "soft" keeps the same radius
         // profile (including the Popout's large Round region) by normalizing to "round".
         if (normalized == "soft") normalized = "round";
-        // Legacy alias: "small" (Sharp radii + SmallRound) was dropped 2026-11; a stored "small"
+        // Legacy alias: "small" (Sharp radii + SmallRound) is no longer offered; a stored "small"
         // follows the theme's own corners.
         if (normalized == "small") return DefaultCornerStyle;
         return CornerStyleOptionsValue.Any(o => o.Key == normalized) ? normalized : DefaultCornerStyle;

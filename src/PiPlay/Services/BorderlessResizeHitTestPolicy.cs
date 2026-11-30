@@ -1,7 +1,7 @@
 namespace PiPlay.Services;
 
 /// <summary>
-/// Pure non-client resize hit-test policy for PiPlay's borderless windows (REQ-WINDOW-02).
+/// Pure non-client resize hit-test policy for PiPlay's borderless windows (spec 16.3).
 /// Coordinates are WPF device-independent pixels relative to the window's top-left corner.
 /// </summary>
 internal static class BorderlessResizeHitTestPolicy

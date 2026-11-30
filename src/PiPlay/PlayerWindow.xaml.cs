@@ -38,18 +38,19 @@ public partial class PlayerWindow : Window
     private bool _controlsVisible = true;
     private string _accentColor = ThemeCatalog.DefaultAccentColor;
 
-    // Strip auto-hide (spec 7.2 chrome fade, Phase 4): when on, an idle-hidden strip also
+    // Strip auto-hide (spec 7.2 chrome fade): when on, an idle-hidden strip also
     // height-collapses so the video fills the window; the top-edge hover band (via the activity
     // probe — WPF sees no mouse over the WebView2 child) reveals it. Same idle source as the
     // fade, so fade-off means no auto-hide either.
     private bool _stripAutoHide;
 
-    // Whole-window opacity (spec 7.3, Phase 4): two persisted levels applied as layered alpha by
+    // Whole-window opacity (spec 7.3): two persisted levels applied as layered alpha by
     // WindowOpacityApplier. Idle ONSET shares _idleTimer with the controls fade (one idleness
     // definition); the hover-restore poll exists because WPF receives no mouse events over the
-    // WebView2 child HWND (Stage 0 spike finding), so restoring on movement over the video needs
+    // WebView2 child HWND, so restoring on movement over the video needs
     // a cursor probe. The poll runs while anything needs it (idle dip configured, or strip
-    // auto-hide armed) — see UpdateActivityProbe; off at defaults.
+    // auto-hide armed) — see UpdateActivityProbe. It runs at the defaults, because strip
+    // auto-hide is on.
     private double _constantWindowOpacity;
     private double _idleWindowOpacity;
     private bool _windowOpacityIdle;
@@ -88,9 +89,9 @@ public partial class PlayerWindow : Window
 
     private PopoutPresentation _presentation;
 
-    // Mutable navigation state (overhaul Task 3): an in-place retarget (recommendation click via
+    // Mutable navigation state: an in-place retarget (recommendation click via
     // NewWindowRequested) moves the player off its launch video, so the current URL and the target
-    // the error bar's fallback reopens (Stage 4 / Q-6) must follow the LIVE video, not the launch one.
+    // the error bar's fallback reopens (Q-6) must follow the LIVE video, not the launch one.
     private string _currentUrl;
     private YouTubeTarget? _currentTarget;
 
@@ -158,7 +159,7 @@ public partial class PlayerWindow : Window
         var minHeight = NormalMinHeight;
         MinWidth = minWidth;
         MinHeight = minHeight;
-        // ForNextLaunch on the way IN as well as on capture (Task 4): a popout never LAUNCHES
+        // ForNextLaunch on the way IN as well as on capture: a popout never LAUNCHES
         // expanded, including from pre-fix settings files that saved Maximized.
         _placement = placement is null
             ? null
@@ -302,7 +303,7 @@ public partial class PlayerWindow : Window
         }
     }
 
-    // --- Navigation policy: YouTube only (REQ-NAV-02) ---
+    // --- Navigation policy: YouTube only (spec 15.2) ---
 
     private void Core_NavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
@@ -322,7 +323,7 @@ public partial class PlayerWindow : Window
 
     private void Core_NewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
     {
-        // URL-shape proxy (overhaul Task 3): WebView2 exposes no window-open disposition, so a
+        // URL-shape proxy: WebView2 exposes no window-open disposition, so a
         // left-click on a recommendation and an explicit "open in new window" look identical. A
         // playable YouTube target stays in THIS player (ADR-0005: never a second window); anything
         // else opens in the system browser.
@@ -405,7 +406,7 @@ public partial class PlayerWindow : Window
         SeedToggleChecked(PinToggle, topmost);
         UpdatePinAffordance(topmost);
         _returnState.Topmost = topmost;
-        // The session Fade choice survives a retarget (review M-4): nothing here may turn it
+        // The session Fade choice survives a retarget: nothing here may turn it
         // back on behind the toggle the user turned off for this session.
         if (bounds is not null && new System.Windows.Interop.WindowInteropHelper(this).Handle != IntPtr.Zero)
         {
@@ -446,7 +447,7 @@ public partial class PlayerWindow : Window
     }
 
     /// <summary>
-    /// Track the CURRENT video for return (REQ-RETURN-01): YouTube SPA navigations and
+    /// Track the CURRENT video for return (spec 14): YouTube SPA navigations and
     /// autoplay-advance never raise NavigationStarting, but Source follows them.
     /// </summary>
     private void Core_SourceChanged(object? sender, CoreWebView2SourceChangedEventArgs e)
@@ -724,7 +725,7 @@ public partial class PlayerWindow : Window
     // Test seams (WPF lane).
     internal void HandleFocusedActionForTests(string action) => HandleWindowAction(action);
 
-    // Retarget / return-state seams (overhaul Task 3, WPF lane).
+    // Retarget / return-state seams.
     internal string CurrentUrlForTests => _currentUrl;
     internal string? CurrentFallbackVideoIdForTests => _currentTarget?.VideoId;
     internal string? ReturnVideoId => _returnState.VideoId;
@@ -771,8 +772,8 @@ public partial class PlayerWindow : Window
             if (state is null || !IsSyncPollCurrent(generation) || _finalReturnPlaybackCaptured) return;
 
             // The popout is the active surface now: if it came up paused, nudge play once
-            // (play() is an allowed control per spec 19). Best-effort; never forced again.
-            // REQ-RETURN-07: a popout launched from a paused source is never auto-nudged.
+            // (play() is an allowed control under docs/YouTube_Compliance.md). Best-effort; never forced again.
+            // A popout launched from a paused source is never auto-nudged.
             if (_nudgePlayOnInitialPause && !_nudgedPlay && state.Paused)
             {
                 _nudgedPlay = true;
@@ -838,7 +839,7 @@ public partial class PlayerWindow : Window
     // --- Chrome ---
 
     // True while code seeds a toggle's IsChecked programmatically (ctor, retarget, affordance
-    // refresh). Those assignments must not run the user-action handlers (review M-1).
+    // refresh). Those assignments must not run the user-action handlers.
     private bool _seedingToggleState;
 
     private void SeedToggleChecked(ToggleButton toggle, bool value)
@@ -885,7 +886,7 @@ public partial class PlayerWindow : Window
         finally { OnUserActivity(); } // keep controls up briefly after a drag, then resume idle countdown
     }
 
-    // --- Expand / restore (overhaul Task 4) ---
+    // --- Expand / restore ---
 
     private void ExpandButton_Click(object sender, RoutedEventArgs e) => ToggleExpandedState();
 
@@ -899,7 +900,7 @@ public partial class PlayerWindow : Window
     {
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
         HandleWindowStateChanged();
-        // Any expand path counts as activity (adopted from the parallel b35c0dd landing): an
+        // Any expand path counts as activity: an
         // auto-hidden strip un-collapses, so the restore affordance is immediately reachable in
         // the new state instead of waiting for the top-edge reveal.
         OnUserActivity();
@@ -907,7 +908,7 @@ public partial class PlayerWindow : Window
 
     /// <summary>
     /// Runs on every StateChanged, including OS paths our toggles never see (Win+Down, aero snap),
-    /// so the affordance always matches the live window state (review finding 2026-06-10).
+    /// so the affordance always matches the live window state.
     /// </summary>
     private void HandleWindowStateChanged()
     {
@@ -927,7 +928,7 @@ public partial class PlayerWindow : Window
         ExpandButton.ToolTip = maximized ? "Restore popout" : "Expand popout";
     }
 
-    /// <summary>Esc restores an expanded popout (Task 4 reversibility). Only reachable while WPF
+    /// <summary>Esc restores an expanded popout. Only reachable while WPF
     /// owns focus — keys pressed inside the WebView2 child stay in the browser.</summary>
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
@@ -964,7 +965,7 @@ public partial class PlayerWindow : Window
     {
         _fadeEnabled = enabled;
         SeedToggleChecked(FadeToggle, enabled);
-        // The tooltip states the NEXT action (review §7 copy table); the name stays state-neutral.
+        // The tooltip states the NEXT action; the name stays state-neutral.
         FadeToggle.ToolTip = enabled ? "Stop fading the top bar" : "Fade the top bar when idle";
         ApplyFadeState();
         RefreshFocusedSurfaceAppearance();
@@ -1040,7 +1041,7 @@ public partial class PlayerWindow : Window
 
     private void ApplyAccentVisuals(string? accentColor)
     {
-        // One theme accent drives both Popout Pin and Popout Fade (overhaul Task 10); the brush is
+        // One theme accent drives both Popout Pin and Popout Fade; the brush is
         // shared (frozen) across the toggles.
         _accentColor = ThemeCatalog.NormalizeAccentColor(accentColor);
         var accentBrush = ToggleAccent.ResolveCheckedBrush(_accentColor);
@@ -1056,7 +1057,7 @@ public partial class PlayerWindow : Window
             WindowState == WindowState.Maximized);
 
     /// <summary>True when the effective idle opacity is a step below the active level, so the
-    /// window has an idle dip to ease to. Independent of <see cref="_fadeEnabled"/> (review M-4):
+    /// window has an idle dip to ease to. Independent of <see cref="_fadeEnabled"/>:
     /// only the strip's own hide is gated by the Fade toggle.</summary>
     private bool HasIdleOpacityDip() =>
         WindowOpacityPolicy.Effective(isIdle: true, _constantWindowOpacity, _idleWindowOpacity)
@@ -1073,9 +1074,9 @@ public partial class PlayerWindow : Window
         else
         {
             _pointerLeaveTimer.Stop();
-            ShowControls(); // disabling fade restores the MVP "always visible" behavior immediately
+            ShowControls(); // disabling fade restores the "always visible" behavior immediately
             ExitWindowOpacityIdle();
-            // Fade off keeps the idle timer armed for whole-window opacity only (review M-4): with a
+            // Fade off keeps the idle timer armed for whole-window opacity only: with a
             // dip configured, the window still eases to the idle level after inactivity.
             if (HasIdleOpacityDip()) RestartIdleTimer();
             else _idleTimer.Stop();
@@ -1094,7 +1095,7 @@ public partial class PlayerWindow : Window
         }
         else if (HasIdleOpacityDip())
         {
-            RestartIdleTimer();   // opacity-only idleness keeps running with Fade off (review M-4)
+            RestartIdleTimer();   // opacity-only idleness keeps running with Fade off
         }
     }
 
@@ -1143,10 +1144,9 @@ public partial class PlayerWindow : Window
     {
         _idleTimer.Stop();
         // Activity WPF couldn't see: the probe watches the WebView2 area (no WPF mouse events
-        // there — Stage 0 spike finding). Recent in-window movement means not idle — re-arm.
+        // there). Recent in-window movement means not idle — re-arm.
         // This feeds the ONE idleness definition, holding up both the strip and the window
-        // opacity. The probe only runs while idle opacity is configured, so default-look fade
-        // behavior is untouched.
+        // opacity. The probe runs while an idle dip is configured or strip auto-hide is armed.
         if (_opacityHoverPoll.IsEnabled && _lastInWindowCursorMoveMs >= 0 &&
             Environment.TickCount64 - _lastInWindowCursorMoveMs < _idleTimer.Interval.TotalMilliseconds)
         {
@@ -1162,7 +1162,7 @@ public partial class PlayerWindow : Window
         }
         else if (!_fadeEnabled && HasIdleOpacityDip())
         {
-            // Fade off: the strip stays visible, but a configured idle dip still eases in (M-4).
+            // Fade off: the strip stays visible, but a configured idle dip still eases in.
             EnterWindowOpacityIdle();
         }
         else if (_fadeEnabled)
@@ -1172,7 +1172,7 @@ public partial class PlayerWindow : Window
         }
     }
 
-    // --- Whole-window opacity (spec 7.3, Phase 4) ---
+    // --- Whole-window opacity (spec 7.3) ---
 
     internal (double Constant, double Idle) WindowOpacityLevelsForTests => (_constantWindowOpacity, _idleWindowOpacity);
     internal bool IsWindowOpacityIdleForTests => _windowOpacityIdle;
@@ -1237,7 +1237,7 @@ public partial class PlayerWindow : Window
         _idleWindowOpacity = idle;
         if (activePreview && _windowOpacityIdle)
         {
-            // Previewing a new ACTIVE level must be visible on an idle Popout too (review M-4):
+            // Previewing a new ACTIVE level must be visible on an idle Popout too:
             // leaving idle is enough; normal activity logic re-arms idleness afterwards.
             ExitWindowOpacityIdle();
             if (_fadeEnabled || HasIdleOpacityDip()) RestartIdleTimer();
@@ -1360,7 +1360,7 @@ public partial class PlayerWindow : Window
         if (applyDwmAttributes)
         {
             WindowOpacityApplier.SetCornerMode(hwnd, _dwmCornerMode);
-            WindowOpacityApplier.SetBorderColor(hwnd, suppress: true); // P1 borderless: no Win11 frame hairline
+            WindowOpacityApplier.SetBorderColor(hwnd, suppress: true); // Borderless: no Win11 frame hairline
         }
 
         _isSnapLike = WindowState == WindowState.Normal && (_isDragging
@@ -1508,7 +1508,7 @@ public partial class PlayerWindow : Window
     private void HideControls()
     {
         if (_focusedSurfaceActive) return;
-        // Keyboard focus inside the strip wins over auto-hide (review §4 row A4): collapsing the
+        // Keyboard focus inside the strip wins over auto-hide: collapsing the
         // row mid-keystroke yanks both the visual and the hit-testing out from under the user.
         if (KeyboardFocusWithinChromeStrip()) return;
         if (!_controlsVisible) return;
@@ -1524,7 +1524,7 @@ public partial class PlayerWindow : Window
         if (_controlsVisible) return;   // re-shown mid-fade: leave it interactive
         if (KeyboardFocusWithinChromeStrip()) return;   // focus moved in mid-fade: keep it interactive
         ChromeStrip.IsHitTestVisible = false;
-        // Strip auto-hide (Phase 4): once fully faded, also height-collapse so the video fills
+        // Strip auto-hide: once fully faded, also height-collapse so the video fills
         // the window; the top-edge hover band or any reveal path restores the row.
         if (_stripAutoHide) ChromeStrip.Visibility = Visibility.Collapsed;
         UpdatePopoutEdgeBorder();
@@ -1532,8 +1532,7 @@ public partial class PlayerWindow : Window
         UpdatePlayerCanvasBackground();
     }
 
-    /// <summary>True while keyboard focus sits on any element inside the compact strip (review
-    /// §4 row A4): the strip must not collapse or stop taking input out from under that focus.</summary>
+    /// <summary>True while keyboard focus sits on any element inside the strip: the strip must not collapse or stop taking input out from under that focus.</summary>
     private bool KeyboardFocusWithinChromeStrip() =>
         Keyboard.FocusedElement is DependencyObject focused && ChromeStrip.IsAncestorOf(focused);
 
@@ -1570,7 +1569,7 @@ public partial class PlayerWindow : Window
         _pointerLeaveTimer.Stop();
         _opacityHoverPoll.Stop();
         _returnState.Topmost = Topmost;
-        // ForNextLaunch (overhaul Task 4): closing expanded must not make the NEXT popout launch
+        // ForNextLaunch: closing expanded must not make the NEXT popout launch
         // expanded — the capture keeps the prior normal bounds and drops only the maximized flag.
         _returnState.Placement = PlacementMath.ForNextLaunch(WindowPlacementService.TryCapture(this));
     }

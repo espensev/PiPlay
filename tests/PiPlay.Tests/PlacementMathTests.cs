@@ -113,7 +113,7 @@ public class PlacementMathTests
         Assert.Equal(270, clamped.Height);
     }
 
-    // --- ForNextLaunch: a closed-expanded popout must not relaunch expanded (overhaul Task 4) ---
+    // --- ForNextLaunch: a closed-expanded popout must not relaunch expanded ---
 
     [Fact]
     public void ForNextLaunch_drops_only_the_maximized_flag()
@@ -139,7 +139,7 @@ public class PlacementMathTests
         Assert.Equal(1080, next.MonitorWorkArea.Height);
         Assert.Equal(1.5, next.DpiScale);
 
-        // Pure copy (adopted from the b35c0dd landing): the saved input is untouched and the
+        // Pure copy: the saved input is untouched and the
         // result shares no mutable parts with it.
         Assert.True(captured.Maximized);
         Assert.NotSame(captured.MonitorWorkArea, next.MonitorWorkArea);

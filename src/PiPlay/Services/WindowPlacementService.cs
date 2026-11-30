@@ -8,7 +8,7 @@ namespace PiPlay.Services;
 
 /// <summary>
 /// Saves/restores native window placement and clamps a window to a visible monitor work
-/// area when the monitor layout changes (spec 16.4, REQ-WINDOW-01, REQ-PROFILE-02).
+/// area when the monitor layout changes (spec 16.4).
 /// Uses Win32 placement APIs directly (pixel coordinates) so it is correct under
 /// PerMonitor V2 DPI without any extra dependency. PiPlay never restores a window
 /// fully off-screen.
@@ -112,7 +112,7 @@ public static class WindowPlacementService
     {
         var monitors = EnumerateMonitors();
 
-        // Prefer the saved monitor if it is still present (REQ-PROFILE-02).
+        // Prefer the saved monitor if it is still present (spec 16.4).
         if (!string.IsNullOrEmpty(data.MonitorDeviceName))
         {
             foreach (var m in monitors)

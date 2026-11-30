@@ -77,7 +77,7 @@ public sealed class SettingsService
     }
 
     /// <summary>
-    /// Reset app state (REQ-PRIVACY-01): atomically replace settings.json with defaults and drop
+    /// Reset app state (spec 19): atomically replace settings.json with defaults and drop
     /// stale corrupt-quarantine files. Touches ONLY the settings-file path — never the WebView2
     /// user-data folder or logs — so the user stays signed in to YouTube. Returns the defaults.
     /// </summary>
@@ -185,8 +185,8 @@ public sealed class SettingsService
         s.Theme.AccentIntensity = ThemeCatalog.NormalizeAccentIntensity(s.Theme.AccentIntensity);
         s.Theme.ActiveWindowOpacity = NormalizeOptionalOpacity(s.Theme.ActiveWindowOpacity);
         s.Theme.IdleWindowOpacity = NormalizeOptionalOpacity(s.Theme.IdleWindowOpacity);
-        // Schema 3/4 -> 5 upgrade: unlock installs that were locked into StripAutoHide=false
-        // or FadeEnabled=false by earlier defaults/session toggles so standard auto-hide works.
+        // Schema 3/4 -> 5 upgrade: an install whose strip auto-hide had been turned off by an
+        // earlier default or session toggle follows the preset again (Fade is always on from schema 5).
         if (rawSchemaVersion is 3 or 4)
         {
             if (s.Theme.StripAutoHide == false) s.Theme.StripAutoHide = null;

@@ -8,7 +8,7 @@ namespace PiPlay.Services;
 /// <summary>
 /// Native-window helpers for borderless (WindowStyle=None) PiPlay windows: work-area maximize
 /// (Source) or full-monitor maximize (Popout Expand) via WM_GETMINMAXINFO, and larger resize hit
-/// zones via WM_NCHITTEST (Q-7 / REQ-WINDOW-02).
+/// zones via WM_NCHITTEST (Q-7).
 /// </summary>
 public static class BorderlessWindowHelper
 {

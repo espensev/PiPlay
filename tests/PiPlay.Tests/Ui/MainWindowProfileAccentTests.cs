@@ -10,7 +10,7 @@ namespace PiPlay.Tests;
 [Trait(TestCategories.Key, TestCategories.Wpf)]
 public class MainWindowProfileAccentTests : IDisposable
 {
-    // P2 (2026-07-14): selecting a profile RE-TINTS the app. These tests previously pinned the opposite
+    // Selecting a profile RE-TINTS the app. These tests previously pinned the opposite
     // (the v0.6.0 split); the reversal is the point of the change.
 
     [Fact]
@@ -61,7 +61,7 @@ public class MainWindowProfileAccentTests : IDisposable
         });
 
     [Fact]
-    public void Settings_done_preserves_the_global_fallback_and_repaints_the_profile_accent_REQ_PROFILE_01() =>
+    public void Settings_done_preserves_the_global_fallback_and_repaints_the_profile_accent() =>
         StaTestThread.Invoke(() =>
         {
             var settings = SettingsWithProfiles();

@@ -1,7 +1,7 @@
 namespace PiPlay.Services;
 
 /// <summary>
-/// Pure decision logic for whole-window opacity on the Popout Player (spec 7.3, Phase 4). Kept
+/// Pure decision logic for whole-window opacity on the Popout Player (spec 7.3). Kept
 /// free of WPF/Win32 types so the idle/constant interplay, the floors, and the alpha mapping can
 /// be unit tested without a window. Two levels exist (spec 7.3): the "Active" look
 /// (<c>theme.activeWindowOpacity</c>) and the level the window eases to when idle
@@ -19,9 +19,9 @@ public static class WindowOpacityPolicy
     public const double Default = 1.0;
 
     /// <summary>
-    /// Lowest value honored from a hand-edited settings.json (spec 7.3: "Minimum normal setting
-    /// should not go below 45% unless the user explicitly unlocks it" — the manual file edit IS
-    /// the explicit unlock, settled 2026-06-10). Anything below resets to <see cref="Default"/>.
+    /// Lowest value honored from a hand-edited settings.json (spec 7.3: the Settings UI
+    /// never offers less than 45%, so a lower value arrives only by hand-editing the file).
+    /// Anything below the file floor resets to <see cref="Default"/>.
     /// </summary>
     public const double FileFloor = 0.10;
 

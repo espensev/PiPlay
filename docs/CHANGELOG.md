@@ -41,6 +41,7 @@
 - The Source card follows the playing track through profile selection and playlist advances. Bring video back checks the current Source page, and Auto can be switched off during playback.
 - Video and playlist profiles wait for their destination. An open Popout applies the selected profile’s Fade, presentation, Pin, and placement. Standard view persists across track changes.
 - Edited channel links and shared Mix links retain their destination. A failed quick-save restores the previous profile selection and list.
+- Bring video back identifies the returning item by its video and playlist, not only by its address, so the Source lands on the right page after the Popout moves on.
 
 ## 0.15.0 — 2026-11-29 (build 42)
 

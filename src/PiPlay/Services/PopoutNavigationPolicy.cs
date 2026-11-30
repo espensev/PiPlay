@@ -2,7 +2,7 @@ using PiPlay.Models;
 
 namespace PiPlay.Services;
 
-/// <summary>What the Popout Player does with a new-window request (overhaul Task 3).</summary>
+/// <summary>What the Popout Player does with a new-window request.</summary>
 public enum PopoutNewWindowAction
 {
     /// <summary>A playable YouTube target: retarget THIS player in place (ADR-0005: never a second window).</summary>

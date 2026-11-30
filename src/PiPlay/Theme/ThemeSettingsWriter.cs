@@ -4,8 +4,7 @@ using PiPlay.Services;
 namespace PiPlay.Theme;
 
 /// <summary>
-/// Writes the Settings-dialog appearance payload onto <see cref="AppSettings"/> (theme code
-/// review P2): theme identity plus NULLABLE behavior overrides land on Theme — null means
+/// Writes the Settings-dialog appearance payload onto <see cref="AppSettings"/>: theme identity plus NULLABLE behavior overrides land on Theme — null means
 /// "follow the selected preset's default", so an accent-only apply must not materialize
 /// overrides — while the profile-aware accent owner routes the effective color to either the active
 /// profile or the global fallback. Pure model mapping (no resources, no windows) so the Logic

@@ -241,7 +241,7 @@ public class SettingsWindowAppearanceTests : IDisposable
             var warning = (TextBlock)picker.FindName("ReadabilityWarning")!;
             var recoverBtn = (Button)picker.FindName("UseNearestReadableButton")!;
 
-            // When valid, ReadabilityRow collapses (review L-35: Hidden kept 28 blank DIP reserved).
+            // When valid, ReadabilityRow collapses (Hidden would keep 28 blank DIP reserved).
             Assert.Equal(Visibility.Collapsed, readabilityRow.Visibility);
 
             // Typing an out-of-range RGB value marks the picker unreadable with the RGB-specific hint,

@@ -11,7 +11,7 @@ public readonly record struct RectI(int Left, int Top, int Right, int Bottom)
 
 /// <summary>
 /// Pure placement geometry, extracted from <see cref="WindowPlacementService"/> so the
-/// "never restore a window off-screen" clamp (spec 16.4, REQ-PROFILE-02) is unit-testable
+/// "never restore a window off-screen" clamp (spec 16.4) is unit-testable
 /// without a live <see cref="System.Windows.Window"/> or monitor enumeration.
 /// </summary>
 public static class PlacementMath
@@ -73,7 +73,7 @@ public static class PlacementMath
     }
 
     /// <summary>
-    /// Normalize a captured placement for use as the NEXT launch state (overhaul Task 4): closing
+    /// Normalize a captured placement for use as the NEXT launch state: closing
     /// an expanded popout must not make the next popout LAUNCH expanded — expansion is a per-session
     /// viewing posture, not a saved layout. Only the flag is dropped; the captured bounds are
     /// already the prior NORMAL rectangle (Win32 rcNormalPosition), so the next popout opens there.
@@ -89,7 +89,7 @@ public static class PlacementMath
             Height = data.Height,
             Maximized = false,
             MonitorDeviceName = data.MonitorDeviceName,
-            // Deep copy (adopted from the b35c0dd landing): the result must not alias the saved
+            // Deep copy: the result must not alias the saved
             // input — PlacementData is mutable, and a shared RectData would let one consumer's
             // edit silently rewrite the other's snapshot.
             MonitorWorkArea = data.MonitorWorkArea is null

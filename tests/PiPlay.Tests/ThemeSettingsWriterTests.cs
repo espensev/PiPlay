@@ -4,7 +4,7 @@ using PiPlay.Theme;
 namespace PiPlay.Tests;
 
 /// <summary>
-/// The Settings-apply model mapping (theme code review P2): nullable behavior overrides land on
+/// The Settings-apply model mapping: nullable behavior overrides land on
 /// Theme unchanged — null stays null so an accent-only apply never detaches the user from preset
 /// behavior defaults.
 /// </summary>
@@ -15,7 +15,7 @@ public class ThemeSettingsWriterTests
     public void Accent_only_apply_preserves_null_behavior_overrides()
     {
         // A fresh schema-3 file: behavior follows the preset. Changing ONLY the accent must keep
-        // it that way — the P2 regression was materializing these nulls as explicit overrides.
+        // it that way: materializing these nulls as explicit overrides was a regression.
         var settings = new AppSettings { Theme = new ThemeSettings { ThemeId = "soft-glass" } };
 
         ThemeSettingsWriter.Apply(settings, "soft-glass", "#FFC857", "normal",

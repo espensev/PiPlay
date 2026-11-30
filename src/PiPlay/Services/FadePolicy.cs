@@ -8,7 +8,7 @@ namespace PiPlay.Services;
 /// </summary>
 public static class FadePolicy
 {
-    /// <summary>Idle delay before the controls fade out, in milliseconds.</summary>
+    /// <summary>The Normal fade-delay preset, in milliseconds; also the fallback for an unknown preset key.</summary>
     public const int IdleDelayMs = 1200;
 
     /// <summary>Delay after the pointer leaves the Popout window before controls hide, in milliseconds.</summary>
@@ -19,7 +19,7 @@ public static class FadePolicy
 
     /// <summary>
     /// Height of the top-edge hover band, in DIPs, that reveals a height-collapsed chrome strip
-    /// (Phase 4 strip auto-hide). Begins inside the 6 DIP resize perimeter so top-edge sizing
+    /// (strip auto-hide). Begins inside the 6 DIP resize perimeter so top-edge sizing
     /// stays clean while hovering just below it reveals the HUD.
     /// </summary>
     public const int TopEdgeRevealBandDip = 20;
@@ -31,7 +31,7 @@ public static class FadePolicy
     /// </summary>
     public static bool ShouldHide(bool fadeEnabled, bool isPointerOver, bool isDragging, bool idleElapsed)
     {
-        if (!fadeEnabled) return false;   // fade off: controls always visible (MVP behavior)
+        if (!fadeEnabled) return false;   // fade off: controls always visible
         if (isPointerOver) return false;  // never hide under the cursor
         if (isDragging) return false;     // never hide mid-drag
         return idleElapsed;               // hide only once idle

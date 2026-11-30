@@ -28,7 +28,7 @@ public class PopoutPresentationPolicyTests
     [InlineData("focused", false, PopoutPresentation.Focused)]
     [InlineData("unknown", false, PopoutPresentation.Standard)]
     [InlineData("unknown", true, PopoutPresentation.Focused)]
-    public void ResolveEffectivePresentation_applies_profile_then_global_precedence_REQ_PROFILE_01(
+    public void ResolveEffectivePresentation_applies_profile_then_global_precedence(
         string? profilePresentation, bool globalFocused, PopoutPresentation expected)
     {
         Assert.Equal(expected,

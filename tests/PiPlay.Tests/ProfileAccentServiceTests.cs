@@ -7,7 +7,7 @@ namespace PiPlay.Tests;
 [Trait(TestCategories.Key, TestCategories.Logic)]
 public class ProfileAccentServiceTests
 {
-    // P2 (2026-07-14): the ACTIVE PROFILE drives the app accent. This reverses the v0.6.0 split, which
+    // The ACTIVE PROFILE drives the app accent. This reverses the v0.6.0 split, which
     // these tests previously pinned. The global accent is now the fallback, not the always-answer.
 
     [Fact]

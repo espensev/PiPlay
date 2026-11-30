@@ -33,7 +33,7 @@ public class XamlInvariantTests
     {
         var w = Window(file);
 
-        // The "rounding = 0" regression: layout rounding MUST be off on every window (UI-CHK-5).
+        // The "rounding = 0" regression: layout rounding MUST be off on every window.
         Assert.Equal("False", Attr(w, "UseLayoutRounding"));
         // WebView2 airspace hard constraint (ADR-0004): a transparent window breaks the HwndHost.
         Assert.Equal("False", Attr(w, "AllowsTransparency"));
@@ -222,7 +222,7 @@ public class XamlInvariantTests
         Assert.Contains("closing Settings undoes them", hint);
 
         // The hint is worded for the whole dialog and sits with the tab strip, outside the scroll
-        // (review M-8/L-22: it lived under the "Theme" label where only Appearance readers saw it).
+        // (it lived under the "Theme" label where only Appearance readers saw it).
         var scroll = XamlTestFiles.Load("SettingsWindow.xaml").Descendants(XamlTestFiles.Pres + "ScrollViewer")
             .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "SettingsScroll");
         Assert.DoesNotContain(scroll.Descendants(),
@@ -306,13 +306,13 @@ public class XamlInvariantTests
     }
 
     /// <summary>
-    /// Accent reach (P2, 2026-07-14): the FUNCTIONAL toolbar row carries the app accent so a profile
+    /// Accent reach: the FUNCTIONAL toolbar row carries the app accent so a profile
     /// switch visibly re-tints the app. The CAPTION row must stay neutral — the accent shell-tint wash
     /// already sits behind it, so accenting those glyphs too would put accent on accent-tint. This test
     /// is the guard for that split; it is the whole reason the accent is not simply set on IconButton.
     /// </summary>
     [Fact]
-    public void Toolbar_glyphs_carry_the_accent_but_window_controls_stay_neutral_REQ_UI_01()
+    public void Toolbar_glyphs_carry_the_accent_but_window_controls_stay_neutral()
     {
         var doc = XamlTestFiles.Load("MainWindow.xaml");
 
@@ -350,7 +350,7 @@ public class XamlInvariantTests
     }
 
     [Fact]
-    public void Profile_selector_uses_one_live_contrast_rail_not_nested_fill_REQ_PROFILE_01()
+    public void Profile_selector_uses_one_live_contrast_rail_not_nested_fill()
     {
         var doc = XamlTestFiles.Load("MainWindow.xaml");
         var row = doc.Descendants(XamlTestFiles.Pres + "Grid")
@@ -378,7 +378,7 @@ public class XamlInvariantTests
     }
 
     [Fact]
-    public void Source_title_bar_carries_global_accent_as_a_gradient_wash_REQ_UI_01()
+    public void Source_title_bar_carries_global_accent_as_a_gradient_wash()
     {
         var backdrop = XamlTestFiles.Load("MainWindow.xaml").Descendants(XamlTestFiles.Pres + "Border")
             .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "MainBarBackdrop");
@@ -444,7 +444,7 @@ public class XamlInvariantTests
     [Fact]
     public void Settings_window_uses_the_fixed_height_frame()
     {
-        // Frame model reconciled with the parallel main landing (b35c0dd): a fixed launch Height
+        // Frame model: a fixed launch Height
         // (clamped to the work area in code) instead of SizeToContent, so the dialog cannot grow
         // with future sections; the scroll viewer never scrolls sideways.
         var doc = XamlTestFiles.Load("SettingsWindow.xaml");
@@ -821,7 +821,7 @@ public class XamlInvariantTests
     [Fact]
     public void Migrated_density_setters_reference_the_density_tokens()
     {
-        // FEAS-08: the No_hardcoded_corner_radii sweep is CornerRadius-only; it cannot catch a residual
+        // The No_hardcoded_corner_radii sweep is CornerRadius-only; it cannot catch a residual
         // literal left at a migrated Padding/Height/BorderThickness site (the DynamicResource sweep
         // passes vacuously for a site that kept its literal). Positively assert each migration-list
         // top-level Setter references the expected Density*/BorderThicknessDefault DynamicResource key,
@@ -876,7 +876,7 @@ public class XamlInvariantTests
     }
 
     [Fact]
-    public void Colors_xaml_accent_seeds_match_the_default_derived_set_REQ_UI_01()
+    public void Colors_xaml_accent_seeds_match_the_default_derived_set()
     {
         // The design-time / pre-Apply accent seeds must BE the derived set for the default accent
         // (cyan) under the default theme (sharp-dark), or a fresh launch flashes wrong accents before
@@ -900,7 +900,7 @@ public class XamlInvariantTests
         Assert.Equal(Hex(set.OnAccentPressed), t["OnAccentPressedColor"]);
         // AccentText: the text-safe accent for small text (review 2026-11-29 M-11) — seed = derived default.
         Assert.Equal(Hex(set.AccentText), t["AccentTextColor"]);
-        // OnDanger: the label picked for the default theme's Danger fill (review M-10 §4).
+        // OnDanger: the label picked for the default theme's Danger fill.
         Assert.Equal(
             Hex(ThemeColors.EnsureReadableForeground(
                 ThemeColors.ParseColor(ThemeCatalog.PresetFor("sharp-dark").Palette.Danger))),
@@ -912,7 +912,7 @@ public class XamlInvariantTests
     }
 
     [Fact]
-    public void Accent_as_small_text_uses_the_AccentText_token_everywhere_REQ_UI_01()
+    public void Accent_as_small_text_uses_the_AccentText_token_everywhere()
     {
         // Review 2026-11-29 M-11: AccentPrimary as small text lands below 4.5:1 on the surfaces it
         // is painted on. Every small-text consumer must ride the derived AccentText token instead.
@@ -1097,7 +1097,7 @@ public class XamlInvariantTests
         Assert.Equal("Transparent", toggleBorder.Attribute("BorderBrush")?.Value);
         Assert.Equal("{DynamicResource BorderSubtle}", dropDownBorder.Attribute("BorderBrush")?.Value);
 
-        // DarkTextBox keyboard-focus trigger must still paint the accent ring (REQ-UI-02).
+        // DarkTextBox keyboard-focus trigger must still paint the accent ring.
         var textBox = styles.Descendants(XamlTestFiles.Pres + "Style")
             .Single(e => (string?)e.Attribute(XamlTestFiles.X + "Key") == "DarkTextBox");
         var focusTrigger = textBox.Descendants(XamlTestFiles.Pres + "Trigger")
@@ -1108,7 +1108,7 @@ public class XamlInvariantTests
                 .Attribute("Value")!.Value);
     }
 
-    // --- App manifest declares per-monitor-v2 DPI awareness (REQ-WINDOW-01, Q-7) ---
+    // --- App manifest declares per-monitor-v2 DPI awareness (Q-7) ---
 
     [Fact]
     public void App_manifest_declares_per_monitor_v2_dpi()

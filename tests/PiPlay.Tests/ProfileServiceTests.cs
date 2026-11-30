@@ -135,13 +135,13 @@ public class ProfileServiceTests
     [InlineData("#787878", true)]
     [InlineData("#131820", true)]
     [InlineData("not-a-color", false)]
-    public void ValidateAccent_accepts_null_or_valid_hex_only_REQ_PROFILE_01(string? accent, bool ok)
+    public void ValidateAccent_accepts_null_or_valid_hex_only(string? accent, bool ok)
     {
         Assert.Equal(ok, ProfileService.ValidateAccent(accent));
     }
 
     [Fact]
-    public void NormalizeAccentForStorage_drops_invalid_and_preserves_valid_hex_REQ_PROFILE_01()
+    public void NormalizeAccentForStorage_drops_invalid_and_preserves_valid_hex()
     {
         Assert.Null(ProfileService.NormalizeAccentForStorage(null));
         Assert.Null(ProfileService.NormalizeAccentForStorage("not-a-color"));
@@ -151,7 +151,7 @@ public class ProfileServiceTests
         Assert.Equal("#131820", ProfileService.NormalizeAccentForStorage("#131820"));
     }
 
-    // --- Update (Phase 2 edit path): position-preserving + collision-aware ---
+    // --- Update: position-preserving + collision-aware ---
 
     [Fact]
     public void Update_changes_url_in_place_and_keeps_position()
