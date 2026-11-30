@@ -131,10 +131,10 @@ public class LoggingServiceDeliveryTests : IDisposable
         // the UI thread stalls on the disk - strictly worse than the synchronous append this replaced.
         // Park the writer so the bounded queue genuinely fills, then prove the caller sailed through.
         var gate = new ManualResetEventSlim(false);
-        Log.WriterGateForTests = gate;
         try
         {
             InitInTempRoot();
+            Log.ParkWriterForTests(gate);   // the writer parks on this queued entry, not a static gate
 
             var sw = System.Diagnostics.Stopwatch.StartNew();
             for (var i = 0; i < 6000; i++) Log.Info($"burst {i}");   // > MaxQueuedEntries (4096)
@@ -153,7 +153,6 @@ public class LoggingServiceDeliveryTests : IDisposable
         }
         finally
         {
-            Log.WriterGateForTests = null;
             gate.Set();
             gate.Dispose();
         }
