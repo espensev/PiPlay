@@ -151,7 +151,7 @@ public class MainWindowLifecycleTests : IDisposable
     }
 
     [Fact]
-    public void Profile_derived_Source_pin_survives_popout_suspend_restore_and_mid_popout_close_capture()
+    public void Selecting_a_profile_never_pins_the_Source_window()
     {
         StaTestThread.Invoke(() =>
         {
@@ -162,26 +162,54 @@ public class MainWindowLifecycleTests : IDisposable
                 {
                     new Profile
                     {
-                        Name = "Pinned profile",
+                        Name = "Pinned popout",
                         Url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-                        Topmost = true,
+                        Topmost = true,   // a Popout launch override, not a Source pin
                     },
                 },
             });
             var profiles = (ComboBox)window.FindName("ProfilesCombo")!;
 
             profiles.SelectedIndex = 0;
-            Assert.True(window.Topmost);
+            Assert.False(window.Topmost);
             Assert.False(window.SavedSourceTopmostForTests);
 
             window.SuspendSourcePinForPopoutForTests();
             Assert.False(window.Topmost);
 
             window.CaptureSourceTopmostPreferenceForCloseForTests();
-            Assert.True(window.SavedSourceTopmostForTests);
+            Assert.False(window.SavedSourceTopmostForTests);
 
             window.RestoreSourcePinAfterPopoutForTests();
-            Assert.True(window.Topmost);
+            Assert.False(window.Topmost);
+        });
+    }
+
+    [Fact]
+    public void Startup_profile_load_leaves_the_Source_pin_on_the_window_setting()
+    {
+        StaTestThread.Invoke(() =>
+        {
+            var window = new MainWindow(new AppSettings
+            {
+                MainWindow = new WindowSettings { Topmost = false },
+                ActiveProfileName = "Pinned popout",
+                Profiles =
+                {
+                    new Profile
+                    {
+                        Name = "Pinned popout",
+                        Url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                        Topmost = true,
+                    },
+                },
+            });
+            var pin = (ToggleButton)window.FindName("PinToggle")!;
+            var hint = (FrameworkElement)window.FindName("PinnedHint")!;
+
+            Assert.False(window.Topmost);
+            Assert.False(pin.IsChecked);
+            Assert.Equal(Visibility.Collapsed, hint.Visibility);
         });
     }
 

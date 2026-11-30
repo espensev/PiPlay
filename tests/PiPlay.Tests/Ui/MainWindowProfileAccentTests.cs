@@ -94,7 +94,7 @@ public class MainWindowProfileAccentTests : IDisposable
         });
 
     [Fact]
-    public void Deselecting_a_profile_restores_global_accent_and_source_topmost() =>
+    public void Selecting_a_profile_keeps_the_Source_pin_independent_of_the_profile_pin() =>
         StaTestThread.Invoke(() =>
         {
             var settings = SettingsWithProfiles();
@@ -106,12 +106,14 @@ public class MainWindowProfileAccentTests : IDisposable
             w.SelectProfileForTests("Violet");
             Assert.Equal("Violet", settings.ActiveProfileName);
             Assert.Equal("#A78BFA", w.ResolvedAccentColorForTests);
-            Assert.True(w.Topmost);
+            Assert.False(w.Topmost);   // the profile pin governs Popout launches only
 
+            // A profile pin of null must not un-pin a pinned Source window either.
+            settings.MainWindow.Topmost = true;
             w.SelectProfileForTests(null);
             Assert.Null(settings.ActiveProfileName);
             Assert.Equal("#00D4FF", w.ResolvedAccentColorForTests);
-            Assert.False(w.Topmost);
+            Assert.True(w.Topmost);
         });
 
     private static AppSettings SettingsWithProfiles() => new()

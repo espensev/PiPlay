@@ -27,14 +27,16 @@ public static class ProfileService
         settings.Profiles.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// Build the profile saved by the toolbar quick-save action: refresh the URL and current
-    /// pin/layout state while preserving profile-specific options that quick-save does not expose.
+    /// Build the profile saved by the toolbar quick-save action: refresh the URL and, when a Popout
+    /// is open, its live pin/layout state (<paramref name="topmost"/>/<paramref name="defaultBounds"/>),
+    /// while preserving profile-specific options that quick-save does not expose. Without a live
+    /// Popout both captures are null: a new profile inherits, an overwrite keeps its own saved values.
     /// </summary>
     public static Profile CreateQuickSaveProfile(
         Profile? existing,
         string name,
         string url,
-        bool topmost,
+        bool? topmost,
         string? defaultAccentColor = null,
         PlacementData? defaultBounds = null) => new()
     {
@@ -45,7 +47,7 @@ public static class ProfileService
         AccentColor = existing is not null
             ? existing.AccentColor
             : NormalizeAccentForStorage(defaultAccentColor),
-        Topmost = topmost,
+        Topmost = topmost ?? existing?.Topmost,
         FadeEnabled = existing?.FadeEnabled,
         Bounds = existing is not null
             ? (defaultBounds ?? existing.Bounds)

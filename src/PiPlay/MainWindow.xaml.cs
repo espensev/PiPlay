@@ -826,7 +826,8 @@ public partial class MainWindow : Window
             ? null
             : profiles.FirstOrDefault(p => string.Equals(p.Name, _settings.ActiveProfileName, StringComparison.OrdinalIgnoreCase));
         _loadingProfiles = false;
-        ApplyTopmost((ProfilesCombo.SelectedItem as Profile)?.Topmost ?? _settings.MainWindow.Topmost);
+        // A profile's pin governs Popout launches only; the main window keeps its own Pin (spec 17).
+        ApplyTopmost(_settings.MainWindow.Topmost);
         UpdateProfileCommandState();
         ApplyResolvedAccent();
     }
@@ -907,16 +908,19 @@ public partial class MainWindow : Window
         ProfileAccentService.SetActiveProfile(_settings, profile);
         ApplyResolvedAccent();
         _settingsService.Save(_settings);
-        ApplyTopmost(profile.Topmost ?? _settings.MainWindow.Topmost);
+        // A profile's pin governs Popout launches only; the main window keeps its own Pin (spec 17).
+        ApplyTopmost(_settings.MainWindow.Topmost);
 
         if (_player is not null)
         {
-            var (pin, fade, bounds) = ProfileService.ResolveLaunchOverrides(
+            var (pin, fade, _) = ProfileService.ResolveLaunchOverrides(
                 profile, target.VideoId, _settings.Player, target.PlaylistId);
             var presentation = PopoutPresentationPolicy.ResolveEffectivePresentation(
                 profile.Presentation, _settings.Player.FocusedPresentation);
             PlaceholderNoteText.Visibility = Visibility.Collapsed;
-            _player.RetargetInPlace(target, pin, fade, bounds, presentation);
+            // Only the profile's own placement retargets the Popout: without it, the window the user
+            // just placed by hand stays where it is (the global fallback is for fresh launches only).
+            _player.RetargetInPlace(target, pin, fade, profile.Bounds, presentation);
             return;
         }
 
@@ -942,7 +946,7 @@ public partial class MainWindow : Window
         {
             string? candidateUrl;
             string suggestedTitle;
-            bool profileTopmost;
+            bool? profileTopmost;
             PlacementData? profileBounds;
 
             if (_player is not null)
@@ -973,8 +977,10 @@ public partial class MainWindow : Window
                         candidateUrl = YouTubeUrlHelper.BuildWatchUrl(canonicalTarget);
                 }
                 suggestedTitle = PlayerWindow.CleanStageTitle(core?.DocumentTitle);
-                profileTopmost = _settings.Player.Topmost;
-                profileBounds = _settings.Player.Placement;
+                // No live Popout to capture from: leave the pin and placement unset so a new
+                // profile inherits them and an overwrite keeps its own saved values (spec 17).
+                profileTopmost = null;
+                profileBounds = null;
             }
 
             if (!YouTubeUrlHelper.IsSupportedProfileUrl(candidateUrl, out var normalizedUrl))
@@ -1082,7 +1088,27 @@ public partial class MainWindow : Window
 
         _settingsService.Save(_settings);
         LoadProfilesIntoCombo();
+        // An edited address takes effect immediately for the active profile, through the same
+        // navigation path selecting it uses; an open Popout keeps its playback (M-2).
+        if (string.Equals(_settings.ActiveProfileName, updated.Name, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(original.Url, updated.Url, StringComparison.Ordinal))
+        {
+            ApplyEditedProfileAddress(updated.Url);
+        }
         Log.Info("Profile edited.");
+    }
+
+    /// <summary>
+    /// Navigate the Source to a profile address edited in Edit Profile, exactly as selecting that
+    /// profile would. Internal so a headless WPF test can drive the post-save apply (the modal
+    /// Edit dialog itself cannot run in a test).
+    /// </summary>
+    internal void ApplyEditedProfileAddress(string url)
+    {
+        if (_player is not null) return;
+        var playable = YouTubeUrlHelper.TryParse(url, out var target) &&
+            PopoutLaunchPolicy.IsLaunchableTarget(target);
+        NavigateInternal(url, playable ? target : null);
     }
 
     private void DeleteProfileButton_Click(object sender, RoutedEventArgs e)
