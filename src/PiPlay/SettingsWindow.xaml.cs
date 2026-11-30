@@ -32,7 +32,9 @@ public partial class SettingsWindow : Window
     /// <summary>Corner profile override (docs/Theme_Preset_Differences.md): "theme" follows the preset; the other
     /// styles swap the whole radius + native-corner profile.</summary>
     internal string CornerStyle { get; private set; }
-    internal int FadeIdleDelayMs { get; private set; }
+
+    /// <summary>The fade-delay preset key ("short"/"normal"/"long"); persisted once, as the key.</summary>
+    internal string FadeDelayPreset { get; private set; }
 
     /// <summary>Whether new Popout Players use the optional media-first Focused presentation.</summary>
     internal bool FocusedPresentation { get; private set; }
@@ -49,16 +51,16 @@ public partial class SettingsWindow : Window
     /// <inheritdoc cref="ActiveOpacityOverride"/>
     internal bool? StripAutoHideOverride { get; private set; }
 
-    /// <summary>The EFFECTIVE levels (override ?? preset default): what the sliders display,
-    /// the live preview sends, and the legacy Player mirrors persist.</summary>
-    internal double ConstantWindowOpacity => WindowOpacityPolicy.Normalize(
+    /// <summary>The EFFECTIVE levels (override ?? preset default): what the sliders display
+    /// and the live preview sends.</summary>
+    internal double EffectiveActiveOpacity => WindowOpacityPolicy.Normalize(
         ActiveOpacityOverride ?? ThemeCatalog.PresetFor(ThemeId).DefaultActiveWindowOpacity);
 
-    /// <inheritdoc cref="ConstantWindowOpacity"/>
+    /// <inheritdoc cref="EffectiveActiveOpacity"/>
     internal double IdleWindowOpacity => WindowOpacityPolicy.Normalize(
         IdleOpacityOverride ?? ThemeCatalog.PresetFor(ThemeId).DefaultIdleWindowOpacity);
 
-    /// <inheritdoc cref="ConstantWindowOpacity"/>
+    /// <inheritdoc cref="EffectiveActiveOpacity"/>
     internal bool StripAutoHide =>
         StripAutoHideOverride ?? ThemeCatalog.PresetFor(ThemeId).DefaultStripAutoHide;
 
@@ -93,7 +95,7 @@ public partial class SettingsWindow : Window
         string? clearBrowserDataUnavailableHint = null,
         string? themeId = ThemeCatalog.DefaultThemeId,
         string? accentColor = ThemeCatalog.DefaultAccentColor,
-        int fadeIdleDelayMs = PlayerAppearancePolicy.DefaultFadeIdleDelayMs,
+        string? fadeDelayPreset = null,
         double? activeOpacityOverride = null,
         double? idleOpacityOverride = null,
         bool? stripAutoHideOverride = null,
@@ -125,7 +127,7 @@ public partial class SettingsWindow : Window
         UpdateAccentIntensityValueText();
 
         CornerStyle = ThemeCatalog.NormalizeCornerStyle(cornerStyle);
-        FadeIdleDelayMs = PlayerAppearancePolicy.NormalizeFadeIdleDelayMs(fadeIdleDelayMs);
+        FadeDelayPreset = ThemeCatalog.NormalizeFadeDelayPreset(fadeDelayPreset);
         FocusedPresentation = focusedPresentation;
         FocusedOverlayToggle.IsChecked = FocusedPresentation;
         StripAutoHideOverride = stripAutoHideOverride;
@@ -136,7 +138,7 @@ public partial class SettingsWindow : Window
         // override doesn't.
         ActiveOpacityOverride = NormalizeOverride(activeOpacityOverride);
         IdleOpacityOverride = NormalizeOverride(idleOpacityOverride);
-        ActiveOpacitySlider.Value = DisplayPercent(ConstantWindowOpacity);
+        ActiveOpacitySlider.Value = DisplayPercent(EffectiveActiveOpacity);
         IdleOpacitySlider.Value = DisplayPercent(IdleWindowOpacity);
         _seedingOpacitySliders = false;
         UpdateOpacityValueTexts();
@@ -245,7 +247,7 @@ public partial class SettingsWindow : Window
         if (_accentFollowsThemePreset)
             AccentColor = ThemeCatalog.AccentForThemeSwitch(AccentColor, previousPreset, preset);
         CornerStyle = ThemeCatalog.DefaultCornerStyle;
-        FadeIdleDelayMs = ThemeCatalog.FadeDelayMillisecondsForPreset(preset.DefaultFadeDelayPreset);
+        FadeDelayPreset = preset.DefaultFadeDelayPreset;
         // Behavior returns to "follow the preset" (code review P2): the overrides reset to null
         // and the controls DISPLAY the new preset's defaults. The seeding guard wraps the slider
         // moves so the programmatic update cannot re-create overrides; the explicit preview
@@ -256,11 +258,11 @@ public partial class SettingsWindow : Window
         AccentPicker.SelectedColor = AccentColor;
         SeedToggleChecked(StripAutoHideToggle, StripAutoHide);
         _seedingOpacitySliders = true;
-        ActiveOpacitySlider.Value = DisplayPercent(ConstantWindowOpacity);
+        ActiveOpacitySlider.Value = DisplayPercent(EffectiveActiveOpacity);
         IdleOpacitySlider.Value = DisplayPercent(IdleWindowOpacity);
         _seedingOpacitySliders = false;
         UpdateOpacityValueTexts();
-        OpacityPreviewChanged?.Invoke(ConstantWindowOpacity, IdleWindowOpacity);
+        OpacityPreviewChanged?.Invoke(EffectiveActiveOpacity, IdleWindowOpacity);
         AppearanceChanged = true;
         ApplyAppearanceSelections();
         ApplyOwnCornerMode();
@@ -313,7 +315,7 @@ public partial class SettingsWindow : Window
             AccentColor = ThemeCatalog.NormalizeAccentColor(preset.DefaultAccentColor);
         AccentIntensity = ThemeCatalog.DefaultAccentIntensity;
         CornerStyle = ThemeCatalog.DefaultCornerStyle;
-        FadeIdleDelayMs = ThemeCatalog.FadeDelayMillisecondsForPreset(preset.DefaultFadeDelayPreset);
+        FadeDelayPreset = preset.DefaultFadeDelayPreset;
         StripAutoHideOverride = null;
         ActiveOpacityOverride = null;
         IdleOpacityOverride = null;
@@ -327,7 +329,7 @@ public partial class SettingsWindow : Window
         UpdateAccentIntensityValueText();
         SeedToggleChecked(StripAutoHideToggle, StripAutoHide);
         _seedingOpacitySliders = true;
-        ActiveOpacitySlider.Value = DisplayPercent(ConstantWindowOpacity);
+        ActiveOpacitySlider.Value = DisplayPercent(EffectiveActiveOpacity);
         IdleOpacitySlider.Value = DisplayPercent(IdleWindowOpacity);
         _seedingOpacitySliders = false;
         UpdateOpacityValueTexts();
@@ -335,7 +337,7 @@ public partial class SettingsWindow : Window
         AppearanceChanged = true;
         ApplyAppearanceSelections();
         ApplyOwnCornerMode();
-        OpacityPreviewChanged?.Invoke(ConstantWindowOpacity, IdleWindowOpacity);
+        OpacityPreviewChanged?.Invoke(EffectiveActiveOpacity, IdleWindowOpacity);
         ThemePreviewChanged?.Invoke();
     }
 
@@ -362,7 +364,9 @@ public partial class SettingsWindow : Window
         var tag = ((FrameworkElement)sender).Tag as string;
         if (int.TryParse(tag, out var delay))
         {
-            FadeIdleDelayMs = PlayerAppearancePolicy.NormalizeFadeIdleDelayMs(delay);
+            FadeDelayPreset = PlayerAppearancePolicy.FadeDelayOptions
+                .FirstOrDefault(o => o.Milliseconds == delay).Key
+                ?? ThemeCatalog.DefaultFadeDelayPreset;
             AppearanceChanged = true;
         }
         ApplyAppearanceSelections();
@@ -404,7 +408,7 @@ public partial class SettingsWindow : Window
         else IdleOpacityOverride = level;
         AppearanceChanged = true;
         UpdateOpacityValueTexts();
-        OpacityPreviewChanged?.Invoke(ConstantWindowOpacity, IdleWindowOpacity);
+        OpacityPreviewChanged?.Invoke(EffectiveActiveOpacity, IdleWindowOpacity);
     }
 
     private void UpdateOpacityValueTexts()
@@ -451,7 +455,8 @@ public partial class SettingsWindow : Window
         SelectByTag(ThemeId, ThemeSharpDarkPreset, ThemeMinimalPreset, ThemeSoftGlassPreset);
         SelectByTag(CornerStyle, CornerStyleThemeChip, CornerStyleSquareChip, CornerStyleSmallChip,
             CornerStyleRoundChip);
-        SelectDelay(FadeIdleDelayMs, FadeDelayShortPreset, FadeDelayNormalPreset, FadeDelayLongPreset);
+        SelectDelay(ThemeCatalog.FadeDelayMillisecondsForPreset(FadeDelayPreset),
+            FadeDelayShortPreset, FadeDelayNormalPreset, FadeDelayLongPreset);
         _seedingToggles = false;
     }
 

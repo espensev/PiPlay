@@ -106,7 +106,7 @@ public partial class App : Application
         try
         {
             bootSettings = new SettingsService().Load();
-            ThemeResourceApplier.Apply(Resources, bootSettings.Theme, bootSettings.Player);
+            ThemeResourceApplier.Apply(Resources, bootSettings.Theme);
         }
         catch (Exception ex)
         {

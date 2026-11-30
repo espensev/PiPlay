@@ -6,7 +6,7 @@ namespace PiPlay.Tests;
 /// <summary>
 /// The Settings-apply model mapping (theme code review P2): nullable behavior overrides land on
 /// Theme unchanged — null stays null so an accent-only apply never detaches the user from preset
-/// behavior defaults — while the legacy Player mirrors carry the EFFECTIVE values.
+/// behavior defaults.
 /// </summary>
 [Trait(TestCategories.Key, TestCategories.Logic)]
 public class ThemeSettingsWriterTests
@@ -18,7 +18,7 @@ public class ThemeSettingsWriterTests
         // it that way — the P2 regression was materializing these nulls as explicit overrides.
         var settings = new AppSettings { Theme = new ThemeSettings { ThemeId = "soft-glass" } };
 
-        ThemeSettingsWriter.Apply(settings, "soft-glass", "#FFC857", 2500,
+        ThemeSettingsWriter.Apply(settings, "soft-glass", "#FFC857", "normal",
             activeOpacityOverride: null, idleOpacityOverride: null, stripAutoHideOverride: null,
             cornerStyle: "theme");
 
@@ -26,12 +26,7 @@ public class ThemeSettingsWriterTests
         Assert.Null(settings.Theme.ActiveWindowOpacity);
         Assert.Null(settings.Theme.IdleWindowOpacity);
         Assert.Null(settings.Theme.StripAutoHide);
-
-        // The legacy mirrors carry the EFFECTIVE (preset-default) values for old readers.
-        var preset = ThemeCatalog.PresetFor("soft-glass");
-        Assert.Equal(preset.DefaultActiveWindowOpacity, settings.Player.ConstantWindowOpacity);
-        Assert.Equal(preset.DefaultIdleWindowOpacity, settings.Player.IdleWindowOpacity);
-        Assert.Equal(preset.DefaultStripAutoHide, settings.Player.StripAutoHide);
+        Assert.Equal("normal", settings.Theme.FadeDelayPreset);
     }
 
     // --- Accent intensity: the user's "how far does the accent reach" dial ---
@@ -41,13 +36,13 @@ public class ThemeSettingsWriterTests
     {
         var settings = new AppSettings();
 
-        ThemeSettingsWriter.Apply(settings, "sharp-dark", "#00D4FF", 1500,
+        ThemeSettingsWriter.Apply(settings, "sharp-dark", "#00D4FF", "short",
             activeOpacityOverride: null, idleOpacityOverride: null, stripAutoHideOverride: null,
             cornerStyle: "theme", accentIntensity: 0);
 
         Assert.Equal(0, settings.Theme.AccentIntensity);   // 0 is a real choice, not "unset"
 
-        ThemeSettingsWriter.Apply(settings, "sharp-dark", "#00D4FF", 1500,
+        ThemeSettingsWriter.Apply(settings, "sharp-dark", "#00D4FF", "short",
             activeOpacityOverride: null, idleOpacityOverride: null, stripAutoHideOverride: null,
             cornerStyle: "theme", accentIntensity: 4000);
 
@@ -73,7 +68,7 @@ public class ThemeSettingsWriterTests
         };
 
         // The wheel was untouched: this is the broad AppearanceChanged path caused by another control.
-        ThemeSettingsWriter.Apply(settings, "sharp-dark", "#A78BFA", 2500,
+        ThemeSettingsWriter.Apply(settings, "sharp-dark", "#A78BFA", "normal",
             activeOpacityOverride: null, idleOpacityOverride: null, stripAutoHideOverride: null,
             cornerStyle: "round", accentIntensity: 75);
 
@@ -81,7 +76,7 @@ public class ThemeSettingsWriterTests
         Assert.Equal("#A78BFA", settings.Profiles.Single().AccentColor);
 
         // If the wheel is changed, the same Settings -> Done contract edits only the named profile.
-        ThemeSettingsWriter.Apply(settings, "sharp-dark", "#38D996", 2500,
+        ThemeSettingsWriter.Apply(settings, "sharp-dark", "#38D996", "normal",
             activeOpacityOverride: null, idleOpacityOverride: null, stripAutoHideOverride: null,
             cornerStyle: "round", accentIntensity: 75);
 
@@ -113,7 +108,7 @@ public class ThemeSettingsWriterTests
         };
 
         ThemeSettingsWriter.Apply(settings, "soft-glass", settings.Profiles.Single().AccentColor!,
-            2500, activeOpacityOverride: null, idleOpacityOverride: null,
+            "normal", activeOpacityOverride: null, idleOpacityOverride: null,
             stripAutoHideOverride: null, cornerStyle: "theme");
 
         Assert.Equal(ThemeCatalog.PresetFor("soft-glass").DefaultAccentColor, settings.Theme.AccentColor);
@@ -131,7 +126,7 @@ public class ThemeSettingsWriterTests
     {
         var settings = new AppSettings { Theme = new ThemeSettings { AccentIntensity = 0 } };
 
-        ThemeSettingsWriter.Apply(settings, "minimal", "#38D996", 700,
+        ThemeSettingsWriter.Apply(settings, "minimal", "#38D996", "short",
             activeOpacityOverride: null, idleOpacityOverride: null, stripAutoHideOverride: null,
             cornerStyle: "theme");   // a preset switch: says nothing about the dial
 
@@ -143,7 +138,7 @@ public class ThemeSettingsWriterTests
     {
         var settings = new AppSettings();
 
-        ThemeSettingsWriter.Apply(settings, "sharp-dark", "#00D4FF", 700,
+        ThemeSettingsWriter.Apply(settings, "sharp-dark", "#00D4FF", "short",
             activeOpacityOverride: 0.8, idleOpacityOverride: 5.0, stripAutoHideOverride: false,
             cornerStyle: "round");
 
@@ -153,12 +148,7 @@ public class ThemeSettingsWriterTests
         Assert.Null(settings.Theme.IdleWindowOpacity);
         Assert.Equal(false, settings.Theme.StripAutoHide);
         Assert.Equal("round", settings.Theme.CornerStyle);
-        Assert.Equal(700, settings.Player.FadeIdleDelayMs);
         Assert.Equal("short", settings.Theme.FadeDelayPreset);
-        Assert.Equal(0.8, settings.Player.ConstantWindowOpacity);
-        // The idle mirror carries the EFFECTIVE value: sharp-dark's idle default.
-        Assert.Equal(ThemeCatalog.PresetFor("sharp-dark").DefaultIdleWindowOpacity, settings.Player.IdleWindowOpacity);
-        Assert.False(settings.Player.StripAutoHide);
     }
 
     [Fact]
@@ -166,7 +156,7 @@ public class ThemeSettingsWriterTests
     {
         var settings = new AppSettings();
 
-        ThemeSettingsWriter.Apply(settings, "HOLOGRAM", "a78bfa", 1200,
+        ThemeSettingsWriter.Apply(settings, "HOLOGRAM", "a78bfa", "normal",
             activeOpacityOverride: null, idleOpacityOverride: null, stripAutoHideOverride: null,
             cornerStyle: "dodecagon");
 

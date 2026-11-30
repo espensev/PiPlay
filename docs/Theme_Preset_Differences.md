@@ -54,4 +54,4 @@ Offered accents are crimson `#E24A5B`, cyan `#2BAED0`, steel-blue `#3F84C0`, ste
 
 Schema `5` persists theme ID, accent, intensity, fade/corner/opacity overrides, active profile, profile accents, and presentation (upgrading schema `3` and `4` unlocks legacy `FadeEnabled = false` and `StripAutoHide = false` locks). Null overrides mean “use the preset.” Preset preview applies to open surfaces; **Done** commits, and any other dismissal restores the prior state. (`AppSettings`, `ThemeSettingsWriter`, `ThemePreferenceResolver`, `SettingsWindow`.)
 
-The schema 3/4 upgrade also resets a manually disabled strip auto-hide setting. Selecting that setting again on schema 5 preserves it.
+The schema 3/4 upgrade also resets a manually disabled strip auto-hide setting. Selecting that setting again on schema 5 preserves it. The legacy player mirror fields (`pinAccent`, `fadeIdleDelayMs`, the opacities, `stripAutoHide`) are read once from the raw file during the no-theme-block seed and dropped on the next save; unknown keys in an old file are dropped the same way.

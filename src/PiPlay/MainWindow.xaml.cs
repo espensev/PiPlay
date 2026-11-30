@@ -1152,14 +1152,14 @@ public partial class MainWindow : Window
 
         if (_player is not null)
         {
-            var (pin, fade, _) = ProfileService.ResolveLaunchOverrides(
+            var (pin, _) = ProfileService.ResolveLaunchOverrides(
                 profile, target.VideoId, _settings.Player, target.PlaylistId);
             var presentation = PopoutPresentationPolicy.ResolveEffectivePresentation(
                 profile.Presentation, _settings.Player.FocusedPresentation);
             PlaceholderNoteText.Visibility = Visibility.Collapsed;
             // Only the profile's own placement retargets the Popout: without it, the window the user
             // just placed by hand stays where it is (the global fallback is for fresh launches only).
-            _player.RetargetInPlace(target, pin, fade, profile.Bounds, presentation);
+            _player.RetargetInPlace(target, pin, profile.Bounds, presentation);
             return;
         }
 
@@ -1299,7 +1299,6 @@ public partial class MainWindow : Window
             Presentation = PopoutPresentationPolicy.NormalizeProfilePresentation(edited.Value.Presentation),
             AccentColor = ProfileService.NormalizeAccentForStorage(edited.Value.AccentColor),
             Topmost = edited.Value.Topmost,
-            FadeEnabled = original.FadeEnabled,
             Bounds = edited.Value.Bounds,
         };
 
@@ -1425,7 +1424,7 @@ public partial class MainWindow : Window
             clearBrowserDataUnavailableHint: ClearBrowserDataUnavailableHint,
             themeId: _settings.Theme.ThemeId,
             accentColor: ResolvedAccentColor,
-            fadeIdleDelayMs: EffectiveFadeIdleDelayMs,
+            fadeDelayPreset: _settings.Theme.FadeDelayPreset,
             activeOpacityOverride: _settings.Theme.ActiveWindowOpacity,
             idleOpacityOverride: _settings.Theme.IdleWindowOpacity,
             stripAutoHideOverride: _settings.Theme.StripAutoHide,
@@ -1480,7 +1479,7 @@ public partial class MainWindow : Window
 
         if (dialog.AppearanceChanged)
         {
-            ApplyPlayerPreferences(dialog.ThemeId, dialog.AccentColor, dialog.FadeIdleDelayMs,
+            ApplyPlayerPreferences(dialog.ThemeId, dialog.AccentColor, dialog.FadeDelayPreset,
                 dialog.FocusedPresentation,
                 dialog.ActiveOpacityOverride, dialog.IdleOpacityOverride, dialog.StripAutoHideOverride,
                 dialog.CornerStyle, dialog.AccentIntensity);
@@ -1539,7 +1538,7 @@ public partial class MainWindow : Window
         LoadProfilesIntoCombo();
     }
 
-    internal void ApplyPlayerPreferences(string themeId, string accentColor, int fadeIdleDelayMs,
+    internal void ApplyPlayerPreferences(string themeId, string accentColor, string fadeDelayPreset,
         bool focusedPresentation,
         double? activeOpacityOverride, double? idleOpacityOverride, bool? stripAutoHideOverride,
         string cornerStyle = ThemeCatalog.DefaultCornerStyle,
@@ -1547,9 +1546,8 @@ public partial class MainWindow : Window
     {
         // The profile-aware writer routes the effective accent to the named Settings target;
         // behavior values are NULLABLE overrides (theme code review P2) — it keeps
-        // nulls null so an accent-only apply leaves the user following preset defaults, and
-        // mirrors the EFFECTIVE values onto the legacy Player fields.
-        ThemeSettingsWriter.Apply(_settings, themeId, accentColor, fadeIdleDelayMs,
+        // nulls null so an accent-only apply leaves the user following preset defaults.
+        ThemeSettingsWriter.Apply(_settings, themeId, accentColor, fadeDelayPreset,
             activeOpacityOverride, idleOpacityOverride, stripAutoHideOverride, cornerStyle, accentIntensity);
         _settings.Player.FocusedPresentation = focusedPresentation;
 
@@ -1567,7 +1565,7 @@ public partial class MainWindow : Window
     }
 
     private string EffectiveAccentColor =>
-        ThemePreferenceResolver.AccentColor(_settings.Theme, _settings.Player);
+        ThemePreferenceResolver.AccentColor(_settings.Theme);
 
     private Profile? ActiveProfile =>
         ProfileAccentService.ActiveProfile(_settings);
@@ -1684,7 +1682,7 @@ public partial class MainWindow : Window
 
     private void ApplyThemeResources()
     {
-        ThemeResourceApplier.Apply(Application.Current.Resources, _settings.Theme, _settings.Player);
+        ThemeResourceApplier.Apply(Application.Current.Resources, _settings.Theme);
         RefreshToolbarTier();
     }
 
@@ -1709,18 +1707,19 @@ public partial class MainWindow : Window
             AccentIntensity = dialog.AccentIntensity,
             CornerStyle = dialog.CornerStyle,
         };
-        ThemeResourceApplier.Apply(Application.Current.Resources, previewTheme, _settings.Player);
+        ThemeResourceApplier.Apply(Application.Current.Resources, previewTheme);
         RefreshToolbarTier();
         ApplySourceAppearance(dialog.AccentColor);
-        ApplySourceBarOpacity(dialog.ConstantWindowOpacity);
+        ApplySourceBarOpacity(dialog.EffectiveActiveOpacity);
 
         var cornerMode = ThemeCatalog.DwmCornersFor(
             ThemeCatalog.PresetFor(dialog.ThemeId), dialog.CornerStyle);
         var popoutCornerRadius = ThemeCatalog.RadiiFor(
             ThemeCatalog.PresetFor(dialog.ThemeId), dialog.CornerStyle).PopoutFrame;
         ApplyOwnCornerMode(cornerMode);
-        _player?.ApplyAppearance(dialog.AccentColor, dialog.FadeIdleDelayMs, dialog.StripAutoHide);
-        _player?.ApplyWindowOpacity(dialog.ConstantWindowOpacity, dialog.IdleWindowOpacity, animate: false);
+        _player?.ApplyAppearance(dialog.AccentColor,
+            ThemeCatalog.FadeDelayMillisecondsForPreset(dialog.FadeDelayPreset), dialog.StripAutoHide);
+        _player?.ApplyWindowOpacity(dialog.EffectiveActiveOpacity, dialog.IdleWindowOpacity, animate: false);
         _player?.ApplyCornerAppearance(cornerMode, popoutCornerRadius);
     }
 
@@ -1740,17 +1739,17 @@ public partial class MainWindow : Window
     private void ApplySourceBarOpacity(double opacity) =>
         MainBarBackdrop.Opacity = WindowOpacityPolicy.Normalize(opacity);
 
-    private int EffectiveFadeIdleDelayMs =>
-        ThemePreferenceResolver.FadeIdleDelayMs(_settings.Theme, _settings.Player);
+    private int EffectiveFadeDelayMs =>
+        ThemePreferenceResolver.FadeDelayMs(_settings.Theme);
 
     private bool EffectiveStripAutoHide =>
-        ThemePreferenceResolver.StripAutoHide(_settings.Theme, _settings.Player);
+        ThemePreferenceResolver.StripAutoHide(_settings.Theme);
 
     private double EffectiveActiveWindowOpacity =>
-        ThemePreferenceResolver.ActiveWindowOpacity(_settings.Theme, _settings.Player);
+        ThemePreferenceResolver.ActiveWindowOpacity(_settings.Theme);
 
     private double EffectiveIdleWindowOpacity =>
-        ThemePreferenceResolver.IdleWindowOpacity(_settings.Theme, _settings.Player);
+        ThemePreferenceResolver.IdleWindowOpacity(_settings.Theme);
 
     private string EffectiveCornerStyle =>
         ThemePreferenceResolver.CornerStyle(_settings.Theme);
@@ -1780,7 +1779,7 @@ public partial class MainWindow : Window
 
     private void ApplyOpenPlayerAppearance(string accentColor)
     {
-        _player?.ApplyAppearance(accentColor, EffectiveFadeIdleDelayMs, EffectiveStripAutoHide);
+        _player?.ApplyAppearance(accentColor, EffectiveFadeDelayMs, EffectiveStripAutoHide);
         _player?.ApplyWindowOpacity(EffectiveActiveWindowOpacity, EffectiveIdleWindowOpacity);
         _player?.ApplyCornerAppearance(EffectiveDwmCornerMode, EffectivePopoutCornerRadiusDip);
     }
@@ -1832,9 +1831,9 @@ public partial class MainWindow : Window
         LoadProfilesIntoCombo();
     }
 
-    internal (string AccentColor, int FadeIdleDelayMs, double ActiveWindowOpacity, double IdleWindowOpacity,
+    internal (string AccentColor, int FadeDelayMs, double ActiveWindowOpacity, double IdleWindowOpacity,
         bool StripAutoHide, string CornerStyle) EffectivePlayerPreferencesForTests =>
-        (ResolvedAccentColor, EffectiveFadeIdleDelayMs, EffectiveActiveWindowOpacity, EffectiveIdleWindowOpacity,
+        (ResolvedAccentColor, EffectiveFadeDelayMs, EffectiveActiveWindowOpacity, EffectiveIdleWindowOpacity,
             EffectiveStripAutoHide, EffectiveCornerStyle);
 
     private async Task PerformClearBrowserDataAsync()
@@ -2124,12 +2123,12 @@ public partial class MainWindow : Window
 
             // The target's StartSeconds was normalized before URL construction: ordinary videos
             // keep the live/fallback timestamp, while a playlist-only first item starts at zero.
-            var (popoutTopmost, popoutFadeEnabled, popoutPlacement) = ProfileService.ResolveLaunchOverrides(
+            var (popoutTopmost, popoutPlacement) = ProfileService.ResolveLaunchOverrides(
                 ProfilesCombo.SelectedItem as Profile, target.VideoId, _settings.Player, target.PlaylistId);
             var player = new PlayerWindow(env, popoutUrl, popoutTopmost,
-                popoutPlacement, _settings.Player.LastWidth, _settings.Player.LastHeight,
-                popoutFadeEnabled, ResolvedAccentColor,
-                EffectiveFadeIdleDelayMs, target,
+                popoutPlacement, PlayerWindow.DefaultWidth, PlayerWindow.DefaultHeight,
+                ResolvedAccentColor,
+                EffectiveFadeDelayMs, target,
                 EffectiveActiveWindowOpacity, EffectiveIdleWindowOpacity,
                 EffectiveStripAutoHide, EffectiveDwmCornerMode, EffectivePopoutCornerRadiusDip,
                 nudgePlayOnInitialPause: _sourceWasPlayingAtPopout || _popoutLaunchedWithoutVideo,
@@ -2452,15 +2451,13 @@ public partial class MainWindow : Window
         {
             SetPlayer(null);
 
-            // Persist Popout Player window state. FadeEnabled stays true globally so a session-only
-            // FadeToggle click never strands future launches with a permanently pinned top bar.
+            // Persist Popout Player window state. The Fade toggle is session-only by design:
+            // nothing persists it, so a session-only FadeToggle click never strands future
+            // launches with a permanently pinned top bar.
             _settings.Player.Topmost = state.Topmost;
             if (state.Placement is not null)
             {
                 _settings.Player.Placement = state.Placement;
-                var (widthDip, heightDip) = PlacementMath.ToDipSize(state.Placement);
-                if (widthDip >= PlayerWindow.NormalMinWidth) _settings.Player.LastWidth = widthDip;
-                if (heightDip >= PlayerWindow.NormalMinHeight) _settings.Player.LastHeight = heightDip;
             }
 
             // Placement/settings must survive even if source scripting fails.

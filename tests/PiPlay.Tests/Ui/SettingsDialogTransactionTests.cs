@@ -32,7 +32,7 @@ public class SettingsDialogTransactionTests : IDisposable
             var player = new PlayerWindow(
                 environment: null!,
                 url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-                topmost: false, placement: null, defaultWidth: 960, defaultHeight: 540, fadeEnabled: true);
+                topmost: false, placement: null, defaultWidth: 960, defaultHeight: 540);
             w.AttachPlayerForTests(player);
             // WPF refuses an Owner that was never shown; EnsureHandle creates the Win32 window
             // without showing it (the suite's standard trick).
@@ -81,7 +81,7 @@ public class SettingsDialogTransactionTests : IDisposable
             Assert.Equal(0.70, persisted.Theme.ActiveWindowOpacity);
             Assert.Equal(0.55, persisted.Theme.IdleWindowOpacity);
             Assert.Equal("long", persisted.Theme.FadeDelayPreset);
-            Assert.Equal(2200, persisted.Player.FadeIdleDelayMs);
+            Assert.Equal(2200, ThemePreferenceResolver.FadeDelayMs(persisted.Theme));
         });
 
     [Fact]
@@ -93,7 +93,7 @@ public class SettingsDialogTransactionTests : IDisposable
             var player = new PlayerWindow(
                 environment: null!,
                 url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-                topmost: false, placement: null, defaultWidth: 960, defaultHeight: 540, fadeEnabled: true);
+                topmost: false, placement: null, defaultWidth: 960, defaultHeight: 540);
             w.AttachPlayerForTests(player);
             new System.Windows.Interop.WindowInteropHelper(w).EnsureHandle();
             var fileBefore = File.ReadAllBytes(AppPaths.SettingsFile);
@@ -211,7 +211,7 @@ public class SettingsDialogTransactionTests : IDisposable
 
     public void Dispose() => StaTestThread.Invoke(() =>
     {
-        ThemeResourceApplier.Apply(Application.Current.Resources, new ThemeSettings(), new PlayerSettings());
+        ThemeResourceApplier.Apply(Application.Current.Resources, new ThemeSettings());
         new SettingsService().Save(new AppSettings());
         foreach (var w in Application.Current.Windows.Cast<Window>().ToArray())
         {

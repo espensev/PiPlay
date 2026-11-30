@@ -19,12 +19,10 @@ namespace PiPlay.Tests;
 public class ToggleStateChangeTests : IDisposable
 {
     private static PlayerWindow NewPlayer(
-        bool fadeEnabled = true,
         double constantOpacity = WindowOpacityPolicy.Default,
         double idleOpacity = WindowOpacityPolicy.Default) =>
         new(environment: null!, url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
             topmost: false, placement: null, defaultWidth: 960, defaultHeight: 540,
-            fadeEnabled: fadeEnabled,
             constantWindowOpacity: constantOpacity, idleWindowOpacity: idleOpacity);
 
     // --- Source Window toggles (M-1) ---
@@ -123,7 +121,7 @@ public class ToggleStateChangeTests : IDisposable
     [Fact]
     public void Popout_fade_toggle_acts_on_IsChecked_changes() => StaTestThread.Invoke(() =>
     {
-        var w = NewPlayer(fadeEnabled: true);
+        var w = NewPlayer();
         try
         {
             var fade = (ToggleButton)w.FindName("FadeToggle")!;
@@ -228,7 +226,7 @@ public class ToggleStateChangeTests : IDisposable
         var longDelay = (ToggleButton)w.FindName("FadeDelayLongPreset")!;
 
         longDelay.IsChecked = true;
-        Assert.Equal(2200, w.FadeIdleDelayMs);
+        Assert.Equal("long", w.FadeDelayPreset);
         Assert.True(w.AppearanceChanged);
         Assert.True(longDelay.IsChecked);
         Assert.False(((ToggleButton)w.FindName("FadeDelayShortPreset")!).IsChecked);
@@ -269,7 +267,7 @@ public class ToggleStateChangeTests : IDisposable
     [Fact]
     public void Fade_off_still_eases_the_window_to_the_idle_level() => StaTestThread.Invoke(() =>
     {
-        var w = NewPlayer(fadeEnabled: true, constantOpacity: 1.0, idleOpacity: 0.5);
+        var w = NewPlayer(constantOpacity: 1.0, idleOpacity: 0.5);
         try
         {
             var fade = (ToggleButton)w.FindName("FadeToggle")!;
@@ -298,19 +296,17 @@ public class ToggleStateChangeTests : IDisposable
     [Fact]
     public void Selecting_a_profile_keeps_the_session_fade_choice_on_retarget() => StaTestThread.Invoke(() =>
     {
-        var w = NewPlayer(fadeEnabled: true);
+        var w = NewPlayer();
         try
         {
             var fade = (ToggleButton)w.FindName("FadeToggle")!;
             fade.IsChecked = false;   // the session's Fade-off choice
 
-            // The retarget path passes the profile's launch fade (historically always true).
             w.RetargetInPlace(
                 new YouTubeTarget { VideoId = "abcdefghijk" },
-                topmost: true, fadeEnabled: true, bounds: null, presentation: PopoutPresentation.Standard);
+                topmost: true, bounds: null, presentation: PopoutPresentation.Standard);
 
             Assert.False(w.FadeEnabledForTests);           // session choice survives the retarget
-            Assert.False(w.ReturnFadeEnabledForTests);     // return state records the value in effect
             Assert.True(w.Topmost);                        // pin retarget still applies
         }
         finally
@@ -322,7 +318,7 @@ public class ToggleStateChangeTests : IDisposable
     [Fact]
     public void Active_opacity_preview_shows_the_active_level_on_an_idle_popout() => StaTestThread.Invoke(() =>
     {
-        var w = NewPlayer(fadeEnabled: true, constantOpacity: 1.0, idleOpacity: 0.6);
+        var w = NewPlayer(constantOpacity: 1.0, idleOpacity: 0.6);
         try
         {
             _ = new WindowInteropHelper(w).EnsureHandle();

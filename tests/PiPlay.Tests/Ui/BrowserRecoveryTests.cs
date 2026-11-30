@@ -18,8 +18,7 @@ public class BrowserRecoveryTests : IDisposable
 {
     private static PlayerWindow NewPlayer() =>
         new(environment: null!, url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-            topmost: false, placement: null, defaultWidth: 960, defaultHeight: 540,
-            fadeEnabled: true);
+            topmost: false, placement: null, defaultWidth: 960, defaultHeight: 540);
 
     [Fact]
     public void Non_terminal_process_failures_are_logged_only() => StaTestThread.Invoke(() =>

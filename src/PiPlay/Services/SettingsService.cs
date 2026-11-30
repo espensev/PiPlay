@@ -38,7 +38,9 @@ public sealed class SettingsService
 
             var json = File.ReadAllText(_path);
             using var document = JsonDocument.Parse(json);
-            var seedThemeFromLegacy = !HasThemeBlock(document.RootElement);
+            // Migration seed (presence-based): a file saved before the theme model has no theme
+            // block; derive one from the legacy player values so the effective look is unchanged.
+            var seededTheme = HasThemeBlock(document.RootElement) ? null : SeedThemeFromLegacy(document.RootElement);
             var rawSchemaVersion = TryReadSchemaVersion(document.RootElement);
             var settings = document.RootElement.Deserialize<AppSettings>(Options);
             if (settings is null)
@@ -48,7 +50,7 @@ public sealed class SettingsService
                 return Sanitize(new AppSettings());
             }
 
-            return Sanitize(settings, seedThemeFromLegacy, rawSchemaVersion);
+            return Sanitize(settings, seededTheme, rawSchemaVersion);
         }
         catch (Exception ex)
         {
@@ -164,7 +166,7 @@ public sealed class SettingsService
     /// <summary>Repair nulls and out-of-range values so the rest of the app can trust the model.</summary>
     private static AppSettings Sanitize(
         AppSettings s,
-        bool seedThemeFromLegacy = false,
+        ThemeSettings? seededTheme = null,
         int? rawSchemaVersion = null)
     {
         s.MainWindow ??= new WindowSettings();
@@ -174,13 +176,8 @@ public sealed class SettingsService
 
         if (string.IsNullOrWhiteSpace(s.LastUrl)) s.LastUrl = "https://www.youtube.com/";
         if (string.IsNullOrWhiteSpace(s.ActiveProfileName)) s.ActiveProfileName = null;
-        s.Player.PinAccent = PlayerAppearancePolicy.NormalizeAccent(s.Player.PinAccent);
-        s.Player.FadeAccent = PlayerAppearancePolicy.NormalizeAccent(s.Player.FadeAccent);
-        s.Player.FadeIdleDelayMs = PlayerAppearancePolicy.NormalizeFadeIdleDelayMs(s.Player.FadeIdleDelayMs);
-        s.Player.IdleWindowOpacity = WindowOpacityPolicy.Normalize(s.Player.IdleWindowOpacity);
-        s.Player.ConstantWindowOpacity = WindowOpacityPolicy.Normalize(s.Player.ConstantWindowOpacity);
-        if (seedThemeFromLegacy)
-            s.Theme = ThemeSettings.FromLegacy(s.Player);
+        if (seededTheme is not null)
+            s.Theme = seededTheme;
         s.Theme.ThemeId = ThemeCatalog.NormalizeThemeId(s.Theme.ThemeId);
         s.Theme.AccentColor = ThemeCatalog.NormalizeAccentColor(s.Theme.AccentColor);
         s.Theme.FadeDelayPreset = ThemeCatalog.NormalizeFadeDelayPreset(s.Theme.FadeDelayPreset);
@@ -188,26 +185,12 @@ public sealed class SettingsService
         s.Theme.AccentIntensity = ThemeCatalog.NormalizeAccentIntensity(s.Theme.AccentIntensity);
         s.Theme.ActiveWindowOpacity = NormalizeOptionalOpacity(s.Theme.ActiveWindowOpacity);
         s.Theme.IdleWindowOpacity = NormalizeOptionalOpacity(s.Theme.IdleWindowOpacity);
-        // Schema ≤2 semantic switch (docs/Theme_Preset_Differences.md): those files' null theme behavior
-        // values meant "use the legacy Player fields", so backfill them as explicit overrides
-        // once — under schema ≥3 a null means "use the preset default", and a configured look
-        // must never change across the upgrade. Runs after the opacity normalization so an
-        // invalid old override also lands on the user's previous effective value.
-        if (s.SchemaVersion < 3)
-        {
-            s.Theme.StripAutoHide ??= s.Player.StripAutoHide;
-            s.Theme.ActiveWindowOpacity ??= s.Player.ConstantWindowOpacity;
-            s.Theme.IdleWindowOpacity ??= s.Player.IdleWindowOpacity;
-        }
         // Schema 3/4 -> 5 upgrade: unlock installs that were locked into StripAutoHide=false
         // or FadeEnabled=false by earlier defaults/session toggles so standard auto-hide works.
         if (rawSchemaVersion is 3 or 4)
         {
-            s.Player.FadeEnabled = true;
             if (s.Theme.StripAutoHide == false) s.Theme.StripAutoHide = null;
         }
-        if (s.Player.LastWidth < 320) s.Player.LastWidth = 960;
-        if (s.Player.LastHeight < 180) s.Player.LastHeight = 540;
         if (s.SchemaVersion < AppSettings.CurrentSchemaVersion) s.SchemaVersion = AppSettings.CurrentSchemaVersion;
 
         s.Profiles.RemoveAll(p => p is null || string.IsNullOrWhiteSpace(p.Name));
@@ -248,6 +231,65 @@ public sealed class SettingsService
         }
         return false;
     }
+
+    /// <summary>
+    /// One-time seed for pre-theme files (docs/Theme_Preset_Differences.md): read the legacy
+    /// player values from the RAW file (they are no longer model properties) and pin them as
+    /// EXPLICIT theme overrides, so the resolver's preset-default fallback can never change a
+    /// migrated user's configured look. Absent keys fall back to the legacy initializers
+    /// (cyan accent, 1200 ms, opaque, auto-hide on); values normalize exactly as the old
+    /// pre-seed Player sanitization did.
+    /// </summary>
+    private static readonly JsonElement EmptyObject = JsonDocument.Parse("{}").RootElement.Clone();
+
+    private static ThemeSettings SeedThemeFromLegacy(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("player", out var player)
+            || player.ValueKind != JsonValueKind.Object)
+        {
+            player = EmptyObject;
+        }
+
+        return new ThemeSettings
+        {
+            AccentColor = player.TryGetProperty("pinAccent", out var pinAccent)
+                ? AccentColorForLegacyAccent(pinAccent.GetString()) : ThemeCatalog.DefaultAccentColor,
+            FadeDelayPreset = player.TryGetProperty("fadeIdleDelayMs", out var delayMs)
+                ? FadeDelayPresetForMilliseconds(delayMs.GetInt32()) : ThemeCatalog.DefaultFadeDelayPreset,
+            // The legacy model initialized this to true, so a file written before the key existed
+            // keeps auto-hide on.
+            StripAutoHide = !player.TryGetProperty("stripAutoHide", out var strip) || strip.GetBoolean(),
+            ActiveWindowOpacity = player.TryGetProperty("constantWindowOpacity", out var constant)
+                ? WindowOpacityPolicy.Normalize(constant.GetDouble()) : WindowOpacityPolicy.Default,
+            IdleWindowOpacity = player.TryGetProperty("idleWindowOpacity", out var idle)
+                ? WindowOpacityPolicy.Normalize(idle.GetDouble()) : WindowOpacityPolicy.Default,
+        };
+    }
+
+    /// <summary>Legacy accent key → hex (the pre-theme palette; "cyan" is the default accent).</summary>
+    private static string AccentColorForLegacyAccent(string? key)
+    {
+        var normalized = key?.Trim().ToLowerInvariant();
+        return normalized switch
+        {
+            "violet" => "#9E84F0",
+            "green" => "#2DB57F",
+            "amber" => "#D69A2E",
+            _ => ThemeCatalog.DefaultAccentColor,
+        };
+    }
+
+    /// <summary>
+    /// Legacy fade-delay milliseconds → preset key. v0.15.0 tightened the presets, so the old
+    /// ms values (1500/2500/4000) map onto the same key's new value; any other value is "normal".
+    /// </summary>
+    private static string FadeDelayPresetForMilliseconds(int milliseconds) => milliseconds switch
+    {
+        1500 or 700 => "short",
+        4000 or 2200 => "long",
+        _ => "normal",
+    };
 
     private static double? NormalizeOptionalOpacity(double? value) =>
         WindowOpacityPolicy.NormalizeOptional(value);   // one repair rule with the Settings-apply writer
