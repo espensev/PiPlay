@@ -391,6 +391,13 @@ public class XamlInvariantTests
         var availableUrlHeight = 52 - urlMargin.Top - urlMargin.Bottom;
         Assert.True(availableUrlHeight >= requiredHeight,
             $"UrlBox has {availableUrlHeight} DIP available, but the largest theme control height is {requiredHeight} DIP.");
+
+        // M-7: whatever the collapse tiers do, the URL box itself can never be squeezed to nothing.
+        Assert.Equal("140", urlBox.Attribute("MinWidth")?.Value);
+        // The header brand is always the short name; the long channel title is the OS title + tooltip.
+        var brandText = doc.Descendants(XamlTestFiles.Pres + "TextBlock")
+            .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "TitleText");
+        Assert.Equal("PiPlay", brandText.Attribute("Text")?.Value);
     }
 
     private static Thickness ParseThickness(string value)

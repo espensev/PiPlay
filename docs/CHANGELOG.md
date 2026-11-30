@@ -8,6 +8,8 @@
 - Toolbar icons stay readable on the colored title bar at every accent intensity. Hovered and pressed buttons pick a label color for their own fill, and destructive buttons use a label that is readable on their red fill.
 - Small accent text (the pinned hint, placeholder badge, selected theme chip and selected dropdown item) uses a brighter, text-safe accent.
 - A checked theme chip now shows a keyboard-focus ring distinct from its checked border, and the Popout's top bar no longer hides itself while keyboard focus is inside it.
+- The header keeps the address box usable at every window width and theme density. It now collapses in steps chosen from the space the header actually needs instead of fixed width breakpoints, so the address box never shrinks below a readable width and the caption buttons always stay inside the window. The steps are re-checked when the theme changes, so a denser theme never covers the address box.
+- The header brand always reads "PiPlay". A deployed Stable copy shows a small "Stable" tag next to the brand (with the full version title as its tooltip) instead of stretching the header with the long channel title.
 
 ## 0.15.1 — 2026-11-29 (build 43)
 

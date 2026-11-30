@@ -1235,26 +1235,176 @@ public class WpfRuntimeTests : IDisposable
     });
 
     [Fact]
-    public void Compact_Source_toolbar_keeps_the_transfer_icon_and_hides_only_its_text() => StaTestThread.Invoke(() =>
+    public void Source_toolbar_tiers_collapse_only_what_the_tier_names() => StaTestThread.Invoke(() =>
     {
         var w = new MainWindow();
         var icon = (TextBlock)w.FindName("PopOutButtonIcon")!;
         var label = (TextBlock)w.FindName("PopOutButtonText")!;
         var title = (TextBlock)w.FindName("TitleText")!;
+        var tag = (TextBlock)w.FindName("ChannelTag")!;
+        var brand = (FrameworkElement)w.FindName("SourceBrandGroup")!;
+        var combo = (ComboBox)w.FindName("ProfilesCombo")!;
 
-        w.ApplySourceToolbarLayout(800);
-        Assert.Equal(Visibility.Collapsed, label.Visibility);
-        Assert.Equal(Visibility.Collapsed, title.Visibility);
-        Assert.Equal(new Thickness(0), icon.Margin);
+        w.ApplyChannelTitleForTests(PiPlayChannel.Stable);
 
-        w.ApplySourceToolbarLayout(900);
-        Assert.Equal(Visibility.Collapsed, label.Visibility);
-        Assert.Equal(Visibility.Visible, title.Visibility);
-
-        w.ApplySourceToolbarLayout(1180);
+        w.ApplySourceToolbarTier(SourceToolbarTier.Full);
         Assert.Equal(Visibility.Visible, label.Visibility);
         Assert.Equal(Visibility.Visible, title.Visibility);
+        Assert.Equal(Visibility.Visible, tag.Visibility);   // "Stable" tag rides along in Full
+        Assert.Equal(Visibility.Visible, brand.Visibility);
+        Assert.Equal(168, combo.Width);
         Assert.Equal(new Thickness(0, 0, 8, 0), icon.Margin);
+
+        w.ApplySourceToolbarTier(SourceToolbarTier.Compact);
+        Assert.Equal(Visibility.Collapsed, label.Visibility);
+        Assert.Equal(Visibility.Visible, title.Visibility);
+        Assert.Equal(Visibility.Visible, tag.Visibility);
+        Assert.Equal(new Thickness(0), icon.Margin);
+        Assert.Equal(128, combo.Width);
+
+        w.ApplySourceToolbarTier(SourceToolbarTier.Narrow);
+        Assert.Equal(Visibility.Collapsed, title.Visibility);
+        Assert.Equal(Visibility.Collapsed, tag.Visibility);   // the tag must fold with the title
+        Assert.Equal(Visibility.Visible, brand.Visibility);
+        Assert.Equal(128, combo.Width);
+
+        w.ApplySourceToolbarTier(SourceToolbarTier.Tight);
+        Assert.Equal(Visibility.Collapsed, brand.Visibility);
+        Assert.Equal(96, combo.Width);
+
+        w.ApplyChannelTitleForTests(PiPlayChannel.Default);
+        w.ApplySourceToolbarTier(SourceToolbarTier.Full);
+        Assert.Equal(Visibility.Collapsed, tag.Visibility);   // Default never shows a channel tag
+    });
+
+    [Fact]
+    public void Header_brand_text_stays_PiPlay_and_the_long_channel_title_becomes_its_tooltip() => StaTestThread.Invoke(() =>
+    {
+        var w = new MainWindow();
+        var title = (TextBlock)w.FindName("TitleText")!;
+        var tag = (TextBlock)w.FindName("ChannelTag")!;
+        var brand = (FrameworkElement)w.FindName("SourceBrandGroup")!;
+
+        w.ApplyChannelTitleForTests(PiPlayChannel.Default);
+        Assert.Equal("PiPlay", title.Text);
+        Assert.Equal(Visibility.Collapsed, tag.Visibility);
+        Assert.Null(brand.ToolTip);
+
+        w.ApplyChannelTitleForTests(PiPlayChannel.Stable);
+        Assert.Equal("PiPlay", title.Text);                       // never the long channel title
+        Assert.Equal("Stable", tag.Text);
+        Assert.Contains("Stable", (string)w.Title);               // the OS title keeps the full identity
+        Assert.Contains("Stable", (string)tag.ToolTip!);          // and it rides the brand as a tooltip
+        Assert.Contains("Stable", (string)brand.ToolTip!);
+    });
+
+    public static IEnumerable<object[]> HeaderWidthsAndChannels() =>
+        from width in new[] { 760, 800, 840, 860, 900, 960, 980, 1040, 1180 }
+        from channel in new[] { PiPlayChannel.Default, PiPlayChannel.Stable }
+        from theme in new[] { "sharp-dark", "minimal", "soft-glass" }
+        select new object[] { width, channel, theme };
+
+    [Theory]
+    [MemberData(nameof(HeaderWidthsAndChannels))]
+    public void Source_header_keeps_a_usable_url_box_at_every_width_density_and_channel(
+        double width, PiPlayChannel channel, string themeId) => StaTestThread.Invoke(() =>
+    {
+        // M-7: collapse tiers must come from what the header needs at this density/channel, not from
+        // fixed width breakpoints. At every width from the 760 minimum up, the URL box keeps at least
+        // 140 DIP and the caption buttons stay inside the toolbar.
+        var settings = new AppSettings();
+        settings.Theme.ThemeId = themeId;
+        ThemeResourceApplier.Apply(Application.Current.Resources, settings.Theme, settings.Player);
+        var w = new MainWindow(settings);
+        // The channel is injected, not PIPLAY_CHANNEL: AppChannel.Current reads that variable on every
+        // access, so setting it here could race parallel tests.
+        w.ApplyChannelTitleForTests(channel);
+        w.ApplySourceToolbarLayout(width);
+
+        var toolbar = (Grid)w.FindName("SourceToolbar")!;
+        toolbar.Measure(new Size(width, 52));
+        toolbar.Arrange(new Rect(0, 0, width, 52));
+
+        var url = (TextBox)w.FindName("UrlBox")!;
+        Assert.True(url.ActualWidth >= 140,
+            $"{channel} {themeId} @{width}: URL box is {url.ActualWidth:0} DIP, below the 140 DIP floor.");
+
+        var close = (Button)w.FindName("CloseButton")!;
+        var closeRight = close.TransformToAncestor(toolbar).Transform(new Point(close.ActualWidth, 0)).X;
+        Assert.True(closeRight <= width + 0.5,
+            $"{channel} {themeId} @{width}: close button ends {closeRight:0} DIP in, past the window edge.");
+    });
+
+    public static IEnumerable<object[]> HeaderThemeSwitches() =>
+        from width in Enumerable.Range(0, 35).Select(i => 760 + i * 10)   // 760 .. 1100 in 10 DIP steps
+        from toThemeId in new[] { "minimal", "soft-glass" }
+        from livePreview in new[] { false, true }
+        select new object[] { width, toThemeId, livePreview };
+
+    /// <summary>
+    /// M-7, the half a resize never covers: switching the theme re-measures the header's fixed columns
+    /// at the new density while the window keeps its width, so no SizeChanged follows and the tier picked
+    /// for the old density goes stale — the wider columns then run under the URL box. Both theme paths
+    /// (the live preview from Settings, and an accepted apply) must re-pick the tier.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(HeaderThemeSwitches))]
+    public void Source_header_re_picks_its_tier_when_the_theme_changes_at_an_unchanged_width(
+        double width, string toThemeId, bool livePreview) => StaTestThread.Invoke(() =>
+    {
+        static AppSettings Themed(string themeId)
+        {
+            var settings = new AppSettings();
+            settings.Theme.ThemeId = themeId;
+            return settings;
+        }
+
+        static void LayoutHeader(Grid toolbar, double atWidth)
+        {
+            // The test window is never shown, so play the layout pass an open window runs: the whole
+            // header is re-measured at the same width.
+            void Invalidate(UIElement element)
+            {
+                element.InvalidateMeasure();
+                for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
+                {
+                    if (VisualTreeHelper.GetChild(element, i) is UIElement child) Invalidate(child);
+                }
+            }
+            Invalidate(toolbar);
+            toolbar.Measure(new Size(atWidth, 52));
+            toolbar.Arrange(new Rect(0, 0, atWidth, 52));
+        }
+
+        var fromSettings = Themed("sharp-dark");
+        ThemeResourceApplier.Apply(Application.Current.Resources, fromSettings.Theme, fromSettings.Player);
+        var w = new MainWindow(fromSettings);
+        w.ApplySourceToolbarLayout(width);
+        var toolbar = (Grid)w.FindName("SourceToolbar")!;
+        LayoutHeader(toolbar, width);
+        // That first layout queued a SizeChanged, which WPF delivers on a later dispatcher pass. Deliver
+        // it now, while the old theme is still applied: in the app it fired at startup, long before
+        // Settings opens, and letting it land after the switch would re-pick the tier and hide the gap.
+        w.Dispatcher.Invoke(static () => { }, DispatcherPriority.Background);
+
+        if (livePreview) w.PreviewThemeForTests(new SettingsWindow(isBrowserReady: true, themeId: toThemeId));
+        else w.ReplaceSettingsForTests(Themed(toThemeId));
+        w.Dispatcher.Invoke(static () => { }, DispatcherPriority.Background);   // let a deferred re-tier run
+        LayoutHeader(toolbar, width);
+
+        var label = $"{toThemeId} (preview: {livePreview}) @{width}";
+        var url = (TextBox)w.FindName("UrlBox")!;
+        var urlRight = url.TransformToAncestor(toolbar).Transform(new Point(url.ActualWidth, 0)).X;
+        var profiles = (FrameworkElement)w.FindName("SourceProfileGroup")!;
+        var profilesLeft = profiles.TransformToAncestor(toolbar).Transform(new Point(0, 0)).X;
+        Assert.True(urlRight <= profilesLeft + 0.5,
+            $"{label}: the URL box ends {urlRight:0} DIP in but the profile group starts at {profilesLeft:0}, "
+            + "so the address box is cut off or covered.");
+        Assert.True(url.ActualWidth >= 140, $"{label}: URL box is {url.ActualWidth:0} DIP, below the 140 DIP floor.");
+
+        var close = (Button)w.FindName("CloseButton")!;
+        var closeRight = close.TransformToAncestor(toolbar).Transform(new Point(close.ActualWidth, 0)).X;
+        Assert.True(closeRight <= width + 0.5, $"{label}: close button ends {closeRight:0} DIP in, past the window edge.");
     });
 
     [Fact]
