@@ -1528,6 +1528,17 @@ public partial class MainWindow : Window
     private void ApplyThemeResources()
     {
         ThemeResourceApplier.Apply(Application.Current.Resources, _settings.Theme, _settings.Player);
+        RefreshToolbarTier();
+    }
+
+    /// <summary>
+    /// A theme change re-measures the header's fixed columns at the new density while the window keeps
+    /// its width, so no SizeChanged follows and the tier chosen for the old density goes stale (the wider
+    /// columns then run under the URL box). Re-pick for the width the header already has.
+    /// </summary>
+    private void RefreshToolbarTier()
+    {
+        if (SourceToolbar.ActualWidth > 0) ApplySourceToolbarLayout(SourceToolbar.ActualWidth);
     }
 
     private void PreviewTheme(SettingsWindow dialog)
@@ -1542,6 +1553,7 @@ public partial class MainWindow : Window
             CornerStyle = dialog.CornerStyle,
         };
         ThemeResourceApplier.Apply(Application.Current.Resources, previewTheme, _settings.Player);
+        RefreshToolbarTier();
         ApplySourceAppearance(dialog.AccentColor);
         ApplySourceBarOpacity(dialog.ConstantWindowOpacity);
 

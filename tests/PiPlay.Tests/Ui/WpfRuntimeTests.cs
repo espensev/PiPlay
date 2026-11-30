@@ -1315,6 +1315,78 @@ public class WpfRuntimeTests : IDisposable
             $"{channel} {themeId} @{width}: close button ends {closeRight:0} DIP in, past the window edge.");
     });
 
+    public static IEnumerable<object[]> HeaderThemeSwitches() =>
+        from width in Enumerable.Range(0, 35).Select(i => 760 + i * 10)   // 760 .. 1100 in 10 DIP steps
+        from toThemeId in new[] { "minimal", "soft-glass" }
+        from livePreview in new[] { false, true }
+        select new object[] { width, toThemeId, livePreview };
+
+    /// <summary>
+    /// M-7, the half a resize never covers: switching the theme re-measures the header's fixed columns
+    /// at the new density while the window keeps its width, so no SizeChanged follows and the tier picked
+    /// for the old density goes stale — the wider columns then run under the URL box. Both theme paths
+    /// (the live preview from Settings, and an accepted apply) must re-pick the tier.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(HeaderThemeSwitches))]
+    public void Source_header_re_picks_its_tier_when_the_theme_changes_at_an_unchanged_width(
+        double width, string toThemeId, bool livePreview) => StaTestThread.Invoke(() =>
+    {
+        static AppSettings Themed(string themeId)
+        {
+            var settings = new AppSettings();
+            settings.Theme.ThemeId = themeId;
+            return settings;
+        }
+
+        static void LayoutHeader(Grid toolbar, double atWidth)
+        {
+            // The test window is never shown, so play the layout pass an open window runs: the whole
+            // header is re-measured at the same width.
+            void Invalidate(UIElement element)
+            {
+                element.InvalidateMeasure();
+                for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
+                {
+                    if (VisualTreeHelper.GetChild(element, i) is UIElement child) Invalidate(child);
+                }
+            }
+            Invalidate(toolbar);
+            toolbar.Measure(new Size(atWidth, 52));
+            toolbar.Arrange(new Rect(0, 0, atWidth, 52));
+        }
+
+        var fromSettings = Themed("sharp-dark");
+        ThemeResourceApplier.Apply(Application.Current.Resources, fromSettings.Theme, fromSettings.Player);
+        var w = new MainWindow(fromSettings);
+        w.ApplySourceToolbarLayout(width);
+        var toolbar = (Grid)w.FindName("SourceToolbar")!;
+        LayoutHeader(toolbar, width);
+        // That first layout queued a SizeChanged, which WPF delivers on a later dispatcher pass. Deliver
+        // it now, while the old theme is still applied: in the app it fired at startup, long before
+        // Settings opens, and letting it land after the switch would re-pick the tier and hide the gap.
+        w.Dispatcher.Invoke(static () => { }, DispatcherPriority.Background);
+
+        if (livePreview) w.PreviewThemeForTests(new SettingsWindow(isBrowserReady: true, themeId: toThemeId));
+        else w.ReplaceSettingsForTests(Themed(toThemeId));
+        w.Dispatcher.Invoke(static () => { }, DispatcherPriority.Background);   // let a deferred re-tier run
+        LayoutHeader(toolbar, width);
+
+        var label = $"{toThemeId} (preview: {livePreview}) @{width}";
+        var url = (TextBox)w.FindName("UrlBox")!;
+        var urlRight = url.TransformToAncestor(toolbar).Transform(new Point(url.ActualWidth, 0)).X;
+        var profiles = (FrameworkElement)w.FindName("SourceProfileGroup")!;
+        var profilesLeft = profiles.TransformToAncestor(toolbar).Transform(new Point(0, 0)).X;
+        Assert.True(urlRight <= profilesLeft + 0.5,
+            $"{label}: the URL box ends {urlRight:0} DIP in but the profile group starts at {profilesLeft:0}, "
+            + "so the address box is cut off or covered.");
+        Assert.True(url.ActualWidth >= 140, $"{label}: URL box is {url.ActualWidth:0} DIP, below the 140 DIP floor.");
+
+        var close = (Button)w.FindName("CloseButton")!;
+        var closeRight = close.TransformToAncestor(toolbar).Transform(new Point(close.ActualWidth, 0)).X;
+        Assert.True(closeRight <= width + 0.5, $"{label}: close button ends {closeRight:0} DIP in, past the window edge.");
+    });
+
     [Fact]
     public void Source_placeholder_surfaces_and_clears_the_fallback_note() => StaTestThread.Invoke(() =>
     {
