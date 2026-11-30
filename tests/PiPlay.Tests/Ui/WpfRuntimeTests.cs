@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
@@ -48,7 +49,7 @@ public class WpfRuntimeTests : IDisposable
             string[] keys =
             [
                 "AccentPrimary", "AccentHover", "AccentPressed", "AccentBorder", "AccentSubtle", "AccentShellTint",
-                "AccentChromeGlyph", "OnAccent", "OnAccentPressed", "AccentPrimaryLight",
+                "AccentChromeGlyph", "OnAccent", "OnAccentHover", "OnAccentPressed", "AccentPrimaryLight", "AccentText",
             ];
             var before = keys
                 .SelectMany(key => new[] { key, key + "Color" })
@@ -154,6 +155,14 @@ public class WpfRuntimeTests : IDisposable
             Assert.Equal(brush.Color, (Color)res[key + "Color"]);
         }
 
+        // The destructive label is picked for the preset's Danger fill (review 2026-11-29 M-10):
+        // white on the shipped reds is only ~3.5:1, so the applier derives an AA-readable OnDanger.
+        var onDanger = Assert.IsType<SolidColorBrush>(res["OnDanger"]);
+        var expectedDangerLabel = ThemeColors.EnsureReadableForeground(ThemeColors.ParseColor(palette.Danger));
+        Assert.Equal(expectedDangerLabel, onDanger.Color);
+        Assert.Equal(expectedDangerLabel, (Color)res["OnDangerColor"]);
+        Assert.True(ThemeColors.ContrastRatio(expectedDangerLabel, ThemeColors.ParseColor(palette.Danger)) >= 4.5);
+
         // Radius tokens follow the preset's ThemeRadii; the title bar rounds only its top corners;
         // the compatibility aliases ride Input/Button. Expected values derive from the catalog so
         // this apply-mechanism test never re-pins literal radii when the preset profile changes.
@@ -206,6 +215,13 @@ public class WpfRuntimeTests : IDisposable
         AssertToken("AccentSubtle", expected.Subtle);
         AssertToken("AccentShellTint", expected.ShellTint);
         AssertToken("AccentChromeGlyph", expected.ChromeGlyph);
+        AssertToken("OnAccentHover", expected.OnAccentHover);
+        AssertToken("AccentText", expected.AccentText);
+
+        // The hovered label is picked for the hover fill (review 2026-11-29 M-10), not reused
+        // from the resting button; both must clear WCAG AA on their own fills.
+        Assert.True(ThemeColors.ContrastRatio(expected.OnAccentHover, expected.Hover) >= 4.5);
+        Assert.True(ThemeColors.ContrastRatio(expected.AccentText, expected.ShellTint) >= 4.5);
 
         // CON-1 remains a contrast contract even when the presentation fill itself is lifted.
         Assert.True(ThemeColors.ContrastRatio(expected.OnAccentPressed, expected.Pressed) >= 4.5);
@@ -810,7 +826,11 @@ public class WpfRuntimeTests : IDisposable
         var expected = ((SolidColorBrush)Application.Current.Resources["AccentPrimary"]).Color;
 
         Assert.Equal(expected, ((SolidColorBrush)ToggleAccent.GetCheckedBrush(pin)!).Color);
-        Assert.Equal(expected, ((SolidColorBrush)hint.Foreground).Color);
+        // The hint is small accent TEXT: it rides the AA-grade AccentText token (review 2026-11-29
+        // M-11), lifted off the dark accent rather than reusing the fill color.
+        var expectedText = ThemeColors.DeriveAccentSet(
+            "#131820", ThemeCatalog.PresetFor("sharp-dark")).AccentText;
+        Assert.Equal(expectedText, ((SolidColorBrush)hint.Foreground).Color);
         Assert.True(ThemeColors.ContrastRatio(
             expected, ThemeColors.ParseColor(ThemeCatalog.PresetFor("sharp-dark").Palette.SurfaceHover)) >= 3.0);
     });
@@ -2365,6 +2385,43 @@ public class WpfRuntimeTests : IDisposable
 
         Assert.False(w.IsChromeStripCollapsedForTests);
         Assert.True(w.IsChromeStripHitTestVisibleForTests);
+    });
+
+    [Fact]
+    public void Strip_does_not_collapse_while_keyboard_focus_is_inside_it() => StaTestThread.Invoke(() =>
+    {
+        // Review 2026-11-29 §4 row A4: the auto-hide collapse yanked the strip (and its hit-testing)
+        // out from under keyboard focus, so tabbing into the bar made it vanish mid-keystroke. Both
+        // the hide decision and the fade completion must respect Keyboard.FocusedElement.
+        var w = NewCompactAutoHidePlayer();
+        try
+        {
+            w.Show();
+            var pin = Assert.IsType<ToggleButton>(w.FindName("PinToggle"));
+            Assert.Same(pin, Keyboard.Focus(pin));   // focus lands inside the strip
+
+            w.HideControlsForTests();
+            w.CompleteHideFadeForTests();
+            Assert.False(w.IsChromeStripCollapsedForTests);
+            Assert.True(w.IsChromeStripHitTestVisibleForTests);
+
+            // Once focus leaves the strip, the ordinary auto-hide behavior resumes. Focus is moved to
+            // a neutral element outside the strip (the window itself cannot take focus while
+            // inactive in the test session).
+            var root = Assert.IsAssignableFrom<Panel>(
+                Assert.IsType<System.Windows.Controls.Border>(w.Content).Child);
+            var outsider = new Control { Focusable = true, Width = 0, Height = 0 };
+            root.Children.Add(outsider);
+            Assert.Same(outsider, Keyboard.Focus(outsider));
+            w.HideControlsForTests();
+            w.CompleteHideFadeForTests();
+            Assert.True(w.IsChromeStripCollapsedForTests);
+            Assert.False(w.IsChromeStripHitTestVisibleForTests);
+        }
+        finally
+        {
+            w.Close();
+        }
     });
 
     [Fact]

@@ -60,7 +60,7 @@
                      FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="13" FontWeight="SemiBold"
                      Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
           <TextBlock x:Name="PinnedHint" Text="• Pinned" FontSize="12" Margin="8,0,0,0"
-                     Foreground="{DynamicResource AccentPrimary}" VerticalAlignment="Center"
+                     Foreground="{DynamicResource AccentText}" VerticalAlignment="Center"
                      Visibility="Collapsed" />
         </StackPanel>
 
@@ -256,8 +256,8 @@
           <StackPanel HorizontalAlignment="Center">
             <Border Background="{DynamicResource AccentSubtle}" CornerRadius="{DynamicResource RadiusButton}"
                     Padding="10,4" HorizontalAlignment="Center">
-              <TextBlock Text="PLAYING IN VIDEO POPOUT" FontSize="11" FontWeight="SemiBold"
-                         Foreground="{DynamicResource AccentPrimary}" />
+              <TextBlock x:Name="PlaceholderBadgeText" Text="PLAYING IN VIDEO POPOUT" FontSize="11" FontWeight="SemiBold"
+                         Foreground="{DynamicResource AccentText}" />
             </Border>
             <TextBlock x:Name="PlaceholderTitleText" Text="Playing in Video Popout"
                        FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="18" FontWeight="SemiBold"

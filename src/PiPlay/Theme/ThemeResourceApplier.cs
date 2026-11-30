@@ -66,7 +66,10 @@ public static class ThemeResourceApplier
         // returns them to ordinary text color instead of leaving them stuck on the accent.
         SetColorPair(resources, "AccentChromeGlyph", set.ChromeGlyph);
         SetColorPair(resources, "OnAccent", set.OnAccent);
+        SetColorPair(resources, "OnAccentHover", set.OnAccentHover);
         SetColorPair(resources, "OnAccentPressed", set.OnAccentPressed);
+        // AccentText: the same accent, lifted to WCAG AA wherever it is small text (review M-11).
+        SetColorPair(resources, "AccentText", set.AccentText);
         // Keep AccentPrimaryLight defined as an alias to AccentHover for one migration pass.
         SetColorPair(resources, "AccentPrimaryLight", set.Hover);
         // Background room tones (docs/Theme_Preset_Differences.md): the letterbox framing the video and the
@@ -105,6 +108,10 @@ public static class ThemeResourceApplier
         var hudBg = ThemeColors.Mix(Colors.Black, ThemeColors.ParseColor(palette.SurfaceBase), 0.35);
         resources["PopoutHudBackground"] = Frozen(hudBg);
         resources["PopoutHudBackgroundColor"] = hudBg;
+        // The destructive label is picked for the preset's Danger fill (review 2026-11-29 M-10):
+        // white on the shipped reds is only ~3.5:1.
+        SetColorPair(resources, "OnDanger", ThemeColors.EnsureReadableForeground(
+            ThemeColors.ParseColor(palette.Danger)));
     }
 
     private static void ApplyRadii(ResourceDictionary resources, ThemeRadii radii)

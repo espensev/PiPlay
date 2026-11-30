@@ -695,7 +695,10 @@ public partial class MainWindow : Window
             : ThemeColors.ContrastBrush(accentColor, surface.Color);
         ToggleAccent.SetCheckedBrush(PinToggle, pinBrush);
         ToggleAccent.SetCheckedBrush(AutoToggle, pinBrush);
-        PinnedHint.Foreground = pinBrush;
+        // The hint is small accent TEXT: it wears the AA-grade AccentText token derived for this
+        // same accent (review 2026-11-29 M-11), not the 3:1 presentation accent the pin glyph uses.
+        PinnedHint.Foreground =
+            (Application.Current.TryFindResource("AccentText") as SolidColorBrush) ?? pinBrush;
     }
 
     // --- Auto: auto-popout on playback (spec §6.1) ---

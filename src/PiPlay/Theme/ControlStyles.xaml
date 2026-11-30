@@ -92,6 +92,8 @@
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
               <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentHover}" />
+              <!-- The label is re-picked for the lighter hover fill (review 2026-11-29 M-10). -->
+              <Setter Property="Foreground" Value="{DynamicResource OnAccentHover}" />
             </Trigger>
             <!-- Pressed wins over hover (IsPressed implies IsMouseOver). -->
             <Trigger Property="IsPressed" Value="True">
@@ -110,10 +112,11 @@
     </Setter>
   </Style>
 
-  <!-- Destructive action button (e.g. the Clear browser data confirm): red fill, white text. -->
+  <!-- Destructive action button (e.g. the Clear browser data confirm): red fill with the label
+       picked for that fill (white was only ~3.5:1 on the shipped reds; review 2026-11-29 M-10). -->
   <Style TargetType="Button" x:Key="DangerButton" BasedOn="{StaticResource DarkButton}">
     <Setter Property="Background" Value="{DynamicResource DangerPin}" />
-    <Setter Property="Foreground" Value="White" />
+    <Setter Property="Foreground" Value="{DynamicResource OnDanger}" />
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="BorderThickness" Value="{DynamicResource BorderThicknessDefault}" />
     <Setter Property="FontWeight" Value="SemiBold" />
@@ -220,7 +223,7 @@
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
               <Setter TargetName="bd" Property="Background" Value="{DynamicResource DangerPin}" />
-              <Setter Property="Foreground" Value="White" />
+              <Setter Property="Foreground" Value="{DynamicResource OnDanger}" />
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
               <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
@@ -552,7 +555,7 @@
           <ControlTemplate.Triggers>
             <Trigger Property="IsSelected" Value="True">
               <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceRaised}" />
-              <Setter Property="Foreground" Value="{DynamicResource AccentPrimary}" />
+              <Setter Property="Foreground" Value="{DynamicResource AccentText}" />
             </Trigger>
             <Trigger Property="IsHighlighted" Value="True">
               <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceHover}" />

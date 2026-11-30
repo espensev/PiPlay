@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed accent and danger color contrast. Toolbar icons stay readable on the colored title bar at every accent intensity, hovered and pressed buttons pick a label color for their own fill, small accent text (the pinned hint, placeholder badge, selected theme chip, and selected dropdown item) uses a brighter text-safe accent, and destructive buttons use a label that meets the same standard on their red fill. A checked theme chip now shows a keyboard-focus ring distinct from its checked border, and the Popout's top bar no longer hides itself while keyboard focus is inside it.
+
 ## 0.15.1 — 2026-11-29 (build 43)
 
 - The Source card follows the playing track through profile selection and playlist advances. Bring video back checks the current Source page, and Auto can be switched off during playback.

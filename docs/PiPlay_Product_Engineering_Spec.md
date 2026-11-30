@@ -196,7 +196,7 @@ No telemetry, analytics, crash upload, or credential collection (`PrivacyService
 
 ## 20. Accessibility and usability
 
-Every icon-only control has an accessible name and keyboard focus. Pin/transfer names state the next action. `Ctrl+L` (`ModifierKeys.Control` only, never `AltGr+L`) and `F6` (`ModifierKeys.None`) focus the Source URL while Source commands are available; `Escape` inside `UrlBox` reverts unsubmitted edits and returns focus to the browser. (`MainWindow.xaml`, `PlayerWindow.xaml`, `MainWindow.xaml.cs`, UI tests.)
+Every icon-only control has an accessible name and keyboard focus. Pin/transfer names state the next action. `Ctrl+L` (`ModifierKeys.Control` only, never `AltGr+L`) and `F6` (`ModifierKeys.None`) focus the Source URL while Source commands are available; `Escape` inside `UrlBox` reverts unsubmitted edits and returns focus to the browser. Accent contrast is gated: toolbar glyphs keep 3:1 on the title tint at every accent intensity, accent and destructive button labels are picked per state fill at 4.5:1, and accent used as small text uses a derived text-safe token at 4.5:1. (`MainWindow.xaml`, `PlayerWindow.xaml`, `MainWindow.xaml.cs`, UI tests.)
 
 ## 21. Packaging and release
 
