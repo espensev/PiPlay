@@ -148,7 +148,7 @@ Failure keeps a safe URL and exposes retry behavior. (`MainWindow.xaml.cs`.)
 
 ### 15.4 Runtime failure
 
-Missing or failed WebView2 exposes install/retry recovery. (`WebViewEnvironmentService`, `RuntimeFailurePolicyTests`.)
+Missing or failed WebView2 exposes install/retry recovery. (`WebViewEnvironmentService`, `RuntimeFailurePolicyTests`.) A WebView2 process failure after startup is routed to the same recovery panel with Retry, and Source commands are disabled until it recovers; only browser- and render-process exits count (the rest recover inside WebView2), and Retry rebuilds the browser after a browser-process exit or reloads after a render-process exit. Retry returns to the page the Source was on when it failed (the live core's address after a render exit, else the address bar — never a fresh core's `Source`, which is `about:blank`); a Popout reloads its page automatically once per window after a render-process exit, then leaves the crash page to the user. (`MainWindow.xaml.cs`, `BrowserFailurePolicy`, `BrowserFailurePolicyTests`, `BrowserRecoveryTests`.)
 
 An unhandled dispatcher exception is logged and recovered from behind at most one message box at a time; a repeat of the same fault signature (exception type plus throw site) within `10 s` of the last dialog is logged only. Out-of-memory, stack-overflow, access-violation, and SEH faults are logged, get one dialog, and are then left to terminate the process rather than marked handled. A fault raised once shutdown has started is logged without a dialog and does not block the exit. (`DispatcherFaultPolicy`, `App`, `RuntimeFailurePolicyTests`.)
 

@@ -26,7 +26,7 @@ public class SettingsWindowAppearanceTests : IDisposable
 
         // Use the soft-glass default so the Sharp Dark switch below exercises the preset-default path.
         ((AccentColorPicker)w.FindName("AccentPicker")!).SelectedColor = "#9E84F0";
-        ((ToggleButton)w.FindName("FadeDelayShortPreset")!).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        ((ToggleButton)w.FindName("FadeDelayShortPreset")!).IsChecked = true;
 
         Assert.True(w.AppearanceChanged);
         Assert.Equal("#9E84F0", w.AccentColor);
@@ -34,7 +34,7 @@ public class SettingsWindowAppearanceTests : IDisposable
         Assert.Equal("#9E84F0", ((AccentColorPicker)w.FindName("AccentPicker")!).SelectedColor);
         Assert.True(((ToggleButton)w.FindName("FadeDelayShortPreset")!).IsChecked);
 
-        ((ToggleButton)w.FindName("ThemeSharpDarkPreset")!).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        ((ToggleButton)w.FindName("ThemeSharpDarkPreset")!).IsChecked = true;
         Assert.Equal("sharp-dark", w.ThemeId);
         Assert.Equal(ThemeCatalog.DefaultAccentColor, w.AccentColor);
         Assert.Equal(ThemeCatalog.DefaultAccentColor, ((AccentColorPicker)w.FindName("AccentPicker")!).SelectedColor);
@@ -48,7 +48,7 @@ public class SettingsWindowAppearanceTests : IDisposable
         Assert.True(((ToggleButton)w.FindName("CornerStyleRoundChip")!).IsChecked);
         Assert.Equal("theme", new SettingsWindow(isBrowserReady: true, cornerStyle: "bogus").CornerStyle);
 
-        ((ToggleButton)w.FindName("CornerStyleSquareChip")!).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        ((ToggleButton)w.FindName("CornerStyleSquareChip")!).IsChecked = true;
         Assert.True(w.AppearanceChanged);
         Assert.Equal("square", w.CornerStyle);
         Assert.True(((ToggleButton)w.FindName("CornerStyleSquareChip")!).IsChecked);
@@ -65,7 +65,7 @@ public class SettingsWindowAppearanceTests : IDisposable
         var previews = 0;
         w.ThemePreviewChanged += () => previews++;
 
-        ((ToggleButton)w.FindName("ThemeSoftGlassPreset")!).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        ((ToggleButton)w.FindName("ThemeSoftGlassPreset")!).IsChecked = true;
 
         var preset = ThemeCatalog.PresetFor("soft-glass");
         Assert.Equal(1, previews);
@@ -109,7 +109,7 @@ public class SettingsWindowAppearanceTests : IDisposable
     {
         var w = new SettingsWindow(isBrowserReady: true, themeId: "sharp-dark", accentColor: "#FFC857");
 
-        ((ToggleButton)w.FindName("ThemeSoftGlassPreset")!).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        ((ToggleButton)w.FindName("ThemeSoftGlassPreset")!).IsChecked = true;
 
         Assert.Equal("soft-glass", w.ThemeId);
         Assert.Equal("#FFC857", w.AccentColor);
@@ -126,8 +126,7 @@ public class SettingsWindowAppearanceTests : IDisposable
                 accentColor: ThemeCatalog.DefaultAccentColor,
                 accentFollowsThemePreset: false);
 
-            ((ToggleButton)w.FindName("ThemeSoftGlassPreset")!).RaiseEvent(
-                new RoutedEventArgs(ButtonBase.ClickEvent));
+((ToggleButton)w.FindName("ThemeSoftGlassPreset")!).IsChecked = true;
 
             Assert.Equal("soft-glass", w.ThemeId);
             Assert.Equal(ThemeCatalog.DefaultAccentColor, w.AccentColor);
@@ -263,11 +262,11 @@ public class SettingsWindowAppearanceTests : IDisposable
             Assert.True(minimalCard.IsChecked);
             AssertCardVisuals(minimalBd);
 
-            sharpCard.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            sharpCard.IsChecked = true;
             Assert.True(sharpCard.IsChecked);
             AssertCardVisuals(sharpBd);
 
-            glassCard.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            glassCard.IsChecked = true;
             Assert.True(glassCard.IsChecked);
             AssertCardVisuals(glassBd);
         });
@@ -290,12 +289,12 @@ public class SettingsWindowAppearanceTests : IDisposable
         Assert.Equal(Visibility.Visible, appearancePanel.Visibility);
         Assert.Equal(Visibility.Collapsed, stagePanel.Visibility);
 
-        stageTab.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        stageTab.IsChecked = true;
         Assert.True(stageTab.IsChecked);
         Assert.Equal(Visibility.Visible, stagePanel.Visibility);
         Assert.Equal(Visibility.Collapsed, appearancePanel.Visibility);
 
-        privacyTab.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        privacyTab.IsChecked = true;
         Assert.True(privacyTab.IsChecked);
         Assert.Equal(Visibility.Visible, privacyPanel.Visibility);
         Assert.Equal(Visibility.Collapsed, stagePanel.Visibility);

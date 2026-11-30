@@ -10,6 +10,10 @@
 - A checked theme chip now shows a keyboard-focus ring distinct from its checked border, and the Popout's top bar no longer hides itself while keyboard focus is inside it.
 - The header keeps the address box usable at every window width and theme density. It now collapses in steps chosen from the space the header actually needs instead of fixed width breakpoints, so the address box never shrinks below a readable width and the caption buttons always stay inside the window. The steps are re-checked when the theme changes, so a denser theme never covers the address box.
 - The header brand always reads "PiPlay". A deployed Stable copy shows a small "Stable" tag next to the brand (with the full version title as its tooltip) instead of stretching the header with the long channel title.
+- Toggles now respond when switched by assistive tools and automation, not only to mouse clicks: Pin, Auto, Fade, the Popout view switch, and every Settings tab, theme card, and option chip act the same however they are switched.
+- Turning Fade off no longer disables the idle dimming of the Popout: when a lower idle opacity is set, the Popout still eases down after inactivity, and moving the "In use" opacity slider shows the change on a resting Popout.
+- Selecting a profile no longer turns Fade back on in an open Popout. A profile that explicitly saved Fade off still applies.
+- If the browser component stops working after startup, the recovery panel with Retry appears and Source commands are disabled instead of silently failing. Only failures that take the page down show it (the browser's own process stopping, or the page's); other process exits recover on their own. Retry restarts the browser and goes back to the page the Source was on; when the browser's process stopped, an open Popout is closed and its video brought back first. A Popout whose page crashes reloads it once.
 
 ## 0.15.1 — 2026-11-29 (build 43)
 

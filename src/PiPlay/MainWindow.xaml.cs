@@ -6,6 +6,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
 using PiPlay.Models;
 using PiPlay.Services;
 using PiPlay.Theme;
@@ -54,6 +55,13 @@ public partial class MainWindow : Window
     private SourceToolbarTier _toolbarTier = SourceToolbarTier.Full;
 
     private bool _browserReady;
+    // Recovery after a browser-process exit (spec 15.4): the environment and Browser control are
+    // dead, so the next initialization must recreate both, and handlers wire once per core.
+    private bool _browserRebuildRequired;
+    private CoreWebView2? _wiredSourceCore;
+    // The page Retry returns to after a WebView2 process failure (spec 15.4), or null for the last
+    // saved address. Cleared as soon as an initialization consumes it.
+    private string? _retrySourceUrl;
     private bool _placementRestored;
     private bool _loadingProfiles;
     private bool _savingProfile;
@@ -241,6 +249,12 @@ public partial class MainWindow : Window
     {
         try
         {
+            // A browser-process exit killed the environment and the control: recreate both FIRST.
+            // The dead control throws from its CoreWebView2 getter, and the command refresh below
+            // reads it for the Back button, so any earlier reader would fail every Retry before the
+            // rebuild (Retry path; the initial pass never has the flag set).
+            if (_browserRebuildRequired) RebuildBrowserControl();
+
             RuntimeErrorPanel.Visibility = Visibility.Collapsed;
             UpdateSourceCommandAvailability();
 
@@ -261,18 +275,18 @@ public partial class MainWindow : Window
             core.Settings.IsBuiltInErrorPageEnabled = true;
             core.Settings.IsStatusBarEnabled = false;
 
-            core.NavigationStarting += Core_NavigationStarting;
-            core.NavigationCompleted += Core_NavigationCompleted;
-            core.NewWindowRequested += Core_NewWindowRequested;
-            core.SourceChanged += Core_SourceChanged;
-            core.HistoryChanged += (_, _) => UpdateSourceCommandAvailability();
+            AttachSourceCoreHandlers(core);
 
             _browserReady = true;
             UpdatePopoutActionState();
             UpdateSourceCommandAvailability();
 
-            var startUrl = _pendingUrl ?? _settings.LastUrl;
+            // A render-process exit left the core alive: Retry returns to the page the Source was on,
+            // recorded when it failed. Never read the core's own Source here: a fresh core reports
+            // "about:blank", which as an address is a search for it (RetryAddress, BrowserRecoveryTests).
+            var startUrl = _pendingUrl ?? _retrySourceUrl ?? _settings.LastUrl;
             _pendingUrl = null;
+            _retrySourceUrl = null;
             NavigateInternal(startUrl, _pendingProfileTarget);
             UpdateAutoDetector();   // start the Auto detector if Auto was left on
             Log.Info("Source browser initialized.");
@@ -296,7 +310,104 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ShowRuntimeError(string message, bool isMissingRuntime = true)
+    /// <summary>Subscribe the Source-side core handlers once per core instance: Retry after a
+    /// render-process exit reuses the live core and must not double-subscribe.</summary>
+    private void AttachSourceCoreHandlers(CoreWebView2 core)
+    {
+        if (ReferenceEquals(_wiredSourceCore, core)) return;
+        _wiredSourceCore = core;
+        core.NavigationStarting += Core_NavigationStarting;
+        core.NavigationCompleted += Core_NavigationCompleted;
+        core.NewWindowRequested += Core_NewWindowRequested;
+        core.SourceChanged += Core_SourceChanged;
+        core.HistoryChanged += (_, _) => UpdateSourceCommandAvailability();
+        core.ProcessFailed += (_, e) => HandleBrowserProcessFailed(e.ProcessFailedKind);
+    }
+
+    /// <summary>
+    /// Replace the dead WebView2 control with a fresh one in the same grid slot, wearing the same
+    /// style (and therefore the same margins and the Maximized full-bleed trigger). Only called
+    /// after a browser-process exit, which kills every CoreWebView2 on the shared environment.
+    /// </summary>
+    private void RebuildBrowserControl()
+    {
+        _browserRebuildRequired = false;
+        _wiredSourceCore = null;
+        _browserReady = false;
+
+        var dead = Browser;
+        var parent = (System.Windows.Controls.Panel)dead.Parent;
+        var index = parent.Children.IndexOf(dead);
+        var replacement = new WebView2 { Style = dead.Style };
+        parent.Children.Insert(index, replacement);
+        parent.Children.Remove(dead);
+        UnregisterName("Browser");
+        replacement.Name = "Browser";
+        RegisterName("Browser", replacement);
+        Browser = replacement;
+        try { dead.Dispose(); } catch { /* teardown is already in progress */ }
+        Log.Info("Source browser control rebuilt after a browser process failure.");
+    }
+
+    /// <summary>
+    /// A WebView2 process failure AFTER startup (spec 15.4). Only page-gone kinds reach the user
+    /// (BrowserFailurePolicy); WebView2 recovers the rest itself and they are logged only. A
+    /// browser-process exit additionally kills the shared environment and the open Popout.
+    /// </summary>
+    private void HandleBrowserProcessFailed(CoreWebView2ProcessFailedKind kind)
+    {
+        if (_mainWindowClosing) return;
+        Log.Error($"WebView2 process failed ({kind}).");
+        if (!BrowserFailurePolicy.IsPageGone(kind)) return;
+
+        var rebuild = BrowserFailurePolicy.RequiresBrowserRebuild(kind);
+
+        // Retry returns to the page the Source was on when it failed. After a render-process exit
+        // the core is alive and still reports it; after a browser-process exit the core is dead
+        // and the address bar is the only record of it.
+        _retrySourceUrl = RetryAddress(rebuild ? UrlBox.Text : Browser.CoreWebView2?.Source);
+
+        if (rebuild)
+        {
+            InvalidateSharedWebViewEnvironment();
+            _browserRebuildRequired = true;
+            // The Popout's core is dead too. Close it through the normal path: Player_OnClosed's
+            // try/catch contains the return scripting against the dead core (worst case it logs
+            // and restores the Source chrome, which ShowRuntimeError then re-disables below).
+            try { _player?.Close(); } catch { /* already tearing down */ }
+        }
+
+        ShowRuntimeError(
+            "PiPlay's browser component stopped unexpectedly.\n\nClick Retry to restart it, or close and reopen PiPlay.",
+            isMissingRuntime: false,
+            title: "The browser stopped");
+    }
+
+    /// <summary>
+    /// The address Retry can return to, taken from what the browser side has on record. Only a real
+    /// page counts: WebView2 reports "about:blank" for a document that is not one, and an address
+    /// bar can hold something half typed.
+    /// </summary>
+    internal static string? RetryAddress(string? candidate) =>
+        candidate is not null && Uri.TryCreate(candidate, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            ? candidate
+            : null;
+
+    internal void HandleBrowserProcessFailedForTests(CoreWebView2ProcessFailedKind kind) =>
+        HandleBrowserProcessFailed(kind);
+
+    /// <summary>Invalidate the process-wide environment the Source initializes against.</summary>
+    private static void InvalidateSharedWebViewEnvironment() =>
+        App.SharedWebViewEnvironment.Invalidate();
+
+    internal bool BrowserRebuildPendingForTests => _browserRebuildRequired;
+    internal CoreWebView2? WiredSourceCoreForTests => _wiredSourceCore;
+    internal string? RetrySourceUrlForTests => _retrySourceUrl;
+    internal void RebuildBrowserControlForTests() => RebuildBrowserControl();
+    internal Task RetryBrowserForTests() => InitializeBrowserAsync();
+
+    private void ShowRuntimeError(string message, bool isMissingRuntime = true, string? title = null)
     {
         _browserReady = false;
         UpdateAutoDetector();
@@ -305,7 +416,7 @@ public partial class MainWindow : Window
             _pendingReturnReplay = null;
             CompleteReturnTransition();
         }
-        RuntimeErrorTitle.Text = isMissingRuntime ? "WebView2 Runtime is required" : "Browser initialization failed";
+        RuntimeErrorTitle.Text = title ?? (isMissingRuntime ? "WebView2 Runtime is required" : "Browser initialization failed");
         DownloadRuntimeButton.Visibility = isMissingRuntime ? Visibility.Visible : Visibility.Collapsed;
         RuntimeErrorText.Text = message;
         RuntimeErrorPanel.Visibility = Visibility.Visible;
@@ -716,9 +827,22 @@ public partial class MainWindow : Window
 
     // --- Pin / topmost (spec 6.3) ---
 
-    private void PinToggle_Click(object sender, RoutedEventArgs e)
+    // True while code seeds Pin/Auto IsChecked programmatically (ctor, popout suspension/restore,
+    // profile application). Those assignments must not run the user-action handlers (review M-1).
+    private bool _seedingSourceToggles;
+
+    private void SeedSourceToggleChecked(ToggleButton toggle, bool value)
     {
-        if (_sourcePinSuspendedForPopout) return;
+        _seedingSourceToggles = true;
+        toggle.IsChecked = value;
+        _seedingSourceToggles = false;
+    }
+
+    // Checked/Unchecked, not Click: every activation path (mouse, keyboard, UI Automation's
+    // Toggle pattern) changes IsChecked, and a mouse click fires exactly one of the two.
+    private void PinToggle_CheckedChanged(object sender, RoutedEventArgs e)
+    {
+        if (_seedingSourceToggles || _sourcePinSuspendedForPopout) return;
         ApplyTopmost(PinToggle.IsChecked == true);
         _settings.MainWindow.Topmost = Topmost;
         _settingsService.Save(_settings);
@@ -730,14 +854,14 @@ public partial class MainWindow : Window
         {
             _sourceTopmostBeforePopout = on;
             Topmost = false;
-            PinToggle.IsChecked = false;
+            SeedSourceToggleChecked(PinToggle, false);
             PinnedHint.Visibility = Visibility.Collapsed;
             UpdateSourcePinAffordance(false);
             return;
         }
 
         Topmost = on;
-        PinToggle.IsChecked = on;
+        SeedSourceToggleChecked(PinToggle, on);
         PinnedHint.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         UpdateSourcePinAffordance(on);
     }
@@ -749,7 +873,7 @@ public partial class MainWindow : Window
         _sourcePinSuspendedForPopout = true;
         PinToggle.IsEnabled = false;
         Topmost = false;
-        PinToggle.IsChecked = false;
+        SeedSourceToggleChecked(PinToggle, false);
         PinnedHint.Visibility = Visibility.Collapsed;
         UpdateSourcePinAffordance(false);
     }
@@ -786,6 +910,7 @@ public partial class MainWindow : Window
     }
 
     internal bool SavedSourceTopmostForTests => _settings.MainWindow.Topmost;
+    internal bool SavedAutoPopoutForTests => _settings.AutoPopout;
     internal void SuspendSourcePinForPopoutForTests() => SuspendSourcePinForPopout();
     internal void RestoreSourcePinAfterPopoutForTests() => RestoreSourcePinAfterPopout();
     internal void CaptureSourceTopmostPreferenceForCloseForTests() => CaptureSourceTopmostPreferenceForClose();
@@ -813,8 +938,9 @@ public partial class MainWindow : Window
 
     // --- Auto: auto-popout on playback (spec §6.1) ---
 
-    private void AutoToggle_Click(object sender, RoutedEventArgs e)
+    private void AutoToggle_CheckedChanged(object sender, RoutedEventArgs e)
     {
+        if (_seedingSourceToggles) return;
         var on = AutoToggle.IsChecked == true;
         _settings.AutoPopout = on;
         UpdateSourceAutoAffordance(on);
@@ -826,7 +952,7 @@ public partial class MainWindow : Window
     /// <summary>Reflect the Auto setting on the toolbar toggle (no side effects on the detector).</summary>
     private void ApplyAuto(bool on)
     {
-        AutoToggle.IsChecked = on;
+        SeedSourceToggleChecked(AutoToggle, on);
         UpdateSourceAutoAffordance(on);
     }
 
@@ -972,7 +1098,7 @@ public partial class MainWindow : Window
         var profileEnabled = ProfileCommandsAvailable;
         SourceNavigationGroup.IsEnabled = enabled;
         SourceProfileGroup.IsEnabled = profileEnabled;
-        BackButton.IsEnabled = enabled && (_canGoBackForTests ?? (Browser.CoreWebView2?.CanGoBack ?? false));
+        BackButton.IsEnabled = enabled && (_canGoBackForTests ?? (TryGetSourceCore()?.CanGoBack ?? false));
         ReloadButton.IsEnabled = enabled;
         HomeButton.IsEnabled = enabled;
         UrlBox.IsEnabled = enabled;
@@ -2568,7 +2694,9 @@ public partial class MainWindow : Window
 
             var placement = WindowPlacementService.TryCapture(this);
             if (placement is not null) _settings.MainWindow.Placement = placement;
-            if (Browser.CoreWebView2 is not null) _settings.LastUrl = Browser.CoreWebView2.Source;
+            // Through the safe getter: after a browser-process exit the dead control throws here, and
+            // that would skip the save below on the very close the recovery panel suggests.
+            if (TryGetSourceCore() is { } closingCore) _settings.LastUrl = closingCore.Source;
             // While a popout owns the foreground, Source Topmost is temporarily false. Preserve the
             // user's saved Source Pin preference instead of persisting that transition detail.
             CaptureSourceTopmostPreferenceForClose();

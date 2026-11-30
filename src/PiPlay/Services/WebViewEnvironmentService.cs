@@ -11,8 +11,24 @@ namespace PiPlay.Services;
 public sealed class WebViewEnvironmentService
 {
     private CoreWebView2Environment? _environment;
+    private int _invalidateCount;
 
     public CoreWebView2Environment? Environment => _environment;
+
+    /// <summary>How many times <see cref="Invalidate"/> ran (test seam for the recovery wiring).</summary>
+    internal int InvalidateCountForTests => _invalidateCount;
+
+    /// <summary>
+    /// Drop the cached environment after a browser-process exit: WebView2 documents that the
+    /// environment and every CoreWebView2 created from it are dead and must be recreated, so the
+    /// next <see cref="EnsureCreatedAsync"/> builds a fresh one (spec 15.4).
+    /// </summary>
+    public void Invalidate()
+    {
+        _invalidateCount++;
+        _environment = null;
+        Log.Info("WebView2 environment invalidated after a browser process failure.");
+    }
 
     // --- Compact-player shell hosting (spec 10.3) ---
 
