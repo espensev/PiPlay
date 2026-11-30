@@ -1145,7 +1145,7 @@ public partial class MainWindow : Window
         if (_player is not null && !playable)
         {
             LoadProfilesIntoCombo();
-            PlaceholderNoteText.Text = "Bring video back before opening a browsing profile.";
+            PlaceholderNoteText.Text = "Bring the video back before opening a browse-only profile.";
             PlaceholderNoteText.Visibility = Visibility.Visible;
             return;
         }
@@ -1183,7 +1183,7 @@ public partial class MainWindow : Window
     private async void Player_SaveProfileRequested(object? sender, EventArgs e) =>
         await SaveProfileCoreAsync(_player ?? (Window)this);
 
-    private const string SaveProfileTooltip = "Save current page as profile";
+    private const string SaveProfileTooltip = "Save the current video or playlist as a profile";
     private const string PlaceholderSaveProfileTooltip = "Save the active Popout video or playlist as a profile";
     private const string SaveProfileNotSavableHint = "Open a video to save a profile";
 

@@ -134,15 +134,15 @@
                         ToolTip="Theme, accent color, intensity, and corners"
                         AutomationProperties.Name="Appearance tab" />
           <ToggleButton x:Name="StageTabButton" Grid.Column="2" Style="{StaticResource PresetToggle}"
-                        Margin="0" Content="Popout &amp; Stage" Checked="SettingsTab_Checked" Tag="stage"
+                        Margin="0" Content="Popout" Checked="SettingsTab_Checked" Tag="stage"
                         ToolTip="Popout presentation, hide delay, and opacity"
-                        AutomationProperties.Name="Popout and Stage tab" />
+                        AutomationProperties.Name="Popout tab" />
           <ToggleButton x:Name="PrivacyTabButton" Grid.Column="4" Style="{StaticResource PresetToggle}"
                         Margin="0" Content="Privacy" Checked="SettingsTab_Checked" Tag="privacy"
                         ToolTip="Reset app settings or clear browser session data"
                         AutomationProperties.Name="Privacy tab" />
           <Button x:Name="ResetPresetDefaultsButton" Grid.Column="6" Style="{StaticResource DarkButton}"
-                  Content="Reset to preset" Click="ResetPresetDefaultsButton_Click"
+                  Content="Reset to theme defaults" Click="ResetPresetDefaultsButton_Click"
                   ToolTip="Resets accent, intensity, corners, hide delay, top-bar auto-hide and opacity to the selected theme's defaults"
                   AutomationProperties.Name="Reset to theme defaults: accent, intensity, corners, hide delay, top-bar auto-hide and opacity" />
         </Grid>
@@ -182,7 +182,7 @@
               <TextBlock Text="Sharp Dark" HorizontalAlignment="Center" FontWeight="SemiBold" />
               <Border Width="24" Height="3" Margin="0,5,0,3" HorizontalAlignment="Center"
                       Background="#2BAED0" CornerRadius="{DynamicResource RadiusSwatch}" />
-              <TextBlock Text="Crisp · 100%" HorizontalAlignment="Center" FontSize="10"
+              <TextBlock Text="Crisp" HorizontalAlignment="Center" FontSize="10"
                          Foreground="{DynamicResource TextSecondary}" />
             </StackPanel>
           </ToggleButton>
@@ -194,7 +194,7 @@
               <TextBlock Text="Minimal" HorizontalAlignment="Center" FontWeight="SemiBold" />
               <Border Width="24" Height="3" Margin="0,5,0,3" HorizontalAlignment="Center"
                       Background="#3F84C0" CornerRadius="{DynamicResource RadiusSwatch}" />
-              <TextBlock Text="Quiet · 94%" HorizontalAlignment="Center" FontSize="10"
+              <TextBlock Text="Quiet" HorizontalAlignment="Center" FontSize="10"
                          Foreground="{DynamicResource TextSecondary}" />
             </StackPanel>
           </ToggleButton>
@@ -206,7 +206,7 @@
               <TextBlock Text="Soft Glass" HorizontalAlignment="Center" FontWeight="SemiBold" />
               <Border Width="24" Height="3" Margin="0,5,0,3" HorizontalAlignment="Center"
                       Background="#9E84F0" CornerRadius="{DynamicResource RadiusSwatch}" />
-              <TextBlock Text="Glass · 82%" HorizontalAlignment="Center" FontSize="10"
+              <TextBlock Text="Glass" HorizontalAlignment="Center" FontSize="10"
                          Foreground="{DynamicResource TextSecondary}" />
             </StackPanel>
           </ToggleButton>
@@ -227,18 +227,15 @@
                    Margin="0,0,0,6" />
         <Grid Margin="0,0,0,12">
           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="72" />
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="44" />
           </Grid.ColumnDefinitions>
-          <TextBlock Text="Reach" FontSize="12" Foreground="{DynamicResource TextPrimary}"
-                     VerticalAlignment="Center" />
-          <Slider x:Name="AccentIntensitySlider" Grid.Column="1" Minimum="0" Maximum="100"
+          <Slider x:Name="AccentIntensitySlider" Grid.Column="0" Minimum="0" Maximum="100"
                   SmallChange="1" LargeChange="10" IsMoveToPointEnabled="True"
                   VerticalAlignment="Center" ValueChanged="AccentIntensitySlider_ValueChanged"
-                  ToolTip="How far the accent reaches: 0 colors only the main action, 50 restores the shipped toolbar and wash, 100 deepens the title wash"
+                  ToolTip="0 keeps the accent on primary actions only; 50 is the default; 100 gives the strongest title-bar tint"
                   AutomationProperties.Name="Accent intensity" />
-          <TextBlock x:Name="AccentIntensityValueText" Grid.Column="2" FontSize="12" TextAlignment="Right"
+          <TextBlock x:Name="AccentIntensityValueText" Grid.Column="1" FontSize="12" TextAlignment="Right"
                      Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
         </Grid>
 
@@ -269,16 +266,16 @@
 
         </StackPanel>
 
-        <!-- Popout & Stage: fade/opacity/top-bar behavior tuning. -->
+        <!-- Popout: presentation, fade/opacity/top-bar behavior tuning. -->
         <StackPanel x:Name="AdvancedSectionPanel" Visibility="Collapsed">
-        <TextBlock x:Name="AdvancedSectionHeader" Text="Popout &amp; Stage"
+        <TextBlock x:Name="AdvancedSectionHeader" Text="Popout"
                    FontFamily="Segoe UI Variable Display, Segoe UI"
                    FontSize="16" FontWeight="SemiBold"
                    Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,10" />
 
-        <TextBlock Text="Auto-hide timing" FontSize="12" Foreground="{DynamicResource TextSecondary}"
+        <TextBlock Text="Hide delay" FontSize="12" Foreground="{DynamicResource TextSecondary}"
                    Margin="0,0,0,6" />
-        <TextBlock Text="Controls hide 0.28s after the pointer leaves the Popout, or after this in-window pause."
+        <TextBlock Text="The top bar hides 0.28 s after the pointer leaves the Popout, or after this delay when the pointer rests inside."
                    TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}"
                    Margin="0,0,0,8" />
         <StackPanel Orientation="Horizontal">
@@ -301,7 +298,7 @@
              10-45% are honored only when hand-edited into settings.json (the explicit unlock). -->
         <TextBlock Text="Opacity" FontSize="12" Foreground="{DynamicResource TextSecondary}"
                    Margin="0,16,0,6" />
-        <TextBlock Text="In use affects the Source top bar and whole Popout; idle affects only the whole Popout."
+        <TextBlock Text="Applies to the whole Popout, including the video."
                    TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}"
                    Margin="0,0,0,6" />
         <Grid Margin="0,0,0,6">

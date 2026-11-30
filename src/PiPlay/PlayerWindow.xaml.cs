@@ -964,6 +964,8 @@ public partial class PlayerWindow : Window
     {
         _fadeEnabled = enabled;
         SeedToggleChecked(FadeToggle, enabled);
+        // The tooltip states the NEXT action (review §7 copy table); the name stays state-neutral.
+        FadeToggle.ToolTip = enabled ? "Stop fading the top bar" : "Fade the top bar when idle";
         _returnState.FadeEnabled = _fadeEnabled;
         ApplyFadeState();
         RefreshFocusedSurfaceAppearance();

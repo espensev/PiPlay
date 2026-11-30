@@ -122,10 +122,10 @@
                  Foreground="{DynamicResource DangerPin}" TextWrapping="Wrap"
                  VerticalAlignment="Center" Visibility="Collapsed" />
       <Button x:Name="UseNearestReadableButton" Grid.Column="1"
-              Style="{StaticResource DarkButton}" Content="Use default"
+              Style="{StaticResource DarkButton}" Content="Restore previous color"
               Click="UseNearestReadableButton_Click" Visibility="Collapsed"
-              ToolTip="Use the default accent color"
-              AutomationProperties.Name="Use default accent" />
+              ToolTip="Restore the color you had before the invalid entry"
+              AutomationProperties.Name="Restore previous color" />
     </Grid>
 
   </StackPanel>

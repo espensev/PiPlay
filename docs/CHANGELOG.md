@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Wording was cleaned up throughout: the Settings tab is just "Popout", saving a profile is always "Save as profile", "Clear active profile" became "Deselect profile", the profile list explains that selecting a profile opens it, the accent intensity tooltip no longer overstates what the dial does, "Auto-hide timing" became "Hide delay", theme cards no longer show an opacity percentage the Popout does not rest at, the Popout's Fade tooltip states the next action, and the picker's recovery button says "Restore previous color". The "PLAYING IN VIDEO POPOUT" badge above the card title is gone; the title already says it.
 - Reset app state now asks for confirmation with a red, clearly destructive button, matching what it does (it deletes every saved profile).
 - In the profile dialogs, validation messages now sit directly under the field they concern, clear as soon as you change that field, move focus back to it, and are read out by screen readers.
 - Saving over an existing profile name now asks "Replace profile?", and renaming a profile onto an existing name asks whether to replace it.

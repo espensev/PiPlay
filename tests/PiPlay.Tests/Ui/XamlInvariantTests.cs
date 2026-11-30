@@ -594,8 +594,10 @@ public class XamlInvariantTests
         var fade = XamlTestFiles.Load("PlayerWindow.xaml").Descendants()
             .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "FadeToggle");
 
-        Assert.Equal("Fade top bar when idle", fade.Attribute("AutomationProperties.Name")?.Value);
-        Assert.Contains("Settings controls whether its row also hides", fade.Attribute("ToolTip")?.Value);
+        // Review §7: the name stays state-neutral; the tooltip states the NEXT action. Fade is on
+        // by default, so the static markup carries the on-state tooltip.
+        Assert.Equal("Fade the top bar", fade.Attribute("AutomationProperties.Name")?.Value);
+        Assert.Equal("Stop fading the top bar", fade.Attribute("ToolTip")?.Value);
     }
 
     // --- Strip auto-hide layout (spec 7.2, Phase 4 Task 4) ---
@@ -619,7 +621,7 @@ public class XamlInvariantTests
         Assert.Equal("0", handle.Attribute("Grid.Column")?.Value);
         Assert.Equal("Transparent", handle.Attribute("Background")?.Value);
         Assert.Equal("SizeAll", handle.Attribute("Cursor")?.Value);
-        Assert.Equal("Drag to move popout", handle.Attribute("ToolTip")?.Value);
+        Assert.Equal("Drag to move the Popout", handle.Attribute("ToolTip")?.Value);
     }
 
     // --- Opacity sliders pin the policy floor (spec 7.3, Phase 4) ---
@@ -667,7 +669,9 @@ public class XamlInvariantTests
         string cardName, string presetId, string role)
     {
         var preset = ThemeCatalog.PresetFor(presetId);
-        var expectedLabel = $"{role} · {Math.Round(preset.DefaultActiveWindowOpacity * 100)}%";
+        // Review §7: the cue drops the percentage — it showed the active level while the Popout
+        // rests at the idle one.
+        var expectedLabel = role;
 
         var card = XamlTestFiles.Load("SettingsWindow.xaml")
             .Descendants(XamlTestFiles.Pres + "ToggleButton")
@@ -994,7 +998,9 @@ public class XamlInvariantTests
         var main = XamlTestFiles.Load("MainWindow.xaml").Descendants()
             .Where(e => e.Attribute(XamlTestFiles.X + "Name")?.Value is "PinnedHint" or "PlaceholderBadgeText")
             .ToList();
-        Assert.Equal(2, main.Count);
+        // The placeholder badge is gone (review §7: it repeated the card title); only PinnedHint
+        // remains as small accent text on the Source window.
+        Assert.Equal(1, main.Count);
         Assert.All(main, e =>
             Assert.Equal("{DynamicResource AccentText}", e.Attribute("Foreground")?.Value));
 
