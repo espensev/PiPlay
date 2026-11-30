@@ -36,6 +36,9 @@ public partial class MainWindow : Window
     // dead, so the next initialization must recreate both, and handlers wire once per core.
     private bool _browserRebuildRequired;
     private CoreWebView2? _wiredSourceCore;
+    // The page Retry returns to after a WebView2 process failure (spec 15.4), or null for the last
+    // saved address. Cleared as soon as an initialization consumes it.
+    private string? _retrySourceUrl;
     private bool _placementRestored;
     private bool _loadingProfiles;
     private bool _savingProfile;
@@ -234,10 +237,12 @@ public partial class MainWindow : Window
             UpdatePopoutActionState();
             UpdateSourceCommandAvailability();
 
-            // A render-process exit left the core alive: re-navigate the page the Source was on.
-            // A fresh core has no Source yet, so this falls through to the last saved URL.
-            var startUrl = _pendingUrl ?? core.Source ?? _settings.LastUrl;
+            // A render-process exit left the core alive: Retry returns to the page the Source was on,
+            // recorded when it failed. Never read the core's own Source here: a fresh core reports
+            // "about:blank", which as an address is a search for it (RetryAddress, BrowserRecoveryTests).
+            var startUrl = _pendingUrl ?? _retrySourceUrl ?? _settings.LastUrl;
             _pendingUrl = null;
+            _retrySourceUrl = null;
             NavigateInternal(startUrl, _pendingProfileTarget);
             UpdateAutoDetector();   // start the Auto detector if Auto was left on
             Log.Info("Source browser initialized.");
@@ -311,7 +316,14 @@ public partial class MainWindow : Window
         Log.Error($"WebView2 process failed ({kind}).");
         if (!BrowserFailurePolicy.IsPageGone(kind)) return;
 
-        if (BrowserFailurePolicy.RequiresBrowserRebuild(kind))
+        var rebuild = BrowserFailurePolicy.RequiresBrowserRebuild(kind);
+
+        // Retry returns to the page the Source was on when it failed. After a render-process exit
+        // the core is alive and still reports it; after a browser-process exit the core is dead
+        // and the address bar is the only record of it.
+        _retrySourceUrl = RetryAddress(rebuild ? UrlBox.Text : Browser.CoreWebView2?.Source);
+
+        if (rebuild)
         {
             InvalidateSharedWebViewEnvironment();
             _browserRebuildRequired = true;
@@ -327,20 +339,27 @@ public partial class MainWindow : Window
             title: "The browser stopped");
     }
 
+    /// <summary>
+    /// The address Retry can return to, taken from what the browser side has on record. Only a real
+    /// page counts: WebView2 reports "about:blank" for a document that is not one, and an address
+    /// bar can hold something half typed.
+    /// </summary>
+    internal static string? RetryAddress(string? candidate) =>
+        candidate is not null && Uri.TryCreate(candidate, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            ? candidate
+            : null;
+
     internal void HandleBrowserProcessFailedForTests(CoreWebView2ProcessFailedKind kind) =>
         HandleBrowserProcessFailed(kind);
 
-    /// <summary>Invalidate the environment the Source initializes against. The cast-based
-    /// <see cref="App.Current"/> fails under the WPF test lane's plain Application, so fall back
-    /// to the process-wide shared instance there (spec 15.4 recovery seam).</summary>
-    private static void InvalidateSharedWebViewEnvironment()
-    {
-        if (Application.Current is App app) app.WebViewEnvironment.Invalidate();
-        else App.SharedWebViewEnvironment.Invalidate();
-    }
+    /// <summary>Invalidate the process-wide environment the Source initializes against.</summary>
+    private static void InvalidateSharedWebViewEnvironment() =>
+        App.SharedWebViewEnvironment.Invalidate();
 
     internal bool BrowserRebuildPendingForTests => _browserRebuildRequired;
     internal CoreWebView2? WiredSourceCoreForTests => _wiredSourceCore;
+    internal string? RetrySourceUrlForTests => _retrySourceUrl;
     internal void RebuildBrowserControlForTests() => RebuildBrowserControl();
 
     private void ShowRuntimeError(string message, bool isMissingRuntime = true, string? title = null)

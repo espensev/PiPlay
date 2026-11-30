@@ -74,8 +74,10 @@ public partial class PlayerWindow : Window
 
     private bool _navCompleted;
     private bool _closed;
-    // Render-process recovery (spec 15.4): the URL a render-exit retry re-navigates to.
+    // Render-process recovery (spec 15.4): the URL a render-exit retry re-navigates to, and how
+    // many automatic reloads this Popout has spent (one: see HandlePlayerProcessFailed).
     private string? _renderRecoveryUrl;
+    private int _renderRecoveryAttempts;
     private int _navigationGeneration;
     private int _playerInitializationGeneration;
     private ulong? _activeNavigationId;
@@ -1405,15 +1407,17 @@ public partial class PlayerWindow : Window
     internal bool ReturnFadeEnabledForTests => _returnState.FadeEnabled;
     internal bool IsClosedForTests => _closed;
     internal string? RenderRecoveryUrlForTests => _renderRecoveryUrl;
+    internal int RenderRecoveryAttemptsForTests => _renderRecoveryAttempts;
     internal void HandlePlayerProcessFailedForTests(CoreWebView2ProcessFailedKind kind) =>
         HandlePlayerProcessFailed(kind);
 
     /// <summary>
     /// The Popout's own WebView2 process failure (spec 15.4). Non-page-gone kinds are recovered by
     /// WebView2 and only logged (BrowserFailurePolicy). A render-process exit leaves the core
-    /// alive: re-navigate the current URL to clear the dead document. A browser-process exit
-    /// killed the shared environment, so the window cannot recover in place and closes through
-    /// the normal path (the return state and Source-side restore run there, guarded).
+    /// alive: re-navigate the current URL to clear the dead document, once per Popout. A
+    /// browser-process exit killed the shared environment, so the window cannot recover in place
+    /// and closes through the normal path (the return state and Source-side restore run there,
+    /// guarded).
     /// </summary>
     private void HandlePlayerProcessFailed(CoreWebView2ProcessFailedKind kind)
     {
@@ -1423,6 +1427,15 @@ public partial class PlayerWindow : Window
 
         if (!BrowserFailurePolicy.RequiresBrowserRebuild(kind))
         {
+            // One automatic reload only: a renderer that crashes again on reload must not loop
+            // crash -> reload -> crash for as long as the Popout stays open. After that, WebView2's
+            // own crash page stays and the user decides.
+            if (_renderRecoveryAttempts > 0)
+            {
+                Log.Error("Popout render process failed again after its automatic reload; leaving the crash page.");
+                return;
+            }
+            _renderRecoveryAttempts++;
             _renderRecoveryUrl = _currentUrl;
             try { Player.CoreWebView2?.Navigate(_renderRecoveryUrl); }
             catch (Exception ex) { Log.Error("Popout render-process recovery navigation failed.", ex); }

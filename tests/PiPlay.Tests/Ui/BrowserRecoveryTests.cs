@@ -89,6 +89,60 @@ public class BrowserRecoveryTests : IDisposable
             Assert.Equal(Visibility.Visible, panel.Visibility);
             Assert.False(window.BrowserRebuildPendingForTests);   // the core is alive; Retry only navigates
             Assert.Equal(invalidationsBefore, PiPlay.App.SharedWebViewEnvironment.InvalidateCountForTests);
+            Assert.Null(window.RetrySourceUrlForTests);            // no core here, so no page to return to
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    // A fresh CoreWebView2 reports "about:blank" for Source (measured on the real runtime, SDK
+    // 1.0.3967.48): not null, not empty. Treated as an address it becomes a YouTube search.
+    [Theory]
+    [InlineData("about:blank", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    [InlineData("edge://crash", null)]
+    [InlineData("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://www.youtube.com/watch?v=dQw4w9WgXcQ")]
+    [InlineData("http://example.test/watch", "http://example.test/watch")]
+    public void Retry_address_only_accepts_a_real_page(string? coreSource, string? expected)
+    {
+        Assert.Equal(expected, MainWindow.RetryAddress(coreSource));
+    }
+
+    [Fact]
+    public void Browser_process_exit_offers_the_page_in_the_address_bar_for_retry() => StaTestThread.Invoke(() =>
+    {
+        // The core is dead after a browser-process exit, so the address bar is the only record of
+        // the page the Source was on. Retry must return there, not to the previous session's page.
+        var window = new MainWindow();
+        try
+        {
+            const string page = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+            ((TextBox)window.FindName("UrlBox")!).Text = page;
+
+            window.HandleBrowserProcessFailedForTests(CoreWebView2ProcessFailedKind.BrowserProcessExited);
+
+            Assert.Equal(page, window.RetrySourceUrlForTests);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public void Browser_process_exit_ignores_a_half_typed_address_for_retry() => StaTestThread.Invoke(() =>
+    {
+        var window = new MainWindow();
+        try
+        {
+            ((TextBox)window.FindName("UrlBox")!).Text = "lofi play";   // typed, never navigated to
+
+            window.HandleBrowserProcessFailedForTests(CoreWebView2ProcessFailedKind.BrowserProcessExited);
+
+            Assert.Null(window.RetrySourceUrlForTests);
         }
         finally
         {
@@ -138,6 +192,26 @@ public class BrowserRecoveryTests : IDisposable
 
             Assert.Equal("https://www.youtube.com/watch?v=dQw4w9WgXcQ", w.RenderRecoveryUrlForTests);
             Assert.False(w.IsClosedForTests);
+        }
+        finally
+        {
+            w.Close();
+        }
+    });
+
+    [Fact]
+    public void Popout_reloads_its_page_once_then_leaves_the_crash_to_the_user() => StaTestThread.Invoke(() =>
+    {
+        // A renderer that crashes again on reload must not loop crash -> reload -> crash for as long
+        // as the Popout stays open. One automatic reload; after that WebView2's own crash page stays.
+        var w = NewPlayer();
+        try
+        {
+            w.HandlePlayerProcessFailedForTests(CoreWebView2ProcessFailedKind.RenderProcessExited);
+            Assert.Equal(1, w.RenderRecoveryAttemptsForTests);
+
+            w.HandlePlayerProcessFailedForTests(CoreWebView2ProcessFailedKind.RenderProcessExited);
+            Assert.Equal(1, w.RenderRecoveryAttemptsForTests);   // the second one is logged only
         }
         finally
         {
