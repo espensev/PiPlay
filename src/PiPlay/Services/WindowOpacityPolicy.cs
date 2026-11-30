@@ -3,9 +3,10 @@ namespace PiPlay.Services;
 /// <summary>
 /// Pure decision logic for whole-window opacity on the Popout Player (spec 7.3, Phase 4). Kept
 /// free of WPF/Win32 types so the idle/constant interplay, the floors, and the alpha mapping can
-/// be unit tested without a window. Two persisted levels exist (spec 7.3):
-/// <c>player.constantWindowOpacity</c> (the "Active" look) and <c>player.idleWindowOpacity</c>
-/// (the level the window eases to when idle). Idleness comes from the SAME idle source as the
+/// be unit tested without a window. Two levels exist (spec 7.3): the "Active" look
+/// (<c>theme.activeWindowOpacity</c>) and the level the window eases to when idle
+/// (<c>theme.idleWindowOpacity</c>), both nullable overrides over the preset defaults.
+/// Idleness comes from the SAME idle source as the
 /// controls fade (<see cref="PlayerWindow"/>'s idle timer fed by <see cref="FadePolicy"/>
 /// vocabulary) — there is exactly one definition of "idle" per window. Opacity changes animate
 /// over <see cref="FadeDurationMs"/>, the controls-fade duration, so the window has one fade

@@ -113,6 +113,10 @@ public partial class PlayerWindow : Window
     internal const int NormalMinWidth = 320;
     internal const int NormalMinHeight = 180;
 
+    // Fresh-popout size when no placement is saved (the retired lastWidth/lastHeight defaults).
+    internal const int DefaultWidth = 960;
+    internal const int DefaultHeight = 540;
+
     internal TimeSpan FadeIdleDelayForTests => _idleTimer.Interval;
     internal TimeSpan PointerLeaveDelayForTests => _pointerLeaveTimer.Interval;
 
@@ -123,9 +127,8 @@ public partial class PlayerWindow : Window
         PlacementData? placement,
         int defaultWidth,
         int defaultHeight,
-        bool fadeEnabled,
         string? accentColor = ThemeCatalog.DefaultAccentColor,
-        int fadeIdleDelayMs = PlayerAppearancePolicy.DefaultFadeIdleDelayMs,
+        int fadeDelayMs = PlayerAppearancePolicy.DefaultFadeDelayMs,
         YouTubeTarget? fallbackTarget = null,
         double constantWindowOpacity = WindowOpacityPolicy.Default,
         double idleWindowOpacity = WindowOpacityPolicy.Default,
@@ -169,9 +172,9 @@ public partial class PlayerWindow : Window
         SeedToggleChecked(PinToggle, topmost);
         UpdatePinAffordance(topmost);
 
-        _fadeEnabled = fadeEnabled;
-        SeedToggleChecked(FadeToggle, fadeEnabled);
-        _returnState.FadeEnabled = fadeEnabled;
+        // A Popout always starts with Fade on (v0.15.0 unlock); the toggle is session-only.
+        _fadeEnabled = true;
+        SeedToggleChecked(FadeToggle, true);
 
         _syncTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _syncTimer.Tick += SyncTimer_Tick;
@@ -191,7 +194,7 @@ public partial class PlayerWindow : Window
         // Both timers exist before ApplyAppearance, which touches the interval AND the probe.
         _idleTimer = new DispatcherTimer();
         _idleTimer.Tick += IdleTimer_Tick;
-        ApplyAppearance(accentColor, fadeIdleDelayMs, stripAutoHide);
+        ApplyAppearance(accentColor, fadeDelayMs, stripAutoHide);
         MouseMove += (_, _) => OnUserActivity();
         MouseEnter += (_, _) => OnUserActivity();
         MouseLeave += (_, _) => SchedulePointerLeaveHide();
@@ -395,18 +398,15 @@ public partial class PlayerWindow : Window
 
     internal void RetargetInPlace(
         YouTubeTarget target,
-        bool topmost, bool fadeEnabled, PlacementData? bounds, PopoutPresentation presentation)
+        bool topmost, PlacementData? bounds, PopoutPresentation presentation)
     {
         if (_closing) return;
         Topmost = topmost;
         SeedToggleChecked(PinToggle, topmost);
         UpdatePinAffordance(topmost);
         _returnState.Topmost = topmost;
-        // The session Fade choice survives a retarget (review M-4): the resolved launch value may
-        // only turn Fade OFF (a profile's explicit saved override, CHANGELOG 0.15.1); it must
-        // never turn it back on behind the toggle the user turned off for this session. The
-        // return state keeps recording the value actually in effect via SetFadeEnabled.
-        if (!fadeEnabled) SetFadeEnabled(false);
+        // The session Fade choice survives a retarget (review M-4): nothing here may turn it
+        // back on behind the toggle the user turned off for this session.
         if (bounds is not null && new System.Windows.Interop.WindowInteropHelper(this).Handle != IntPtr.Zero)
         {
             var minWidth = NormalMinWidth;
@@ -966,7 +966,6 @@ public partial class PlayerWindow : Window
         SeedToggleChecked(FadeToggle, enabled);
         // The tooltip states the NEXT action (review §7 copy table); the name stays state-neutral.
         FadeToggle.ToolTip = enabled ? "Stop fading the top bar" : "Fade the top bar when idle";
-        _returnState.FadeEnabled = _fadeEnabled;
         ApplyFadeState();
         RefreshFocusedSurfaceAppearance();
     }
@@ -1018,11 +1017,10 @@ public partial class PlayerWindow : Window
         PopoutEdgeBorder.BorderThickness = show ? new Thickness(1) : new Thickness(0);
     }
 
-    internal void ApplyAppearance(string? accentColor, int fadeIdleDelayMs, bool stripAutoHide = false)
+    internal void ApplyAppearance(string? accentColor, int fadeDelayMs, bool stripAutoHide = false)
     {
         ApplyAccentVisuals(accentColor);
-        _idleTimer.Interval = TimeSpan.FromMilliseconds(
-            PlayerAppearancePolicy.NormalizeFadeIdleDelayMs(fadeIdleDelayMs));
+        _idleTimer.Interval = TimeSpan.FromMilliseconds(fadeDelayMs);
 
         var autoHideTurnedOff = _stripAutoHide && !stripAutoHide;
         _stripAutoHide = stripAutoHide;
@@ -1195,7 +1193,6 @@ public partial class PlayerWindow : Window
     internal void OnUserActivityForTests() => OnUserActivity();
     internal void TriggerIdleTickForTests() => IdleTimer_Tick(null, EventArgs.Empty);
     internal bool FadeEnabledForTests => _fadeEnabled;
-    internal bool ReturnFadeEnabledForTests => _returnState.FadeEnabled;
     internal bool IsClosedForTests => _closed;
     internal string? RenderRecoveryUrlForTests => _renderRecoveryUrl;
     internal int RenderRecoveryAttemptsForTests => _renderRecoveryAttempts;
@@ -1581,7 +1578,6 @@ public partial class PlayerWindow : Window
         _pointerLeaveTimer.Stop();
         _opacityHoverPoll.Stop();
         _returnState.Topmost = Topmost;
-        _returnState.FadeEnabled = _fadeEnabled;
         // ForNextLaunch (overhaul Task 4): closing expanded must not make the NEXT popout launch
         // expanded — the capture keeps the prior normal bounds and drops only the maximized flag.
         _returnState.Placement = PlacementMath.ForNextLaunch(WindowPlacementService.TryCapture(this));

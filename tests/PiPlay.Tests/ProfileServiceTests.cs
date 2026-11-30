@@ -77,7 +77,6 @@ public class ProfileServiceTests
             Presentation = "focused",
             AccentColor = "#A78BFA",
             Topmost = false,
-            FadeEnabled = false,
             Bounds = bounds,
         };
 
@@ -89,7 +88,6 @@ public class ProfileServiceTests
         Assert.Equal("focused", quickSave.Presentation);
         Assert.Equal("#A78BFA", quickSave.AccentColor);
         Assert.True(quickSave.Topmost);
-        Assert.False(quickSave.FadeEnabled);
         Assert.Same(bounds, quickSave.Bounds);
     }
 
@@ -257,7 +255,6 @@ public class ProfileServiceTests
         var player = new PlayerSettings
         {
             Topmost = true,
-            FadeEnabled = true,
             Placement = playerBounds,
         };
         var videoProfile = new Profile
@@ -265,15 +262,14 @@ public class ProfileServiceTests
             Name = "Ambient",
             Url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
             Topmost = false,
-            FadeEnabled = false,
             Bounds = profileBounds,
         };
 
-        Assert.Equal((false, false, profileBounds),
+        Assert.Equal((false, profileBounds),
             ProfileService.ResolveLaunchOverrides(videoProfile, "dQw4w9WgXcQ", player));
-        Assert.Equal((true, true, playerBounds),
+        Assert.Equal((true, playerBounds),
             ProfileService.ResolveLaunchOverrides(videoProfile, "otherVideo1", player));
-        Assert.Equal((true, true, playerBounds),
+        Assert.Equal((true, playerBounds),
             ProfileService.ResolveLaunchOverrides(null, "dQw4w9WgXcQ", player));
 
         var partialProfile = new Profile
@@ -281,10 +277,9 @@ public class ProfileServiceTests
             Name = "Partial",
             Url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
             Topmost = false,
-            FadeEnabled = null,
             Bounds = null,
         };
-        Assert.Equal((false, true, playerBounds),
+        Assert.Equal((false, playerBounds),
             ProfileService.ResolveLaunchOverrides(partialProfile, "dQw4w9WgXcQ", player));
 
         var playlistProfile = new Profile
@@ -292,12 +287,11 @@ public class ProfileServiceTests
             Name = "Playlist",
             Url = "https://www.youtube.com/playlist?list=PL0123456789",
             Topmost = false,
-            FadeEnabled = false,
             Bounds = profileBounds,
         };
-        Assert.Equal((false, false, profileBounds),
+        Assert.Equal((false, profileBounds),
             ProfileService.ResolveLaunchOverrides(playlistProfile, "firstItem01", player, "PL0123456789"));
-        Assert.Equal((true, true, playerBounds),
+        Assert.Equal((true, playerBounds),
             ProfileService.ResolveLaunchOverrides(playlistProfile, "firstItem01", player, "PL_OTHER"));
     }
 

@@ -57,32 +57,6 @@ public class ThemeCatalogTests
         Assert.Equal(expected, ThemeCatalog.IsValidHex(input));
     }
 
-    [Theory]
-    [InlineData("cyan", "#2BAED0")]
-    [InlineData("violet", "#9E84F0")]
-    [InlineData("green", "#2DB57F")]
-    [InlineData("amber", "#D69A2E")]
-    [InlineData("bogus", "#2BAED0")]
-    public void Legacy_accent_keys_map_to_hex_seed_values(string legacyAccent, string expected)
-    {
-        Assert.Equal(expected, ThemeCatalog.AccentColorForLegacyAccent(legacyAccent));
-    }
-
-    [Theory]
-    [InlineData(700, "short")]
-    [InlineData(1200, "normal")]
-    [InlineData(2200, "long")]
-    [InlineData(1500, "short")]
-    [InlineData(2500, "normal")]
-    [InlineData(4000, "long")]
-    [InlineData(777, "normal")]
-    public void Fade_delay_preset_maps_existing_millisecond_values(int milliseconds, string expected)
-    {
-        Assert.Equal(expected, ThemeCatalog.FadeDelayPresetForMilliseconds(milliseconds));
-        Assert.Equal(expected switch { "short" => 700, "long" => 2200, _ => 1200 },
-            ThemeCatalog.FadeDelayMillisecondsForPreset(expected));
-    }
-
     // --- Visual token sets: radii + native corner mode (docs/Theme_Preset_Differences.md) ---
 
     private static IEnumerable<double> AllRadii(ThemeRadii r) =>
@@ -201,6 +175,20 @@ public class ThemeCatalogTests
         }
     }
 
+    // --- review 2026-11-29 (M-11): menu/combo highlights and the scrollbar thumb are SurfaceHover
+    // on SurfaceBase and were only 1.19-1.47:1, hard to see. The hover fill must stand out. ---
+
+    [Theory]
+    [MemberData(nameof(PresetIds))]
+    public void Hover_surface_stands_out_from_the_base_surface(string presetId)
+    {
+        var p = ThemeCatalog.PresetFor(presetId).Palette;
+        var ratio = ThemeColors.ContrastRatio(
+            ThemeColors.ParseColor(p.SurfaceHover), ThemeColors.ParseColor(p.SurfaceBase));
+        Assert.True(ratio >= 1.5,
+            $"{presetId}: SurfaceHover ({p.SurfaceHover}) on SurfaceBase ({p.SurfaceBase}) is only {ratio:F2}:1.");
+    }
+
     // --- TG-2 / TG-10: exact-value gates (docs/Theme_Preset_Differences.md) ---
     // These pin the spec's target tables as HARDCODED literals, NOT derived from the catalog. The
     // existing XamlInvariantTests seed test only proves Colors.xaml ↔ catalog consistency; changing
@@ -230,7 +218,7 @@ public class ThemeCatalogTests
         activeOpacity: 1.0, idleOpacity: 1.0, DwmCornerMode.Default,
         new ThemePalette(
             AppBackground: "#050609", SurfaceBase: "#0B0E12", SurfaceRaised: "#12161D",
-            SurfaceHover: "#1B212C", BorderSubtle: "#1F2733", BorderStrong: "#2E394A",
+            SurfaceHover: "#2D3447", BorderSubtle: "#1F2733", BorderStrong: "#2E394A",
             TextPrimary: "#F4F7FA", TextSecondary: "#9AA2AD", Danger: "#E45D75"),
         new ThemeRadii(
             PopoutFrame: 2, Button: 3, IconButton: 3, Input: 3,
@@ -242,7 +230,7 @@ public class ThemeCatalogTests
         activeOpacity: 0.94, idleOpacity: 0.86, DwmCornerMode.SmallRound,
         new ThemePalette(
             AppBackground: "#120E0B", SurfaceBase: "#1B1510", SurfaceRaised: "#231C15",
-            SurfaceHover: "#2E241C", BorderSubtle: "#231C15", BorderStrong: "#3E3226",
+            SurfaceHover: "#41342A", BorderSubtle: "#231C15", BorderStrong: "#3E3226",
             TextPrimary: "#F5EFE6", TextSecondary: "#B5A895", Danger: "#E8564C"),
         new ThemeRadii(
             PopoutFrame: 12, Button: 8, IconButton: 8, Input: 8,
@@ -254,7 +242,7 @@ public class ThemeCatalogTests
         activeOpacity: 0.82, idleOpacity: 0.72, DwmCornerMode.Round,
         new ThemePalette(
             AppBackground: "#070C14", SurfaceBase: "#0E1726", SurfaceRaised: "#162338",
-            SurfaceHover: "#243652", BorderSubtle: "#18263C", BorderStrong: "#263B59",
+            SurfaceHover: "#283751", BorderSubtle: "#18263C", BorderStrong: "#263B59",
             TextPrimary: "#F2F6FC", TextSecondary: "#94A6C0", Danger: "#E45D75"),
         new ThemeRadii(
             PopoutFrame: 22, Button: 12, IconButton: 12, Input: 12,

@@ -18,7 +18,7 @@ public class ProfilePlaybackTests
         var settings = new AppSettings { Profiles = [profile] };
         settings.Player.FocusedPresentation = false;
         main.ReplaceSettingsForTests(settings);
-        var player = new PlayerWindow(null!, Watch(FirstId), false, null, 960, 540, true,
+        var player = new PlayerWindow(null!, Watch(FirstId), false, null, 960, 540,
                                       presentation: PopoutPresentation.Focused);
         main.AttachPlayerForTests(player);
         main.ShowSourcePlaceholder(true);
@@ -87,13 +87,6 @@ public class ProfilePlaybackTests
     });
 
     [Fact]
-    public void Retarget_should_apply_the_saved_Fade_override() => StaTestThread.Invoke(() =>
-    {
-        var (_, player) = Open(new Profile { Name = "No Fade", Url = Watch(SecondId), FadeEnabled = false });
-        Assert.False(((ToggleButton)player.FindName("FadeToggle")).IsChecked);
-    });
-
-    [Fact]
     public void Retarget_without_profile_bounds_keeps_the_popout_where_the_user_put_it() => StaTestThread.Invoke(() =>
     {
         var profile = new Profile { Name = "No bounds", Url = Watch(SecondId) };
@@ -102,7 +95,7 @@ public class ProfilePlaybackTests
         settings.Player.FocusedPresentation = false;
         settings.Player.Placement = new PlacementData { X = 444, Y = 333, Width = 960, Height = 540 };
         main.ReplaceSettingsForTests(settings);
-        var player = new PlayerWindow(null!, Watch(FirstId), false, null, 960, 540, true,
+        var player = new PlayerWindow(null!, Watch(FirstId), false, null, 960, 540,
                                       presentation: PopoutPresentation.Focused);
         main.AttachPlayerForTests(player);
         main.ShowSourcePlaceholder(true);

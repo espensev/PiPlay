@@ -23,7 +23,7 @@ Theme changes do not select playback presentation/mode, placement, Pin, profile,
 | `AppBackground` | `#050609` | `#120E0B` | `#070C14` |
 | `SurfaceBase` | `#0B0E12` | `#1B1510` | `#0E1726` |
 | `SurfaceRaised` | `#12161D` | `#231C15` | `#162338` |
-| `SurfaceHover` | `#1B212C` | `#2E241C` | `#243652` |
+| `SurfaceHover` | `#2D3447` | `#41342A` | `#283751` |
 | `BorderSubtle` / `BorderStrong` | `#1F2733` / `#2E394A` | `#231C15` / `#3E3226` | `#18263C` / `#263B59` |
 | `TextPrimary` / `TextSecondary` | `#F4F7FA` / `#9AA2AD` | `#F5EFE6` / `#B5A895` | `#F2F6FC` / `#94A6C0` |
 | `Danger` | `#E45D75` | `#E8564C` | `#E45D75` |
@@ -54,4 +54,4 @@ Offered accents are crimson `#E24A5B`, cyan `#2BAED0`, steel-blue `#3F84C0`, ste
 
 Schema `5` persists theme ID, accent, intensity, fade/corner/opacity overrides, active profile, profile accents, and presentation (upgrading schema `3` and `4` unlocks legacy `FadeEnabled = false` and `StripAutoHide = false` locks). Null overrides mean “use the preset.” Preset preview applies to open surfaces; **Done** commits, and any other dismissal restores the prior state. (`AppSettings`, `ThemeSettingsWriter`, `ThemePreferenceResolver`, `SettingsWindow`.)
 
-The schema 3/4 upgrade also resets a manually disabled strip auto-hide setting. Selecting that setting again on schema 5 preserves it.
+The schema 3/4 upgrade also resets a manually disabled strip auto-hide setting. Selecting that setting again on schema 5 preserves it. The legacy player mirror fields (`pinAccent`, `fadeIdleDelayMs`, the opacities, `stripAutoHide`) are read once from the raw file during the no-theme-block seed and dropped on the next save; unknown keys in an old file are dropped the same way.

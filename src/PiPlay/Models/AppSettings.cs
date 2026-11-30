@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using PiPlay.Theme;
 
 namespace PiPlay.Models;
@@ -12,9 +10,8 @@ namespace PiPlay.Models;
 public sealed class AppSettings
 {
     /// <summary>
-    /// Schema 3 theme persistence rule: null theme behavior values mean "use the preset default".
-    /// Schema ≤2 wrote theme blocks whose nulls meant "fall back to the legacy Player fields",
-    /// so SettingsService backfills those nulls from Player once on first load.
+    /// Null theme behavior values mean "use the preset default". SettingsService seeds a theme
+    /// block once for files saved before the theme model existed (no theme block present).
     /// </summary>
     public const int CurrentSchemaVersion = 5;
 
@@ -32,9 +29,6 @@ public sealed class AppSettings
     public ThemeSettings Theme { get; set; } = new();
     public List<Profile> Profiles { get; set; } = new();
     public string? ActiveProfileName { get; set; }
-
-    [JsonExtensionData]
-    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public sealed class WindowSettings
@@ -55,44 +49,6 @@ public sealed class PlayerSettings
     /// <see cref="Profile.Presentation"/> can override it per launch (REQ-PROFILE-01).
     /// </summary>
     public bool FocusedPresentation { get; set; }
-
-    /// <summary>
-    /// Fade the Popout Player controls when idle (spec 11, Phase 2). On by default;
-    /// when off the chrome strip stays visible exactly as in the MVP.
-    /// </summary>
-    public bool FadeEnabled { get; set; } = true;
-    public string PinAccent { get; set; } = "cyan";
-    public string FadeAccent { get; set; } = "cyan";
-    public int FadeIdleDelayMs { get; set; } = 1200;
-
-    /// <summary>
-    /// Whole-window opacity the Popout Player eases to when idle (spec 7.3, Phase 4). 1.0 = no
-    /// idle fade (the default); a missing value deserializes to 1.0, so existing settings.json
-    /// files keep today's look. Sanitized by <see cref="Services.WindowOpacityPolicy.Normalize"/>:
-    /// values outside 0.1–1.0 reset to 1.0; 0.1–0.45 is the hand-edit unlock range (the UI slider
-    /// floors at 0.45).
-    /// </summary>
-    public double IdleWindowOpacity { get; set; } = 1.0;
-
-    /// <summary>
-    /// Whole-window opacity of the Popout Player while active (spec 7.3, Phase 4 — the "Active"
-    /// slider; the user's opaque reference look is this at 1.0). Same default, back-compat, and
-    /// sanitization rules as <see cref="IdleWindowOpacity"/>.
-    /// </summary>
-    public double ConstantWindowOpacity { get; set; } = 1.0;
-
-    /// <summary>
-    /// Auto-hide the Popout Player's chrome strip (spec 7.2): an idle-faded strip also
-    /// height-collapses so the video fills the window; hovering the top edge reveals it. Shares
-    /// the controls-fade idle source, so it only engages while <see cref="FadeEnabled"/> is on.
-    /// On by default so the Popout blends seamlessly unless overridden.
-    /// </summary>
-    public bool StripAutoHide { get; set; } = true;
-    public int LastWidth { get; set; } = 960;
-    public int LastHeight { get; set; } = 540;
-
-    [JsonExtensionData]
-    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public sealed class ThemeSettings
@@ -131,19 +87,4 @@ public sealed class ThemeSettings
 
     /// <inheritdoc cref="StripAutoHide"/>
     public double? IdleWindowOpacity { get; set; }
-
-    [JsonExtensionData]
-    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
-
-    public static ThemeSettings FromLegacy(PlayerSettings player) => new()
-    {
-        AccentColor = ThemeCatalog.AccentColorForLegacyAccent(player.PinAccent),
-        FadeDelayPreset = ThemeCatalog.FadeDelayPresetForMilliseconds(player.FadeIdleDelayMs),
-        // The legacy behavior values become EXPLICIT overrides at seed time, so the resolver's
-        // preset-default fallback (docs/Theme_Preset_Differences.md) can never change a migrated user's
-        // configured look. Callers sanitize Player before seeding, so these are normalized.
-        StripAutoHide = player.StripAutoHide,
-        ActiveWindowOpacity = player.ConstantWindowOpacity,
-        IdleWindowOpacity = player.IdleWindowOpacity,
-    };
 }

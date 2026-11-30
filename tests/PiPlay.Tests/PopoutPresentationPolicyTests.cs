@@ -35,20 +35,4 @@ public class PopoutPresentationPolicyTests
             PopoutPresentationPolicy.ResolveEffectivePresentation(profilePresentation, globalFocused));
     }
 
-    [Theory]
-    [InlineData("focused", "vid00000001", "vid00000001", "focused")]
-    [InlineData("standard", "vid00000001", "vid00000001", "standard")]
-    [InlineData(" FOCUSED ", "vid00000001", "vid00000001", "focused")]
-    [InlineData("focused", "vid00000001", "vid00000002", null)]
-    [InlineData("focused", null, "vid00000001", null)]
-    [InlineData("focused", "vid00000001", null, null)]
-    [InlineData("focused", "vid00000001", "", null)]
-    [InlineData(null, "vid00000001", "vid00000001", null)]
-    [InlineData("unknown", "vid00000001", "vid00000001", null)]
-    public void ResolveProfileOverride_applies_only_to_the_profiles_own_video(
-        string? presentation, string? profileVideoId, string? targetVideoId, string? expected)
-    {
-        Assert.Equal(expected,
-            PopoutPresentationPolicy.ResolveProfileOverride(presentation, profileVideoId, targetVideoId));
-    }
 }

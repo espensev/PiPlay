@@ -18,7 +18,7 @@
   <Color x:Key="AppBackgroundColor">#FF050609</Color>
   <Color x:Key="SurfaceBaseColor">#FF0B0E12</Color>
   <Color x:Key="SurfaceRaisedColor">#FF12161D</Color>
-  <Color x:Key="SurfaceHoverColor">#FF1B212C</Color>
+  <Color x:Key="SurfaceHoverColor">#FF2D3447</Color>
   <Color x:Key="BorderSubtleColor">#FF1F2733</Color>
   <Color x:Key="BorderStrongColor">#FF2E394A</Color>
   <Color x:Key="TextPrimaryColor">#FFF4F7FA</Color>

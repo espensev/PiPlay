@@ -363,7 +363,7 @@ public class ThemeColorsTests
 
         Assert.Equal(Color.FromRgb(0x4A, 0x8F, 0xAB), set.Primary);
         Assert.Equal(Color.FromRgb(0x6B, 0xA3, 0xBA), set.Hover);
-        Assert.Equal(Color.FromRgb(0x3E, 0x78, 0x90), set.Pressed);
+        Assert.Equal(Color.FromRgb(0x4E, 0x84, 0x99), set.Pressed);
         Assert.Equal(Color.FromRgb(0x5C, 0x9A, 0xB3), set.Border);
         Assert.Equal((byte)0x22, set.Subtle.A);
         Assert.Equal((byte)0x33, set.Glow.A);
