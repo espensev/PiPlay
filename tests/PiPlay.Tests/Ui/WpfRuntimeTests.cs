@@ -1002,24 +1002,6 @@ public class WpfRuntimeTests : IDisposable
     });
 
     [Fact]
-    public void PlayerWindow_settings_button_raises_one_request_without_owning_settings() => StaTestThread.Invoke(() =>
-    {
-        var w = new PlayerWindow(
-            environment: null!,
-            url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-            topmost: false,
-            placement: null,
-            defaultWidth: 960,
-            defaultHeight: 540);
-        var requests = 0;
-        w.SettingsRequested += (_, _) => requests++;
-
-        ((Button)w.FindName("SettingsButton")!).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-
-        Assert.Equal(1, requests);
-    });
-
-    [Fact]
     public void Existing_settings_dialog_is_raised_above_a_pinned_repeat_requester() => StaTestThread.Invoke(() =>
     {
         var source = new MainWindow();

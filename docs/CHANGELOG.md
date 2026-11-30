@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The video Popout's top bar dropped its Save and Settings buttons; both remain in the Focused overlay, and the top bar keeps more room for the video title.
+- The corner choices are Theme, Square and Round; the Small option is gone, and a saved Small corner now follows the theme.
+
 - Wording was cleaned up throughout: the Settings tab is just "Popout", saving a profile is always "Save as profile", "Clear active profile" became "Deselect profile", the profile list explains that selecting a profile opens it, the accent intensity tooltip no longer overstates what the dial does, "Auto-hide timing" became "Hide delay", theme cards no longer show an opacity percentage the Popout does not rest at, the Popout's Fade tooltip states the next action, and the picker's recovery button says "Restore previous color". The "PLAYING IN VIDEO POPOUT" badge above the card title is gone; the title already says it.
 - Reset app state now asks for confirmation with a red, clearly destructive button, matching what it does (it deletes every saved profile).
 - In the profile dialogs, validation messages now sit directly under the field they concern, clear as soon as you change that field, move focus back to it, and are read out by screen readers.

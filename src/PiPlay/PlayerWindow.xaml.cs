@@ -603,9 +603,6 @@ public partial class PlayerWindow : Window
         UpdatePopoutEdgeBorder();
     }
 
-    private void SaveProfileButton_Click(object sender, RoutedEventArgs e) =>
-        SaveProfileRequested?.Invoke(this, EventArgs.Empty);
-
     private void PresentationToggle_CheckedChanged(object sender, RoutedEventArgs e)
     {
         if (_seedingToggleState) return;
@@ -950,9 +947,6 @@ public partial class PlayerWindow : Window
     internal string ExpandToolTipForTests => (string)ExpandButton.ToolTip;
 
     // --- Controls fade (spec 7.1) ---
-
-    private void SettingsButton_Click(object sender, RoutedEventArgs e) =>
-        SettingsRequested?.Invoke(this, EventArgs.Empty);
 
     private void FadeToggle_CheckedChanged(object sender, RoutedEventArgs e)
     {
