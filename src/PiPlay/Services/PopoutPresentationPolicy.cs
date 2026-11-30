@@ -51,17 +51,5 @@ public static class PopoutPresentationPolicy
             _ => globalFocused ? PopoutPresentation.Focused : PopoutPresentation.Standard,
         };
 
-    /// <summary>
-    /// Scope a profile presentation override to that profile's own concrete video. A stale profile
-    /// selection, playlist-only profile, or unrelated target falls back to the global preference.
-    /// </summary>
-    public static string? ResolveProfileOverride(
-        string? profilePresentation, string? profileVideoId, string? targetVideoId)
-    {
-        var normalized = NormalizeProfilePresentation(profilePresentation);
-        if (normalized is null || string.IsNullOrEmpty(targetVideoId)) return null;
-        return string.Equals(profileVideoId, targetVideoId, StringComparison.Ordinal)
-            ? normalized
-            : null;
-    }
+    // ResolveProfileOverride (review L-42) was removed: it had no production caller.
 }

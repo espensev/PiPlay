@@ -21,6 +21,5 @@ public sealed class Profile
     public string? AccentColor { get; set; }
 
     public bool? Topmost { get; set; }
-    public bool? FadeEnabled { get; set; }
     public PlacementData? Bounds { get; set; }
 }

@@ -102,7 +102,7 @@ public static class ThemeCatalog
 {
     public const string DefaultThemeId = "sharp-dark";
     // The sharp-dark accent is the current shell cyan, so a fresh install and the migrated legacy
-    // "cyan" seed land on the same value (AccentColorForLegacyAccent("cyan")). Every offered accent
+    // "cyan" seed land on the same value. Every offered accent
     // is bright enough to read as an on-dark glyph and to carry the dark AccentButton text — the
     // XamlInvariantTests "Theme accent palette is readable" theory gates this.
     public const string DefaultAccentColor = "#2BAED0";
@@ -364,23 +364,6 @@ public static class ThemeCatalog
     {
         var normalized = NormalizeFadeDelayPreset(preset);
         return PlayerAppearancePolicy.FadeDelayOptions.First(o => o.Key == normalized).Milliseconds;
-    }
-
-    public static string FadeDelayPresetForMilliseconds(int milliseconds)
-    {
-        var normalized = PlayerAppearancePolicy.NormalizeFadeIdleDelayMs(milliseconds);
-        return PlayerAppearancePolicy.FadeDelayOptionFor(normalized).Key;
-    }
-
-    public static string AccentColorForLegacyAccent(string? key)
-    {
-        return PlayerAppearancePolicy.NormalizeAccent(key) switch
-        {
-            "violet" => "#9E84F0",
-            "green" => "#2DB57F",
-            "amber" => "#D69A2E",
-            _ => DefaultAccentColor,
-        };
     }
 
     public static ThemePreset PresetFor(string? id)

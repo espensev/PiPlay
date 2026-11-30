@@ -351,7 +351,7 @@ internal static class Program
         double width = 1180, double height = 760, Action<Hosted>? after = null)
     {
         settings ??= Settings();
-        ThemeResourceApplier.Apply(Application.Current.Resources, settings.Theme, settings.Player);
+        ThemeResourceApplier.Apply(Application.Current.Resources, settings.Theme);
         var window = new MainWindow(settings)
         {
             WindowStartupLocation = WindowStartupLocation.Manual,
@@ -378,13 +378,13 @@ internal static class Program
     {
         settings ??= Settings();
         var s = settings.Theme;
-        ThemeResourceApplier.Apply(Application.Current.Resources, s, settings.Player);
+        ThemeResourceApplier.Apply(Application.Current.Resources, s);
         var dialog = new SettingsWindow(
             isBrowserReady: browserReady,
             clearBrowserDataUnavailableHint: null,
             themeId: s.ThemeId,
             accentColor: ProfileAccentService.ResolvedAccentColor(settings, s.AccentColor),
-            fadeIdleDelayMs: ThemeCatalog.FadeDelayMillisecondsForPreset(s.FadeDelayPreset),
+            fadeDelayPreset: s.FadeDelayPreset,
             activeOpacityOverride: s.ActiveWindowOpacity,
             idleOpacityOverride: s.IdleWindowOpacity,
             stripAutoHideOverride: s.StripAutoHide,
@@ -416,7 +416,7 @@ internal static class Program
     {
         settings ??= Settings();
         var s = settings.Theme;
-        ThemeResourceApplier.Apply(Application.Current.Resources, s, settings.Player);
+        ThemeResourceApplier.Apply(Application.Current.Resources, s);
         var window = new PlayerWindow(
             null!,                      // the environment is only used once a navigation starts; nothing navigates here
             "about:blank",
@@ -424,13 +424,12 @@ internal static class Program
             placement: null,
             (int)width,
             (int)height,
-            fadeEnabled: true,
             accentColor: ProfileAccentService.ResolvedAccentColor(settings, s.AccentColor),
-            fadeIdleDelayMs: ThemeCatalog.FadeDelayMillisecondsForPreset(s.FadeDelayPreset),
+            fadeDelayMs: ThemeCatalog.FadeDelayMillisecondsForPreset(s.FadeDelayPreset),
             null,
-            constantWindowOpacity: ThemePreferenceResolver.ActiveWindowOpacity(s, settings.Player),
-            idleWindowOpacity: ThemePreferenceResolver.IdleWindowOpacity(s, settings.Player),
-            stripAutoHide: ThemePreferenceResolver.StripAutoHide(s, settings.Player),
+            constantWindowOpacity: ThemePreferenceResolver.ActiveWindowOpacity(s),
+            idleWindowOpacity: ThemePreferenceResolver.IdleWindowOpacity(s),
+            stripAutoHide: ThemePreferenceResolver.StripAutoHide(s),
             dwmCornerMode: ThemePreferenceResolver.DwmCorners(s),
             popoutCornerRadiusDip: ThemePreferenceResolver.Radii(s).PopoutFrame,
             presentation: PopoutPresentation.Standard)

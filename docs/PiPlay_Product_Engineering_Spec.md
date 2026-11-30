@@ -108,7 +108,7 @@ All normal-page JavaScript belongs in `YouTubeDomBridge`. Host requests are exac
 
 ### 12.6 SettingsService
 
-Schema `5`, sanitization/migration/recovery, atomic persistence (upgrading schema `3` and `4` unlocks legacy `FadeEnabled = false` and `StripAutoHide = false` locks). Corrupt `settings.json` is quarantined with a timestamp; quarantines older than 30 days are deleted. (`SettingsService`, `SettingsServiceTests`.)
+Schema `5`, sanitization/migration/recovery, atomic persistence. Migration is one presence-based seed — a file saved before the theme model (no `theme` block) gets one derived from the legacy player values, which are then dropped from the file — plus the schema `3`/`4` unlock (fade is always on from schema 5, and a manually disabled strip auto-hide is cleared). Corrupt `settings.json` is quarantined with a timestamp; quarantines older than 30 days are deleted. (`SettingsService`, `SettingsServiceTests`.)
 
 ## 13. Video Popout lifecycle
 
@@ -176,7 +176,7 @@ Popout Expand (maximize) covers exactly its monitor, taskbar included, with no w
 
 ## 17. Profiles and appearance ownership
 
-Profiles contain a name, URL, optional mode/presentation/accent/Pin/Fade values, and placement. Non-null profile fields override global values; unset fields inherit. Quick-saving a new profile auto-seeds a distinct curated accent (`ProfileAccentService.PickDistinctProfileAccent`), active profiles can be cleared to return to global settings, and Popout launches apply matching profile `Topmost`, `FadeEnabled`, and `Bounds` overrides (`ProfileService.ResolveLaunchOverrides`). Duplicate names prompt overwrite/rename, URLs validate, and broken values fail gracefully. A profile's pin applies to Popout launches only; the main window keeps its own Pin regardless of the active profile. Quick-save captures Pin and placement from the live Popout when one is open; without one a new profile leaves both unset and an overwrite keeps its own saved values. (`ProfileService`, `ProfileAccentService`, `ProfileServiceTests`, `ProfileAccentServiceTests`.)
+Profiles contain a name, URL, optional presentation/accent/Pin values, and placement. Non-null profile fields override global values; unset fields inherit. Quick-saving a new profile auto-seeds a distinct curated accent (`ProfileAccentService.PickDistinctProfileAccent`), active profiles can be cleared to return to global settings, and Popout launches apply matching profile `Topmost` and `Bounds` overrides (`ProfileService.ResolveLaunchOverrides`). Duplicate names prompt overwrite/rename, URLs validate, and broken values fail gracefully. A profile's pin applies to Popout launches only; the main window keeps its own Pin regardless of the active profile. Quick-save captures Pin and placement from the live Popout when one is open; without one a new profile leaves both unset and an overwrite keeps its own saved values. (`ProfileService`, `ProfileAccentService`, `ProfileServiceTests`, `ProfileAccentServiceTests`.)
 
 ## 18. Logging
 

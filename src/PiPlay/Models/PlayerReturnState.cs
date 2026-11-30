@@ -39,8 +39,5 @@ public sealed class PlayerReturnState
 
     public bool Topmost { get; set; }
 
-    /// <summary>Whether controls fade was enabled when the player closed (persisted for next popout).</summary>
-    public bool FadeEnabled { get; set; }
-
     public PlacementData? Placement { get; set; }
 }

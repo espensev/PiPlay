@@ -47,7 +47,6 @@ public static class ProfileService
             ? existing.AccentColor
             : NormalizeAccentForStorage(defaultAccentColor),
         Topmost = topmost ?? existing?.Topmost,
-        FadeEnabled = existing?.FadeEnabled,
         Bounds = existing is not null
             ? (defaultBounds ?? existing.Bounds)
             : defaultBounds,
@@ -73,12 +72,12 @@ public static class ProfileService
     }
 
     /// <summary>
-    /// Resolve per-profile Popout launch overrides (<see cref="Profile.Topmost"/>,
-    /// <see cref="Profile.FadeEnabled"/>, and <see cref="Profile.Bounds"/>) when the active profile's
-    /// target video or playlist matches the popout launch target, falling back per field to the
-    /// global <paramref name="player"/> defaults (REQ-PROFILE-01).
+    /// Resolve per-profile Popout launch overrides (<see cref="Profile.Topmost"/> and
+    /// <see cref="Profile.Bounds"/>) when the active profile's target video or playlist matches
+    /// the popout launch target, falling back per field to the global <paramref name="player"/>
+    /// defaults (REQ-PROFILE-01).
     /// </summary>
-    public static (bool Topmost, bool FadeEnabled, PlacementData? Placement) ResolveLaunchOverrides(
+    public static (bool Topmost, PlacementData? Placement) ResolveLaunchOverrides(
         Profile? activeProfile,
         string? targetVideoId,
         PlayerSettings player,
@@ -89,11 +88,10 @@ public static class ProfileService
         {
             return (
                 activeProfile!.Topmost ?? player.Topmost,
-                activeProfile.FadeEnabled ?? player.FadeEnabled,
                 activeProfile.Bounds ?? player.Placement);
         }
 
-        return (player.Topmost, player.FadeEnabled, player.Placement);
+        return (player.Topmost, player.Placement);
     }
 
     /// <summary>Insert or overwrite a profile by name (case-insensitive), keeping its list position

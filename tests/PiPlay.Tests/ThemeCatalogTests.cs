@@ -57,32 +57,6 @@ public class ThemeCatalogTests
         Assert.Equal(expected, ThemeCatalog.IsValidHex(input));
     }
 
-    [Theory]
-    [InlineData("cyan", "#2BAED0")]
-    [InlineData("violet", "#9E84F0")]
-    [InlineData("green", "#2DB57F")]
-    [InlineData("amber", "#D69A2E")]
-    [InlineData("bogus", "#2BAED0")]
-    public void Legacy_accent_keys_map_to_hex_seed_values(string legacyAccent, string expected)
-    {
-        Assert.Equal(expected, ThemeCatalog.AccentColorForLegacyAccent(legacyAccent));
-    }
-
-    [Theory]
-    [InlineData(700, "short")]
-    [InlineData(1200, "normal")]
-    [InlineData(2200, "long")]
-    [InlineData(1500, "short")]
-    [InlineData(2500, "normal")]
-    [InlineData(4000, "long")]
-    [InlineData(777, "normal")]
-    public void Fade_delay_preset_maps_existing_millisecond_values(int milliseconds, string expected)
-    {
-        Assert.Equal(expected, ThemeCatalog.FadeDelayPresetForMilliseconds(milliseconds));
-        Assert.Equal(expected switch { "short" => 700, "long" => 2200, _ => 1200 },
-            ThemeCatalog.FadeDelayMillisecondsForPreset(expected));
-    }
-
     // --- Visual token sets: radii + native corner mode (docs/Theme_Preset_Differences.md) ---
 
     private static IEnumerable<double> AllRadii(ThemeRadii r) =>

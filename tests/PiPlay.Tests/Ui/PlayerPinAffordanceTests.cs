@@ -11,8 +11,7 @@ public class PlayerPinAffordanceTests : IDisposable
 {
     private static PlayerWindow NewPlayer(bool topmost) =>
         new(environment: null!, url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-            topmost: topmost, placement: null, defaultWidth: 960, defaultHeight: 540,
-            fadeEnabled: true);
+            topmost: topmost, placement: null, defaultWidth: 960, defaultHeight: 540);
 
     [Fact]
     public void Native_popout_pin_names_the_action_for_initial_and_toggled_states() =>

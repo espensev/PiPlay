@@ -36,13 +36,7 @@ public class SettingsServiceTests : IDisposable
         Assert.Equal("https://www.youtube.com/", settings.LastUrl);
         Assert.False(settings.AutoPopout);
         Assert.Null(settings.ActiveProfileName);
-        Assert.Equal("cyan", settings.Player.PinAccent);
-        Assert.Equal("cyan", settings.Player.FadeAccent);
-        Assert.Equal(1200, settings.Player.FadeIdleDelayMs);
-        Assert.Equal(1.0, settings.Player.IdleWindowOpacity);
-        Assert.Equal(1.0, settings.Player.ConstantWindowOpacity);
         Assert.False(settings.Player.FocusedPresentation);
-        Assert.True(settings.Player.StripAutoHide);
         Assert.Equal(ThemeCatalog.DefaultThemeId, settings.Theme.ThemeId);
         Assert.Equal(ThemeCatalog.DefaultAccentColor, settings.Theme.AccentColor);
         Assert.Equal(ThemeCatalog.DefaultFadeDelayPreset, settings.Theme.FadeDelayPreset);
@@ -63,13 +57,7 @@ public class SettingsServiceTests : IDisposable
             ActiveProfileName = "Lo-fi",
         };
         settings.Player.Topmost = true;
-        settings.Player.PinAccent = "green";
-        settings.Player.FadeAccent = "amber";
-        settings.Player.FadeIdleDelayMs = 2200;
-        settings.Player.IdleWindowOpacity = 0.62;
-        settings.Player.ConstantWindowOpacity = 0.85;
         settings.Player.FocusedPresentation = true;
-        settings.Player.StripAutoHide = true;
         settings.Profiles.Add(new Profile
         {
             Name = "Lo-fi",
@@ -84,13 +72,7 @@ public class SettingsServiceTests : IDisposable
         Assert.True(loaded.AutoPopout);
         Assert.Equal("Lo-fi", loaded.ActiveProfileName);
         Assert.True(loaded.Player.Topmost);
-        Assert.Equal("green", loaded.Player.PinAccent);
-        Assert.Equal("amber", loaded.Player.FadeAccent);
-        Assert.Equal(2200, loaded.Player.FadeIdleDelayMs);
-        Assert.Equal(0.62, loaded.Player.IdleWindowOpacity);
-        Assert.Equal(0.85, loaded.Player.ConstantWindowOpacity);
         Assert.True(loaded.Player.FocusedPresentation);
-        Assert.True(loaded.Player.StripAutoHide);
         Assert.Single(loaded.Profiles);
         Assert.Equal("Lo-fi", loaded.Profiles[0].Name);
         Assert.Equal("#A78BFA", loaded.Profiles[0].AccentColor);
@@ -101,9 +83,6 @@ public class SettingsServiceTests : IDisposable
     {
         var svc = new SettingsService(_path);
         var settings = new AppSettings();
-        settings.Player.PinAccent = "green";
-        settings.Player.FadeAccent = "amber";
-        settings.Player.FadeIdleDelayMs = 2200;
         settings.Theme = new ThemeSettings
         {
             ThemeId = "soft-glass",
@@ -118,9 +97,6 @@ public class SettingsServiceTests : IDisposable
         svc.Save(settings);
         var loaded = svc.Load();
 
-        Assert.Equal("green", loaded.Player.PinAccent);
-        Assert.Equal("amber", loaded.Player.FadeAccent);
-        Assert.Equal(2200, loaded.Player.FadeIdleDelayMs);
         Assert.Equal("soft-glass", loaded.Theme.ThemeId);
         Assert.Equal("#A78BFA", loaded.Theme.AccentColor);
         Assert.Equal("short", loaded.Theme.FadeDelayPreset);
@@ -170,10 +146,7 @@ public class SettingsServiceTests : IDisposable
         Assert.True(loaded.Theme.StripAutoHide);
         Assert.Equal(0.82, loaded.Theme.ActiveWindowOpacity);
         Assert.Equal(0.44, loaded.Theme.IdleWindowOpacity);
-        Assert.Equal(2200, ThemePreferenceResolver.FadeIdleDelayMs(loaded.Theme, loaded.Player));
-        Assert.True(ThemePreferenceResolver.StripAutoHide(loaded.Theme, loaded.Player));
-        Assert.Equal(0.82, ThemePreferenceResolver.ActiveWindowOpacity(loaded.Theme, loaded.Player));
-        Assert.Equal(0.44, ThemePreferenceResolver.IdleWindowOpacity(loaded.Theme, loaded.Player));
+        AssertEffective(loaded, "#2DB57F", 2200, 0.82, 0.44, stripAutoHide: true);
 
         svc.Save(loaded);
         using var doc = JsonDocument.Parse(File.ReadAllText(_path));
@@ -192,18 +165,18 @@ public class SettingsServiceTests : IDisposable
 
         var loaded = svc.Load();
 
-        Assert.Equal("#4D7EA8", ThemePreferenceResolver.AccentColor(loaded.Theme, loaded.Player));
-        Assert.Equal(700, ThemePreferenceResolver.FadeIdleDelayMs(loaded.Theme, loaded.Player));
-        Assert.False(ThemePreferenceResolver.StripAutoHide(loaded.Theme, loaded.Player));
-        Assert.Equal(0.6, ThemePreferenceResolver.ActiveWindowOpacity(loaded.Theme, loaded.Player));
-        Assert.Equal(0.4, ThemePreferenceResolver.IdleWindowOpacity(loaded.Theme, loaded.Player));
+        Assert.Equal("#4D7EA8", ThemePreferenceResolver.AccentColor(loaded.Theme));
+        Assert.Equal(700, ThemePreferenceResolver.FadeDelayMs(loaded.Theme));
+        Assert.False(ThemePreferenceResolver.StripAutoHide(loaded.Theme));
+        Assert.Equal(0.6, ThemePreferenceResolver.ActiveWindowOpacity(loaded.Theme));
+        Assert.Equal(0.4, ThemePreferenceResolver.IdleWindowOpacity(loaded.Theme));
     }
 
     [Fact]
     public void PascalCase_Theme_block_is_preserved_without_seeding_from_legacy_player()
     {
         File.WriteAllText(_path,
-            "{\"schemaVersion\":3,\"Player\":{\"PinAccent\":\"amber\",\"FadeIdleDelayMs\":4000}," +
+            "{\"schemaVersion\":3,\"Player\":{\"PinAccent\":\"amber\",\"FadeDelayMs\":4000}," +
             "\"Theme\":{\"ThemeId\":\"soft-glass\",\"AccentColor\":\"#A78BFA\",\"FadeDelayPreset\":\"short\"}}");
         var svc = new SettingsService(_path);
 
@@ -237,27 +210,6 @@ public class SettingsServiceTests : IDisposable
     }
 
     [Fact]
-    public void Schema2_theme_nulls_backfill_from_legacy_player_values()
-    {
-        // A PR #18-era (schema 2) file: theme block exists but its null behavior values meant
-        // "use the Player fields". The schema-3 upgrade must pin the OLD effective look as
-        // explicit overrides — never let preset defaults change a configured window.
-        File.WriteAllText(_path,
-            "{\"schemaVersion\":2,\"player\":{\"constantWindowOpacity\":0.8,\"idleWindowOpacity\":0.7," +
-            "\"stripAutoHide\":false},\"theme\":{\"themeId\":\"soft-glass\",\"accentColor\":\"#A78BFA\"}}");
-        var svc = new SettingsService(_path);
-
-        var loaded = svc.Load();
-
-        Assert.Equal(0.8, loaded.Theme.ActiveWindowOpacity);
-        Assert.Equal(0.7, loaded.Theme.IdleWindowOpacity);
-        Assert.False(loaded.Theme.StripAutoHide);
-        Assert.Equal(0.8, ThemePreferenceResolver.ActiveWindowOpacity(loaded.Theme, loaded.Player));
-        Assert.False(ThemePreferenceResolver.StripAutoHide(loaded.Theme, loaded.Player));
-        Assert.Equal(AppSettings.CurrentSchemaVersion, loaded.SchemaVersion);
-    }
-
-    [Fact]
     public void Schema3_theme_nulls_resolve_to_preset_defaults()
     {
         // Same content at schema 3: nulls are deliberate "follow the preset" values — a
@@ -273,27 +225,85 @@ public class SettingsServiceTests : IDisposable
         Assert.Null(loaded.Theme.IdleWindowOpacity);
         Assert.Null(loaded.Theme.StripAutoHide);
         var preset = ThemeCatalog.PresetFor("soft-glass");
-        Assert.Equal(preset.DefaultActiveWindowOpacity, ThemePreferenceResolver.ActiveWindowOpacity(loaded.Theme, loaded.Player));
-        Assert.Equal(preset.DefaultIdleWindowOpacity, ThemePreferenceResolver.IdleWindowOpacity(loaded.Theme, loaded.Player));
-        Assert.True(ThemePreferenceResolver.StripAutoHide(loaded.Theme, loaded.Player));
+        Assert.Equal(preset.DefaultActiveWindowOpacity, ThemePreferenceResolver.ActiveWindowOpacity(loaded.Theme));
+        Assert.Equal(preset.DefaultIdleWindowOpacity, ThemePreferenceResolver.IdleWindowOpacity(loaded.Theme));
+        Assert.True(ThemePreferenceResolver.StripAutoHide(loaded.Theme));
     }
 
     [Fact]
-    public void Unknown_settings_json_is_preserved_across_save()
+    public void Schema3_file_with_explicit_theme_keeps_its_effective_values()
     {
         File.WriteAllText(_path,
-            "{\"schemaVersion\":2,\"futureRoot\":{\"enabled\":true},\"player\":{\"pinAccent\":\"cyan\",\"futurePlayer\":42}," +
-            "\"theme\":{\"themeId\":\"sharp-dark\",\"accentColor\":\"#2D6F8F\",\"futureTheme\":\"kept\"}}");
+            "{\"schemaVersion\":3,\"player\":{\"fadeEnabled\":false,\"pinAccent\":\"amber\",\"fadeIdleDelayMs\":2500," +
+            "\"constantWindowOpacity\":0.9,\"idleWindowOpacity\":0.7,\"stripAutoHide\":true}," +
+            "\"theme\":{\"themeId\":\"minimal\",\"accentColor\":\"4d7ea8\",\"fadeDelayPreset\":\"long\"," +
+            "\"activeWindowOpacity\":0.6,\"idleWindowOpacity\":0.4}}");
         var svc = new SettingsService(_path);
 
         var loaded = svc.Load();
+
+        AssertEffective(loaded, "#4D7EA8", 2200, 0.6, 0.4,
+            stripAutoHide: ThemeCatalog.PresetFor("minimal").DefaultStripAutoHide);
+    }
+
+    [Fact]
+    public void Schema4_unlock_applies_and_keeps_the_rest_of_the_effective_values()
+    {
+        File.WriteAllText(_path,
+            "{\"schemaVersion\":4,\"player\":{\"fadeEnabled\":false,\"pinAccent\":\"violet\",\"fadeIdleDelayMs\":1500," +
+            "\"constantWindowOpacity\":0.8,\"idleWindowOpacity\":0.55,\"stripAutoHide\":false}," +
+            "\"theme\":{\"themeId\":\"sharp-dark\",\"accentColor\":\"9e84f0\",\"fadeDelayPreset\":\"short\"," +
+            "\"stripAutoHide\":false,\"activeWindowOpacity\":0.75,\"idleWindowOpacity\":0.5}}");
+        var svc = new SettingsService(_path);
+
+        var loaded = svc.Load();
+
+        // The documented 3/4 unlock resets a manually disabled strip auto-hide to the preset
+        // default; everything else the user configured keeps its effective value.
+        AssertEffective(loaded, "#9E84F0", 700, 0.75, 0.5,
+            stripAutoHide: ThemeCatalog.PresetFor("sharp-dark").DefaultStripAutoHide);
+    }
+
+    [Fact]
+    public void Current_schema_file_keeps_its_effective_values()
+    {
+        File.WriteAllText(_path,
+            "{\"schemaVersion\":5,\"player\":{\"topmost\":false,\"focusedPresentation\":true}," +
+            "\"theme\":{\"themeId\":\"soft-glass\",\"accentColor\":\"#A78BFA\",\"fadeDelayPreset\":\"normal\"," +
+            "\"stripAutoHide\":false,\"activeWindowOpacity\":0.62,\"idleWindowOpacity\":0.48}}");
+        var svc = new SettingsService(_path);
+
+        var loaded = svc.Load();
+
+        AssertEffective(loaded, "#A78BFA", 1200, 0.62, 0.48, stripAutoHide: false);
+        // A schema-5 file saves back without picking up any migration behavior.
+        svc.Save(loaded);
+        AssertEffective(svc.Load(), "#A78BFA", 1200, 0.62, 0.48, stripAutoHide: false);
+    }
+
+    [Fact]
+    public void Unknown_settings_json_keys_are_dropped_on_save()
+    {
+        // Retired keys (compactMode, profile mode, the legacy player mirrors) must not be
+        // carried forward forever: there is no extension data, so the next save drops them.
+        File.WriteAllText(_path,
+            "{\"schemaVersion\":5,\"futureRoot\":{\"enabled\":true},\"player\":{\"compactMode\":true,\"pinAccent\":\"cyan\",\"futurePlayer\":42}," +
+            "\"theme\":{\"themeId\":\"sharp-dark\",\"accentColor\":\"#2D6F8F\",\"futureTheme\":\"kept\"}," +
+            "\"profiles\":[{\"name\":\"P\",\"url\":\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\",\"mode\":\"compact\",\"fadeEnabled\":false}]}");
+        var svc = new SettingsService(_path);
+
+        var loaded = svc.Load();
+        Assert.Equal("sharp-dark", loaded.Theme.ThemeId);   // still loads fine
         svc.Save(loaded);
 
         using var doc = JsonDocument.Parse(File.ReadAllText(_path));
-        Assert.True(doc.RootElement.TryGetProperty("futureRoot", out var root));
-        Assert.True(root.GetProperty("enabled").GetBoolean());
-        Assert.Equal(42, doc.RootElement.GetProperty("player").GetProperty("futurePlayer").GetInt32());
-        Assert.Equal("kept", doc.RootElement.GetProperty("theme").GetProperty("futureTheme").GetString());
+        Assert.False(doc.RootElement.TryGetProperty("futureRoot", out _));
+        Assert.False(doc.RootElement.GetProperty("player").TryGetProperty("compactMode", out _));
+        Assert.False(doc.RootElement.GetProperty("player").TryGetProperty("pinAccent", out _));
+        Assert.False(doc.RootElement.GetProperty("player").TryGetProperty("futurePlayer", out _));
+        Assert.False(doc.RootElement.GetProperty("theme").TryGetProperty("futureTheme", out _));
+        Assert.False(doc.RootElement.GetProperty("profiles")[0].TryGetProperty("mode", out _));
+        Assert.False(doc.RootElement.GetProperty("profiles")[0].TryGetProperty("fadeEnabled", out _));
     }
 
     [Fact]
@@ -314,20 +324,17 @@ public class SettingsServiceTests : IDisposable
     public void Sanitize_repairs_out_of_range_values()
     {
         File.WriteAllText(_path,
-            "{\"schemaVersion\":0,\"lastUrl\":\"\",\"player\":{\"pinAccent\":\"hotpink\",\"fadeAccent\":\"\",\"fadeIdleDelayMs\":777,\"idleWindowOpacity\":5.0,\"constantWindowOpacity\":-0.5,\"lastWidth\":10,\"lastHeight\":10}}");
+            "{\"schemaVersion\":0,\"lastUrl\":\"\",\"player\":{\"fadeIdleDelayMs\":777,\"idleWindowOpacity\":5.0,\"constantWindowOpacity\":-0.5,\"lastWidth\":10,\"lastHeight\":10}}");
         var svc = new SettingsService(_path);
 
         var settings = svc.Load();
 
         Assert.Equal(AppSettings.CurrentSchemaVersion, settings.SchemaVersion);
         Assert.Equal("https://www.youtube.com/", settings.LastUrl);
-        Assert.Equal("cyan", settings.Player.PinAccent);
-        Assert.Equal("cyan", settings.Player.FadeAccent);
-        Assert.Equal(1200, settings.Player.FadeIdleDelayMs);
-        Assert.Equal(1.0, settings.Player.IdleWindowOpacity);
-        Assert.Equal(1.0, settings.Player.ConstantWindowOpacity);
-        Assert.Equal(960, settings.Player.LastWidth);
-        Assert.Equal(540, settings.Player.LastHeight);
+        // No theme block: the junk legacy values seed the theme and repair to safe levels there.
+        Assert.Equal(ThemeCatalog.DefaultFadeDelayPreset, settings.Theme.FadeDelayPreset);
+        Assert.Equal(1.0, settings.Theme.ActiveWindowOpacity);
+        Assert.Equal(1.0, settings.Theme.IdleWindowOpacity);
     }
 
     [Fact]
@@ -341,8 +348,12 @@ public class SettingsServiceTests : IDisposable
 
         var loaded = svc.Load();
 
-        Assert.Equal(0.25, loaded.Player.IdleWindowOpacity);
-        Assert.Equal(0.10, loaded.Player.ConstantWindowOpacity);
+        // No theme block: the hand-edited legacy values seed explicit theme overrides, which is
+        // what the window actually resolves.
+        Assert.Equal(0.25, loaded.Theme.IdleWindowOpacity);
+        Assert.Equal(0.10, loaded.Theme.ActiveWindowOpacity);
+        Assert.Equal(0.25, ThemePreferenceResolver.IdleWindowOpacity(loaded.Theme));
+        Assert.Equal(0.10, ThemePreferenceResolver.ActiveWindowOpacity(loaded.Theme));
     }
 
     [Fact]
@@ -433,9 +444,19 @@ public class SettingsServiceTests : IDisposable
         var loaded = svc.Load();
 
         Assert.Equal(AppSettings.CurrentSchemaVersion, loaded.SchemaVersion);
-        Assert.True(loaded.Player.FadeEnabled);
         Assert.Null(loaded.Theme.StripAutoHide);
-        Assert.True(ThemePreferenceResolver.StripAutoHide(loaded.Theme, loaded.Player));
-        Assert.Equal(1200, loaded.Player.FadeIdleDelayMs);
+        Assert.True(ThemePreferenceResolver.StripAutoHide(loaded.Theme));
+        Assert.Equal(1200, ThemePreferenceResolver.FadeDelayMs(loaded.Theme));
+    }
+
+    /// <summary>The effective look a window would paint (accent, fade delay, opacities, auto-hide).</summary>
+    private static void AssertEffective(
+        AppSettings loaded, string accent, int fadeDelayMs, double active, double idle, bool stripAutoHide)
+    {
+        Assert.Equal(accent, ThemePreferenceResolver.AccentColor(loaded.Theme));
+        Assert.Equal(fadeDelayMs, ThemePreferenceResolver.FadeDelayMs(loaded.Theme));
+        Assert.Equal(active, ThemePreferenceResolver.ActiveWindowOpacity(loaded.Theme));
+        Assert.Equal(idle, ThemePreferenceResolver.IdleWindowOpacity(loaded.Theme));
+        Assert.Equal(stripAutoHide, ThemePreferenceResolver.StripAutoHide(loaded.Theme));
     }
 }

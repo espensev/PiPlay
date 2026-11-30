@@ -4,9 +4,9 @@ using PiPlay.Theme;
 namespace PiPlay.Tests;
 
 /// <summary>
-/// Effective-behavior resolution (docs/Theme_Preset_Differences.md): preset default → explicit override →
-/// normalized. The raw-PlayerSettings fallback exists ONLY for the no-theme-block legacy path —
-/// ThemeSettings.FromLegacy copies legacy behavior values into explicit overrides at seed time.
+/// Effective-behavior resolution (docs/Theme_Preset_Differences.md): preset default → explicit
+/// override → normalized. Files without a theme block are seeded to explicit overrides at load
+/// (SettingsService), so the resolver only ever sees a real ThemeSettings.
 /// </summary>
 [Trait(TestCategories.Key, TestCategories.Logic)]
 public class ThemePreferenceResolverTests
@@ -14,15 +14,13 @@ public class ThemePreferenceResolverTests
     [Fact]
     public void Preset_defaults_apply_when_overrides_are_null()
     {
-        // A hand-edited "themeId": "soft-glass" with no overrides IS the translucent preset —
-        // the legacy player values must not leak through once a theme block exists.
+        // A hand-edited "themeId": "soft-glass" with no overrides IS the translucent preset.
         var theme = new ThemeSettings { ThemeId = "soft-glass" };
-        var player = new PlayerSettings { ConstantWindowOpacity = 0.9, IdleWindowOpacity = 0.7, StripAutoHide = false };
 
         var preset = ThemeCatalog.PresetFor("soft-glass");
-        Assert.Equal(preset.DefaultActiveWindowOpacity, ThemePreferenceResolver.ActiveWindowOpacity(theme, player));
-        Assert.Equal(preset.DefaultIdleWindowOpacity, ThemePreferenceResolver.IdleWindowOpacity(theme, player));
-        Assert.Equal(preset.DefaultStripAutoHide, ThemePreferenceResolver.StripAutoHide(theme, player));
+        Assert.Equal(preset.DefaultActiveWindowOpacity, ThemePreferenceResolver.ActiveWindowOpacity(theme));
+        Assert.Equal(preset.DefaultIdleWindowOpacity, ThemePreferenceResolver.IdleWindowOpacity(theme));
+        Assert.Equal(preset.DefaultStripAutoHide, ThemePreferenceResolver.StripAutoHide(theme));
         Assert.Equal("theme", ThemePreferenceResolver.CornerStyle(theme));
         Assert.Equal(preset.DwmCorners, ThemePreferenceResolver.DwmCorners(theme));
         Assert.Equal(preset.Radii, ThemePreferenceResolver.Radii(theme));
@@ -34,15 +32,17 @@ public class ThemePreferenceResolverTests
         var theme = new ThemeSettings
         {
             ThemeId = "soft-glass",
+            FadeDelayPreset = "long",
             ActiveWindowOpacity = 0.6,
             IdleWindowOpacity = 0.5,
             StripAutoHide = false,
             CornerStyle = "square",
         };
 
-        Assert.Equal(0.6, ThemePreferenceResolver.ActiveWindowOpacity(theme, new PlayerSettings()));
-        Assert.Equal(0.5, ThemePreferenceResolver.IdleWindowOpacity(theme, new PlayerSettings()));
-        Assert.False(ThemePreferenceResolver.StripAutoHide(theme, new PlayerSettings { StripAutoHide = true }));
+        Assert.Equal(0.6, ThemePreferenceResolver.ActiveWindowOpacity(theme));
+        Assert.Equal(0.5, ThemePreferenceResolver.IdleWindowOpacity(theme));
+        Assert.Equal(2200, ThemePreferenceResolver.FadeDelayMs(theme));
+        Assert.False(ThemePreferenceResolver.StripAutoHide(theme));
         Assert.Equal("square", ThemePreferenceResolver.CornerStyle(theme));
         Assert.Equal(DwmCornerMode.Square, ThemePreferenceResolver.DwmCorners(theme));
         Assert.Equal(ThemeCatalog.RadiiFor(ThemeCatalog.PresetFor("soft-glass"), "square"), ThemePreferenceResolver.Radii(theme));
@@ -52,55 +52,11 @@ public class ThemePreferenceResolverTests
     public void Invalid_theme_id_resolves_to_sharp_dark_defaults()
     {
         var theme = new ThemeSettings { ThemeId = "hologram" };
-        var player = new PlayerSettings { ConstantWindowOpacity = 0.9, IdleWindowOpacity = 0.7 };
 
         var sharpDark = ThemeCatalog.PresetFor(ThemeCatalog.DefaultThemeId);
-        Assert.Equal(sharpDark.DefaultActiveWindowOpacity, ThemePreferenceResolver.ActiveWindowOpacity(theme, player));
-        Assert.Equal(sharpDark.DefaultIdleWindowOpacity, ThemePreferenceResolver.IdleWindowOpacity(theme, player));
-    }
-
-    [Fact]
-    public void Missing_theme_block_falls_back_to_legacy_player_values()
-    {
-        // Defensive null-theme path only (real flows sanitize Theme to non-null and FromLegacy
-        // seeds explicit overrides): raw legacy behavior still resolves.
-        var player = new PlayerSettings
-        {
-            PinAccent = "violet",
-            FadeIdleDelayMs = 2200,
-            ConstantWindowOpacity = 0.8,
-            IdleWindowOpacity = 0.6,
-            StripAutoHide = true,
-        };
-
-        Assert.Equal("#9E84F0", ThemePreferenceResolver.AccentColor(null, player));
-        Assert.Equal(2200, ThemePreferenceResolver.FadeIdleDelayMs(null, player));
-        Assert.Equal(0.8, ThemePreferenceResolver.ActiveWindowOpacity(null, player));
-        Assert.Equal(0.6, ThemePreferenceResolver.IdleWindowOpacity(null, player));
-        Assert.True(ThemePreferenceResolver.StripAutoHide(null, player));
-        Assert.False(ThemePreferenceResolver.StripAutoHide(null, new PlayerSettings { StripAutoHide = false }));
-    }
-
-    [Fact]
-    public void From_legacy_seeds_behavior_values_as_explicit_overrides()
-    {
-        var player = new PlayerSettings
-        {
-            PinAccent = "green",
-            FadeIdleDelayMs = 2200,
-            ConstantWindowOpacity = 0.82,
-            IdleWindowOpacity = 0.44,
-            StripAutoHide = false,
-        };
-
-        var seeded = ThemeSettings.FromLegacy(player);
-
-        Assert.Equal(0.82, seeded.ActiveWindowOpacity);
-        Assert.Equal(0.44, seeded.IdleWindowOpacity);
-        Assert.False(seeded.StripAutoHide);
-        // Seeded overrides shield the migrated look from every preset's defaults.
-        Assert.Equal(0.82, ThemePreferenceResolver.ActiveWindowOpacity(seeded, new PlayerSettings()));
-        Assert.Equal(0.44, ThemePreferenceResolver.IdleWindowOpacity(seeded, new PlayerSettings()));
-        Assert.False(ThemePreferenceResolver.StripAutoHide(seeded, new PlayerSettings()));
+        Assert.Equal(sharpDark.DefaultActiveWindowOpacity, ThemePreferenceResolver.ActiveWindowOpacity(theme));
+        Assert.Equal(sharpDark.DefaultIdleWindowOpacity, ThemePreferenceResolver.IdleWindowOpacity(theme));
+        Assert.Equal(ThemeCatalog.NormalizeAccentColor("not-a-color"),
+            ThemePreferenceResolver.AccentColor(new ThemeSettings { AccentColor = "not-a-color" }));
     }
 }

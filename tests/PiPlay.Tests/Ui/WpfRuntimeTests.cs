@@ -34,7 +34,7 @@ public class WpfRuntimeTests : IDisposable
     private static PlayerWindow NewPlayer() =>
         // environment is only used in InitializePlayerAsync (Loaded), never in the ctor.
         new(environment: null!, url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-            topmost: false, placement: null, defaultWidth: 960, defaultHeight: 540, fadeEnabled: true);
+            topmost: false, placement: null, defaultWidth: 960, defaultHeight: 540);
 
     // --- Theme resource application (overhaul Task 9): replace the accent entries; DynamicResource
     // consumers re-resolve, including controls already realized in open windows. ---
@@ -134,7 +134,7 @@ public class WpfRuntimeTests : IDisposable
     public void ThemeResourceApplier_applies_palette_and_radii_from_the_preset() => StaTestThread.Invoke(() =>
     {
         var res = new ResourceDictionary();
-        ThemeResourceApplier.Apply(res, new ThemeSettings { ThemeId = "soft-glass" }, new PlayerSettings());
+        ThemeResourceApplier.Apply(res, new ThemeSettings { ThemeId = "soft-glass" });
 
         // Every palette brush key lands as a frozen brush matching the preset palette, with its
         // companion Color token in step.
@@ -170,14 +170,14 @@ public class WpfRuntimeTests : IDisposable
         // The corner-style override swaps radii but never the palette.
         var overridden = new ResourceDictionary();
         ThemeResourceApplier.Apply(overridden,
-            new ThemeSettings { ThemeId = "soft-glass", CornerStyle = "square" }, new PlayerSettings());
+            new ThemeSettings { ThemeId = "soft-glass", CornerStyle = "square" });
         Assert.Equal(new CornerRadius(0), overridden["RadiusButton"]);
         Assert.Equal(ThemeColors.ParseColor(palette.AppBackground),
             ((SolidColorBrush)overridden["AppBackground"]).Color);
 
         // An unknown theme id falls back to sharp-dark values end to end.
         var fallback = new ResourceDictionary();
-        ThemeResourceApplier.Apply(fallback, new ThemeSettings { ThemeId = "no-such-theme" }, new PlayerSettings());
+        ThemeResourceApplier.Apply(fallback, new ThemeSettings { ThemeId = "no-such-theme" });
         Assert.Equal(ThemeColors.ParseColor(ThemeCatalog.PresetFor("sharp-dark").Palette.AppBackground),
             ((SolidColorBrush)fallback["AppBackground"]).Color);
         Assert.Equal(new CornerRadius(ThemeCatalog.PresetFor("sharp-dark").Radii.Button), fallback["RadiusButton"]);
@@ -190,7 +190,7 @@ public class WpfRuntimeTests : IDisposable
         // and replaces every token + its Color companion, so DynamicResource consumers re-resolve.
         // Uses dim steel on soft-glass — the CON-1 case whose pressed foreground must flip to white.
         var res = new ResourceDictionary();
-        ThemeResourceApplier.Apply(res, new ThemeSettings { ThemeId = "soft-glass", AccentColor = "#4A8FAB" }, new PlayerSettings());
+        ThemeResourceApplier.Apply(res, new ThemeSettings { ThemeId = "soft-glass", AccentColor = "#4A8FAB" });
 
         var expected = ThemeColors.DeriveAccentSet("#4A8FAB", ThemeCatalog.PresetFor("soft-glass"));
         void AssertToken(string key, Color color)
@@ -227,7 +227,7 @@ public class WpfRuntimeTests : IDisposable
         // Task 5: the applier replaces the density doubles + padding/border Thicknesses from the
         // preset's ThemeDensity, so DynamicResource consumers re-resolve. Soft Glass is the airy end.
         var res = new ResourceDictionary();
-        ThemeResourceApplier.Apply(res, new ThemeSettings { ThemeId = "soft-glass" }, new PlayerSettings());
+        ThemeResourceApplier.Apply(res, new ThemeSettings { ThemeId = "soft-glass" });
 
         var density = ThemeCatalog.PresetFor("soft-glass").Density;
         Assert.Equal(density.ControlHeight, (double)res["DensityControlHeight"]);
@@ -244,7 +244,7 @@ public class WpfRuntimeTests : IDisposable
 
         // An unknown theme id falls back to sharp-dark density end to end (the compact profile).
         var fallback = new ResourceDictionary();
-        ThemeResourceApplier.Apply(fallback, new ThemeSettings { ThemeId = "no-such-theme" }, new PlayerSettings());
+        ThemeResourceApplier.Apply(fallback, new ThemeSettings { ThemeId = "no-such-theme" });
         Assert.Equal(ThemeCatalog.PresetFor("sharp-dark").Density.ControlHeight, (double)fallback["DensityControlHeight"]);
         Assert.Equal(ThemeCatalog.PresetFor("sharp-dark").Density.ButtonPadding, (Thickness)fallback["DensityButtonPadding"]);
     });
@@ -255,7 +255,7 @@ public class WpfRuntimeTests : IDisposable
         // Soft Glass gets frozen DropShadowEffects whose blur/depth/opacity match the preset's
         // ThemeElevation (ElevationPopup feeds popups; ElevationPanel raised inner panels).
         var res = new ResourceDictionary();
-        ThemeResourceApplier.Apply(res, new ThemeSettings { ThemeId = "soft-glass" }, new PlayerSettings());
+        ThemeResourceApplier.Apply(res, new ThemeSettings { ThemeId = "soft-glass" });
 
         var elevation = ThemeCatalog.PresetFor("soft-glass").Elevation!;
         var popup = Assert.IsType<DropShadowEffect>(res["ElevationPopup"]);
@@ -273,7 +273,7 @@ public class WpfRuntimeTests : IDisposable
         // a literal null (Sharp is flat; a no-op DropShadowEffect would still cost per-frame raster).
         // Re-applying onto the same dict proves the null write actively lands — stronger than a
         // Contains() check on an empty dictionary, and it mirrors a real soft-glass -> sharp switch.
-        ThemeResourceApplier.Apply(res, new ThemeSettings { ThemeId = "sharp-dark" }, new PlayerSettings());
+        ThemeResourceApplier.Apply(res, new ThemeSettings { ThemeId = "sharp-dark" });
         Assert.Null(res["ElevationPopup"]);
         Assert.Null(res["ElevationPanel"]);
     });
@@ -834,14 +834,7 @@ public class WpfRuntimeTests : IDisposable
         var w = new MainWindow();
         w.ReplaceSettingsForTests(new AppSettings
         {
-            Player = new PlayerSettings
-            {
-                PinAccent = "amber",
-                FadeIdleDelayMs = 4000,
-                ConstantWindowOpacity = 0.9,
-                IdleWindowOpacity = 0.7,
-                StripAutoHide = true,
-            },
+            Player = new PlayerSettings(),
             Theme = new ThemeSettings
             {
                 AccentColor = "#A78BFA",
@@ -856,7 +849,7 @@ public class WpfRuntimeTests : IDisposable
         var prefs = w.EffectivePlayerPreferencesForTests;
 
         Assert.Equal("#A78BFA", prefs.AccentColor);
-        Assert.Equal(700, prefs.FadeIdleDelayMs);
+        Assert.Equal(700, prefs.FadeDelayMs);
         Assert.Equal(0.6, prefs.ActiveWindowOpacity);
         Assert.Equal(0.4, prefs.IdleWindowOpacity);
         Assert.False(prefs.StripAutoHide);
@@ -873,9 +866,8 @@ public class WpfRuntimeTests : IDisposable
             placement: null,
             defaultWidth: 960,
             defaultHeight: 540,
-            fadeEnabled: true,
             accentColor: "#38D996",
-            fadeIdleDelayMs: 2200);
+            fadeDelayMs: 2200);
 
         var pin = (ToggleButton)w.FindName("PinToggle")!;
         var fade = (ToggleButton)w.FindName("FadeToggle")!;
@@ -979,9 +971,8 @@ public class WpfRuntimeTests : IDisposable
             placement: null,
             defaultWidth: 960,
             defaultHeight: 540,
-            fadeEnabled: true,
             accentColor: "#A78BFA",
-            fadeIdleDelayMs: 2200);
+            fadeDelayMs: 2200);
         w.AttachPlayerForTests(player);
 
         // Preview a different preset AND a different reach, exactly as dragging in Settings would.
@@ -1019,8 +1010,7 @@ public class WpfRuntimeTests : IDisposable
             topmost: false,
             placement: null,
             defaultWidth: 960,
-            defaultHeight: 540,
-            fadeEnabled: true);
+            defaultHeight: 540);
         var requests = 0;
         w.SettingsRequested += (_, _) => requests++;
 
@@ -1051,9 +1041,8 @@ public class WpfRuntimeTests : IDisposable
             placement: null,
             defaultWidth: 960,
             defaultHeight: 540,
-            fadeEnabled: true,
             accentColor: "#38D996",
-            fadeIdleDelayMs: 2200,
+            fadeDelayMs: 2200,
             constantWindowOpacity: 0.72,
             idleWindowOpacity: 0.48,
             stripAutoHide: true);
@@ -1305,7 +1294,7 @@ public class WpfRuntimeTests : IDisposable
         // 140 DIP and the caption buttons stay inside the toolbar.
         var settings = new AppSettings();
         settings.Theme.ThemeId = themeId;
-        ThemeResourceApplier.Apply(Application.Current.Resources, settings.Theme, settings.Player);
+        ThemeResourceApplier.Apply(Application.Current.Resources, settings.Theme);
         var w = new MainWindow(settings);
         // The channel is injected, not PIPLAY_CHANNEL: AppChannel.Current reads that variable on every
         // access, so setting it here could race parallel tests.
@@ -1368,7 +1357,7 @@ public class WpfRuntimeTests : IDisposable
         }
 
         var fromSettings = Themed("sharp-dark");
-        ThemeResourceApplier.Apply(Application.Current.Resources, fromSettings.Theme, fromSettings.Player);
+        ThemeResourceApplier.Apply(Application.Current.Resources, fromSettings.Theme);
         var w = new MainWindow(fromSettings);
         w.ApplySourceToolbarLayout(width);
         var toolbar = (Grid)w.FindName("SourceToolbar")!;
@@ -1552,7 +1541,7 @@ public class WpfRuntimeTests : IDisposable
     {
         var w = new SettingsWindow(isBrowserReady: true, activeOpacityOverride: 0.8, idleOpacityOverride: 0.6);
 
-        Assert.Equal(0.8, w.ConstantWindowOpacity);
+        Assert.Equal(0.8, w.EffectiveActiveOpacity);
         Assert.Equal(0.6, w.IdleWindowOpacity);
         Assert.Equal(80, ((Slider)w.FindName("ActiveOpacitySlider")!).Value);
         Assert.Equal(60, ((Slider)w.FindName("IdleOpacitySlider")!).Value);
@@ -1575,22 +1564,21 @@ public class WpfRuntimeTests : IDisposable
         var w = new SettingsWindow(isBrowserReady: true, activeOpacityOverride: 0.25, idleOpacityOverride: 1.0);
 
         Assert.Equal(45, ((Slider)w.FindName("ActiveOpacitySlider")!).Value);
-        Assert.Equal(0.25, w.ConstantWindowOpacity);
+        Assert.Equal(0.25, w.EffectiveActiveOpacity);
 
         ((Slider)w.FindName("IdleOpacitySlider")!).Value = 70;   // user touches only the idle slider
-        Assert.Equal(0.25, w.ConstantWindowOpacity);             // the unlock survives
+        Assert.Equal(0.25, w.EffectiveActiveOpacity);             // the unlock survives
         Assert.Equal(0.7, w.IdleWindowOpacity);
 
         ((Slider)w.FindName("ActiveOpacitySlider")!).Value = 50; // moving THE slider replaces it
-        Assert.Equal(0.5, w.ConstantWindowOpacity);
+        Assert.Equal(0.5, w.EffectiveActiveOpacity);
     });
 
     [Fact]
     public void PlayerWindow_records_normalized_window_opacity_levels() => StaTestThread.Invoke(() =>
     {
         var w = new PlayerWindow(environment: null!, url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-            topmost: false, placement: null, defaultWidth: 960, defaultHeight: 540, fadeEnabled: true,
-            constantWindowOpacity: 0.8, idleWindowOpacity: 5.0);
+            topmost: false, placement: null, defaultWidth: 960, defaultHeight: 540,            constantWindowOpacity: 0.8, idleWindowOpacity: 5.0);
 
         Assert.Equal((0.8, 1.0), w.WindowOpacityLevelsForTests);   // junk idle reset by the policy
 
@@ -1730,8 +1718,7 @@ public class WpfRuntimeTests : IDisposable
         // EnsureHandle fires SourceInitialized without Show: Loaded never runs, so WebView2 and
         // the network stay untouched, but the initial opacity application is real.
         var w = new PlayerWindow(environment: null!, url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-            topmost: false, placement: null, defaultWidth: 960, defaultHeight: 540, fadeEnabled: true,
-            constantWindowOpacity: 0.8, idleWindowOpacity: 0.6);
+            topmost: false, placement: null, defaultWidth: 960, defaultHeight: 540,            constantWindowOpacity: 0.8, idleWindowOpacity: 0.6);
         var hwnd = new WindowInteropHelper(w).EnsureHandle();
 
         // SourceInitialized applied the ACTIVE level (the "appear at the configured level" hook).
@@ -1773,7 +1760,6 @@ public class WpfRuntimeTests : IDisposable
                 placement: null,
                 defaultWidth: 960,
                 defaultHeight: 540,
-                fadeEnabled: true,
                 dwmCornerMode: DwmCornerMode.Round,
                 popoutCornerRadiusDip: 22)
             {
@@ -1841,7 +1827,7 @@ public class WpfRuntimeTests : IDisposable
         // mode — without this they would be the only differently-shaped dialog under a
         // round/square theme (adversarial review finding).
         var res = new ResourceDictionary();
-        ThemeResourceApplier.Apply(res, new ThemeSettings { ThemeId = "soft-glass" }, new PlayerSettings());
+        ThemeResourceApplier.Apply(res, new ThemeSettings { ThemeId = "soft-glass" });
         try
         {
             Assert.Equal(DwmCornerMode.Round, ThemeResourceApplier.CurrentDwmCorners);
@@ -1855,7 +1841,7 @@ public class WpfRuntimeTests : IDisposable
         finally
         {
             // Restore the static for the rest of the suite (sharp-dark default = Default).
-            ThemeResourceApplier.Apply(new ResourceDictionary(), new ThemeSettings(), new PlayerSettings());
+            ThemeResourceApplier.Apply(new ResourceDictionary(), new ThemeSettings());
         }
     });
 
@@ -1870,13 +1856,11 @@ public class WpfRuntimeTests : IDisposable
     private static PlayerWindow NewTargetPlayer() =>
         new(environment: null!, url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
             topmost: false, placement: null, defaultWidth: 960, defaultHeight: 540,
-            fadeEnabled: true,
             fallbackTarget: new YouTubeTarget { VideoId = "dQw4w9WgXcQ" });
 
     private static PlayerWindow NewAutoHidePlayer() =>
         new(environment: null!, url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
             topmost: false, placement: null, defaultWidth: 960, defaultHeight: 540,
-            fadeEnabled: true,
             fallbackTarget: new YouTubeTarget { VideoId = "dQw4w9WgXcQ" }, stripAutoHide: true);
 
     [Fact]
@@ -1957,7 +1941,7 @@ public class WpfRuntimeTests : IDisposable
         var w = new PlayerWindow(environment: null!, url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
             topmost: false,
             placement: new PlacementData { X = 20, Y = 20, Width = 900, Height = 560, Maximized = true },
-            defaultWidth: 960, defaultHeight: 540, fadeEnabled: true);
+            defaultWidth: 960, defaultHeight: 540);
 
         Assert.NotNull(w.LaunchPlacementForTests);
         Assert.False(w.LaunchPlacementForTests!.Maximized);
@@ -2051,8 +2035,7 @@ public class WpfRuntimeTests : IDisposable
     public void Popout_launch_seeds_the_playlist_context_from_the_target() => StaTestThread.Invoke(() =>
     {
         var w = new PlayerWindow(environment: null!, url: "https://www.youtube.com/playlist?list=PL0123456789",
-            topmost: false, placement: null, defaultWidth: 960, defaultHeight: 540, fadeEnabled: true,
-            fallbackTarget: new YouTubeTarget { PlaylistId = "PL0123456789", IsPlaylistOnly = true });
+            topmost: false, placement: null, defaultWidth: 960, defaultHeight: 540,            fallbackTarget: new YouTubeTarget { PlaylistId = "PL0123456789", IsPlaylistOnly = true });
 
         Assert.Null(w.ReturnVideoIdForTests);
         Assert.Equal("PL0123456789", w.ReturnPlaylistIdForTests);
@@ -2412,7 +2395,6 @@ public class WpfRuntimeTests : IDisposable
                 placement: null,
                 defaultWidth: 960,
                 defaultHeight: 540,
-                fadeEnabled: true,
                 presentation: PopoutPresentation.Focused);
 
             Assert.Equal(PopoutPresentation.Focused, focused.PresentationForTests);
@@ -2447,7 +2429,6 @@ public class WpfRuntimeTests : IDisposable
                 placement: null,
                 defaultWidth: 960,
                 defaultHeight: 540,
-                fadeEnabled: true,
                 stripAutoHide: true);
             w.HideControlsForTests();
             w.CompleteHideFadeForTests();
@@ -2533,7 +2514,6 @@ public class WpfRuntimeTests : IDisposable
                 placement: null,
                 defaultWidth: 960,
                 defaultHeight: 540,
-                fadeEnabled: true,
                 stripAutoHide: true,
                 presentation: PopoutPresentation.Focused);
             var edge = (Border)w.FindName("PopoutEdgeBorder")!;
@@ -2597,7 +2577,6 @@ public class WpfRuntimeTests : IDisposable
             placement: null,
             defaultWidth: 960,
             defaultHeight: 540,
-            fadeEnabled: true,
             stripAutoHide: true);
 
         Assert.Equal(TimeSpan.FromMilliseconds(FadePolicy.PointerLeaveDelayMs), w.PointerLeaveDelayForTests);

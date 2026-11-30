@@ -32,11 +32,11 @@ public static class ThemeResourceApplier
         "BorderSubtle", "BorderStrong", "TextPrimary", "TextSecondary", "DangerPin",
     ];
 
-    public static void Apply(ResourceDictionary resources, ThemeSettings? theme, PlayerSettings player)
+    public static void Apply(ResourceDictionary resources, ThemeSettings? theme)
     {
         var preset = ThemeCatalog.PresetFor(theme?.ThemeId);
         ApplyAccentOnly(
-            resources, ThemePreferenceResolver.AccentColor(theme, player), preset, theme?.AccentIntensity);
+            resources, ThemePreferenceResolver.AccentColor(theme), preset, theme?.AccentIntensity);
         ApplyPalette(resources, preset.Palette);
         ApplyRadii(resources, ThemeCatalog.RadiiFor(preset, theme?.CornerStyle));
         ApplyDensity(resources, preset.Density);
