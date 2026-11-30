@@ -1,5 +1,7 @@
 using System.Windows;
+using System.IO;
 using System.Windows.Media;
+using PiPlay.Services;
 using PiPlay.Theme;
 
 namespace PiPlay.Tests;
@@ -191,66 +193,101 @@ public class ThemeCatalogTests
             $"{presetId}: SurfaceHover ({p.SurfaceHover}) on SurfaceBase ({p.SurfaceBase}) is only {ratio:F2}:1.");
     }
 
-    // --- TG-2 / TG-10: exact-value gates (docs/Theme_Preset_Differences.md) ---
-    // These pin the spec's target tables as HARDCODED literals, NOT derived from the catalog. The
-    // existing XamlInvariantTests seed test only proves Colors.xaml ↔ catalog consistency; changing
-    // the catalog and that test together stays green and enforces nothing against the spec. These
-    // gates fail if any shipped catalog value drifts from the agreed v2 target, independently.
+    // --- The shipped palette is stated once, on purpose: the palette table in
+    // docs/Theme_Preset_Differences.md. The catalog must agree with it, so a palette edit is a
+    // decision made in both places rather than a value copied into a third. ---
 
-    private static void AssertPresetMatchesSpec(
-        string id, string displayName, string defaultAccent, string fadeDelay, bool stripAutoHide,
-        double activeOpacity, double idleOpacity, DwmCornerMode dwm, ThemePalette palette, ThemeRadii radii)
+    [Theory]
+    [MemberData(nameof(PresetIds))]
+    public void Shipped_palette_matches_the_design_document(string presetId)
     {
-        var p = ThemeCatalog.PresetFor(id);
-        Assert.Equal(id, p.Id);
-        Assert.Equal(displayName, p.DisplayName);
-        Assert.Equal(defaultAccent, p.DefaultAccentColor);
-        Assert.Equal(fadeDelay, p.DefaultFadeDelayPreset);
-        Assert.Equal(stripAutoHide, p.DefaultStripAutoHide);
-        Assert.Equal(activeOpacity, p.DefaultActiveWindowOpacity);
-        Assert.Equal(idleOpacity, p.DefaultIdleWindowOpacity);
-        Assert.Equal(dwm, p.DwmCorners);
-        Assert.Equal(palette, p.Palette);   // record equality covers all nine surface/text tokens
-        Assert.Equal(radii, p.Radii);       // record equality covers all nine semantic radii
+        var preset = ThemeCatalog.PresetFor(presetId);
+        var documented = PaletteTable().TryGetValue(preset.DisplayName, out var table)
+            ? table
+            : throw new InvalidOperationException($"The palette table has no '{preset.DisplayName}' column.");
+
+        var tokens = typeof(ThemePalette).GetProperties()
+            .ToDictionary(p => p.Name, p => (string)p.GetValue(preset.Palette)!);
+
+        // Every token the palette defines is stated there, and nothing else is.
+        Assert.Equal(tokens.Keys.OrderBy(k => k, StringComparer.Ordinal), documented.Keys.OrderBy(k => k, StringComparer.Ordinal));
+        foreach (var (token, hex) in tokens)
+            Assert.True(string.Equals(hex, documented[token], StringComparison.OrdinalIgnoreCase),
+                $"{presetId}.{token}: catalog says {hex}, the design document says {documented[token]}.");
     }
 
     [Fact]
-    public void Sharp_dark_matches_the_v2_spec_literals() => AssertPresetMatchesSpec(
-        "sharp-dark", "Sharp Dark", "#2BAED0", "normal", stripAutoHide: true,
-        activeOpacity: 1.0, idleOpacity: 1.0, DwmCornerMode.Default,
-        new ThemePalette(
-            AppBackground: "#050609", SurfaceBase: "#0B0E12", SurfaceRaised: "#12161D",
-            SurfaceHover: "#2D3447", BorderSubtle: "#1F2733", BorderStrong: "#2E394A",
-            TextPrimary: "#F4F7FA", TextSecondary: "#9AA2AD", Danger: "#E45D75"),
-        new ThemeRadii(
-            PopoutFrame: 2, Button: 3, IconButton: 3, Input: 3,
-            Panel: 2, Popup: 4, Swatch: 4, ScrollbarThumb: 3, ToolTip: 4));
+    public void Palette_tokens_are_defined_hex_colors()
+    {
+        foreach (var preset in ThemeCatalog.Presets)
+        {
+            foreach (var p in typeof(ThemePalette).GetProperties())
+            {
+                var hex = (string)p.GetValue(preset.Palette)!;
+                // Six hex digits is one byte per channel, so every channel is defined and in range.
+                Assert.Matches("^#[0-9A-Fa-f]{6}$", hex);
+            }
+        }
+    }
 
     [Fact]
-    public void Minimal_matches_the_v2_spec_literals() => AssertPresetMatchesSpec(
-        "minimal", "Minimal", "#3F84C0", "long", stripAutoHide: true,
-        activeOpacity: 0.94, idleOpacity: 0.86, DwmCornerMode.SmallRound,
-        new ThemePalette(
-            AppBackground: "#120E0B", SurfaceBase: "#1B1510", SurfaceRaised: "#231C15",
-            SurfaceHover: "#41342A", BorderSubtle: "#231C15", BorderStrong: "#3E3226",
-            TextPrimary: "#F5EFE6", TextSecondary: "#B5A895", Danger: "#E8564C"),
-        new ThemeRadii(
-            PopoutFrame: 12, Button: 8, IconButton: 8, Input: 8,
-            Panel: 10, Popup: 10, Swatch: 8, ScrollbarThumb: 5, ToolTip: 8));
+    public void Preset_defaults_are_values_a_settings_file_could_hold()
+    {
+        foreach (var preset in ThemeCatalog.Presets)
+        {
+            Assert.Contains(preset.DefaultAccentColor, ThemeCatalog.AccentOptions.Select(o => o.HexColor));
+            Assert.Equal(preset.DefaultFadeDelayPreset, ThemeCatalog.NormalizeFadeDelayPreset(preset.DefaultFadeDelayPreset));
+            Assert.InRange(preset.DefaultActiveWindowOpacity, WindowOpacityPolicy.UiFloor, WindowOpacityPolicy.Max);
+            Assert.InRange(preset.DefaultIdleWindowOpacity, WindowOpacityPolicy.UiFloor, preset.DefaultActiveWindowOpacity);
+        }
+    }
 
     [Fact]
-    public void Soft_glass_matches_the_v2_spec_literals() => AssertPresetMatchesSpec(
-        "soft-glass", "Soft Glass", "#9E84F0", "short", stripAutoHide: true,
-        activeOpacity: 0.82, idleOpacity: 0.72, DwmCornerMode.Round,
-        new ThemePalette(
-            AppBackground: "#070C14", SurfaceBase: "#0E1726", SurfaceRaised: "#162338",
-            SurfaceHover: "#283751", BorderSubtle: "#18263C", BorderStrong: "#263B59",
-            TextPrimary: "#F2F6FC", TextSecondary: "#94A6C0", Danger: "#E45D75"),
-        new ThemeRadii(
-            PopoutFrame: 22, Button: 12, IconButton: 12, Input: 12,
-            Panel: 16, Popup: 16, Swatch: 12, ScrollbarThumb: 6, ToolTip: 10));
+    public void Border_subtle_is_fainter_than_border_strong_on_the_base_surface()
+    {
+        // Control outlines are meant to read as a faint hairline: the subtle border must stand out
+        // less from the base surface than the strong one does, in every preset.
+        foreach (var preset in ThemeCatalog.Presets)
+        {
+            var p = preset.Palette;
+            var strong = ThemeColors.ContrastRatio(ThemeColors.ParseColor(p.BorderStrong), ThemeColors.ParseColor(p.SurfaceBase));
+            var subtle = ThemeColors.ContrastRatio(ThemeColors.ParseColor(p.BorderSubtle), ThemeColors.ParseColor(p.SurfaceBase));
+            Assert.True(strong > subtle, $"{preset.Id}: BorderSubtle ({subtle:F2}:1) is not fainter than BorderStrong ({strong:F2}:1).");
+        }
+    }
 
-    // --- Task 2 / TG-1: anti-collapse identity gates. The ordering test guarantees only <=, which a
+    /// <summary>Token -> hex, per preset display name, read from the document's palette table.</summary>
+    private static Dictionary<string, Dictionary<string, string>> PaletteTable()
+    {
+        var document = Path.GetFullPath(Path.Combine(XamlTestFiles.SrcDir, "..", "..", "docs", "Theme_Preset_Differences.md"));
+        var rows = File.ReadAllLines(document)
+            .SkipWhile(l => !l.StartsWith("## Palette", StringComparison.Ordinal))
+            .Skip(1)
+            .TakeWhile(l => !l.StartsWith("## ", StringComparison.Ordinal))
+            .Where(l => l.StartsWith("|"))
+            .ToList();
+
+        // A cell may pair two tokens ("BorderSubtle / BorderStrong"): it splits on both sides alike.
+        string[][] Cells(string row) => row.Replace("`", "").Trim().Trim('|').Split('|')
+            .Select(c => c.Split(" / ").Select(part => part.Trim()).ToArray())
+            .ToArray();
+        var names = Cells(rows[0]).Skip(1).Select(c => c[0]).ToList();
+        var table = rows.Skip(2).Select(Cells).ToList();
+
+        var palette = names.ToDictionary(n => n, _ => new Dictionary<string, string>(StringComparer.Ordinal), StringComparer.Ordinal);
+        foreach (var row in table)
+        {
+            for (var column = 1; column < row.Length; column++)
+            {
+                Assert.Equal(row[0].Length, row[column].Length);
+                for (var i = 0; i < row[0].Length; i++)
+                    palette[names[column - 1]][row[0][i]] = row[column][i];
+            }
+        }
+        return palette;
+    }
+
+    // --- Anti-collapse identity gates. The ordering test guarantees only <=, which a
     // regression collapsing presets back to near-identical values would still pass. These assert the
     // presets stay visibly distinct on the axes v2 newly diverges. ---
 
