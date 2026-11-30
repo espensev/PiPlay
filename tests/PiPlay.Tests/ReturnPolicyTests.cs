@@ -12,7 +12,7 @@ public class ReturnPolicyTests
     [InlineData(0, false, ReturnAction.Seek)]
     [InlineData(null, true, ReturnAction.Play)]       // unknown timestamp, was playing
     [InlineData(null, false, ReturnAction.None)]      // unknown + paused: do nothing
-    public void Decide_matches_REQ_RETURN_01(int? lastKnownSeconds, bool wasPlaying, ReturnAction expected)
+    public void Decide_matches_the_return_policy(int? lastKnownSeconds, bool wasPlaying, ReturnAction expected)
     {
         Assert.Equal(expected, ReturnPolicy.Decide(
             lastKnownSeconds, wasPlaying, returnedPaused: null, returnedVideoId: null, sourceVideoIdAtPopout: null));
@@ -32,7 +32,7 @@ public class ReturnPolicyTests
             lastKnownSeconds, sourceWasPlaying, returnedPaused, "sameVideo001", "sameVideo001"));
     }
 
-    // Video-aware overload (overhaul Task 3): a popout that ended on a DIFFERENT video must make
+    // Video-aware overload: a popout that ended on a DIFFERENT video must make
     // the source NAVIGATE there; seeking the original video to the new video's timestamp is the
     // corruption this fixes.
     [Theory]

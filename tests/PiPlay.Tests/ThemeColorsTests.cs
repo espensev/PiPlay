@@ -60,7 +60,7 @@ public class ThemeColorsTests
     /// <summary>
     /// The default is a compatibility point, not merely the middle of two arbitrary lerps. PiPlay
     /// v0.9.0 shipped full-accent toolbar glyphs and this exact 1.45 wash; reach 50 must reproduce both
-    /// bytes so enabling the preference does not quietly weaken P2 for every existing user.
+    /// bytes so enabling the preference does not quietly change that for every existing user.
     /// </summary>
     [Fact]
     public void Default_intensity_reproduces_the_deployed_v0_9_0_accent_reach()
@@ -281,7 +281,7 @@ public class ThemeColorsTests
             5);
     }
 
-    // --- theme-v2 derived accent tokens (Phase B / CON-1) ---
+    // --- Derived accent tokens ---
 
     [Fact]
     public void Mix_blends_channelwise_and_clamps()
@@ -373,7 +373,7 @@ public class ThemeColorsTests
     [InlineData("sharp-dark")]
     [InlineData("minimal")]
     [InlineData("soft-glass")]
-    public void Dark_custom_app_accent_stays_visible_across_window_chrome_REQ_UI_01(string themeId)
+    public void Dark_custom_app_accent_stays_visible_across_window_chrome(string themeId)
     {
         var preset = ThemeCatalog.PresetFor(themeId);
         var set = ThemeColors.DeriveAccentSet(preset.Palette.SurfaceRaised, preset);
@@ -402,7 +402,7 @@ public class ThemeColorsTests
     [InlineData("#000000", false)]
     [InlineData("#050609", false)]
     [InlineData("#131820", false)]
-    public void EnsureContrast_preserves_passing_colors_and_lifts_dark_colors_in_every_theme_REQ_UI_01(
+    public void EnsureContrast_preserves_passing_colors_and_lifts_dark_colors_in_every_theme(
         string hex, bool alreadyReadable)
     {
         var raw = ThemeColors.ParseColor(hex);
@@ -426,7 +426,7 @@ public class ThemeColorsTests
     [InlineData("#050609")]
     [InlineData("#101010")]
     [InlineData("#131820")]
-    public void Dark_accent_pressed_state_remains_visible_and_readable_REQ_UI_01(string hex)
+    public void Dark_accent_pressed_state_remains_visible_and_readable(string hex)
     {
         foreach (var preset in ThemeCatalog.Presets)
         {

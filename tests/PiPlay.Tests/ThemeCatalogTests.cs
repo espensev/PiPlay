@@ -351,7 +351,7 @@ public class ThemeCatalogTests
         Assert.True(soft.DefaultIdleWindowOpacity >= 0.70);
     }
 
-    // --- CON-1 (theme-v2 Phase B): derived accent tokens stay WCAG-safe in their PINNED pairings,
+    // --- Derived accent tokens stay WCAG-safe in their pinned pairings,
     // across every offered accent x every theme profile (see docs/Theme_Preset_Differences.md).
     // The naive derivation reused OnAccent on the darker pressed fill, dropping the dim steel chip to
     // 3.82:1; OnAccentPressed is re-picked against the pressed fill so it stays readable. Uses the

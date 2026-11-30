@@ -5,7 +5,7 @@ namespace PiPlay.Tests;
 [Trait(TestCategories.Key, TestCategories.Logic)]
 public class PopoutNavigationPolicyTests
 {
-    // Playable YouTube targets stay in the player (overhaul Task 3): the URL-shape proxy is the
+    // Playable YouTube targets stay in the player: the URL-shape proxy is the
     // only workable gate because NewWindowRequested carries no window-open disposition.
     [Theory]
     [InlineData("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "dQw4w9WgXcQ")]

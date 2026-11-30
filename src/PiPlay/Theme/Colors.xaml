@@ -43,7 +43,7 @@
   <!-- Toolbar glyph color at the DEFAULT accent intensity (50). Replaced at runtime by
        ThemeResourceApplier; this seed covers design time and the pre-Apply instant, so it must BE the
        derived default or a fresh launch flashes the wrong glyph color. Pinned by
-       XamlInvariantTests.Colors_xaml_accent_seeds_match_the_default_derived_set_REQ_UI_01 — do not
+       XamlInvariantTests.Colors_xaml_accent_seeds_match_the_default_derived_set — do not
        hand-edit; take the value the derivation produces. -->
   <Color x:Key="AccentChromeGlyphColor">#FF2BAED0</Color>
   <Color x:Key="OnAccentColor">#FF06141A</Color>

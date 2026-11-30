@@ -36,7 +36,7 @@ public class WpfRuntimeTests : IDisposable
         new(environment: null!, url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
             topmost: false, placement: null, defaultWidth: 960, defaultHeight: 540);
 
-    // --- Theme resource application (overhaul Task 9): replace the accent entries; DynamicResource
+    // --- Theme resource application: replace the accent entries; DynamicResource
     // consumers re-resolve, including controls already realized in open windows. ---
 
     [Fact]
@@ -184,7 +184,7 @@ public class WpfRuntimeTests : IDisposable
     });
 
     [Fact]
-    public void ThemeResourceApplier_derives_and_applies_the_accent_state_tokens_REQ_UI_01() => StaTestThread.Invoke(() =>
+    public void ThemeResourceApplier_derives_and_applies_the_accent_state_tokens() => StaTestThread.Invoke(() =>
     {
         // Phase B / Task 4: the applier derives the accent state set for the resolved (accent x theme)
         // and replaces every token + its Color companion, so DynamicResource consumers re-resolve.
@@ -313,7 +313,7 @@ public class WpfRuntimeTests : IDisposable
     });
 
     [Fact]
-    public void Profile_combo_keeps_a_neutral_outer_frame_REQ_UI_01() => StaTestThread.Invoke(() =>
+    public void Profile_combo_keeps_a_neutral_outer_frame() => StaTestThread.Invoke(() =>
     {
         var combo = new ComboBox
         {
@@ -342,7 +342,7 @@ public class WpfRuntimeTests : IDisposable
     });
 
     [Fact]
-    public void Profile_identity_marker_keeps_valid_dark_color_visible_REQ_PROFILE_01() => StaTestThread.Invoke(() =>
+    public void Profile_identity_marker_keeps_valid_dark_color_visible() => StaTestThread.Invoke(() =>
     {
         var originalSurface = Application.Current.Resources["SurfaceHover"];
         var preset = ThemeCatalog.PresetFor("sharp-dark");
@@ -824,7 +824,7 @@ public class WpfRuntimeTests : IDisposable
     private static extern bool DeleteObject(IntPtr handle);
 
     [Fact]
-    public void MainWindow_dark_accent_uses_safe_primary_for_pin_and_hint_REQ_UI_01() => StaTestThread.Invoke(() =>
+    public void MainWindow_dark_accent_uses_safe_primary_for_pin_and_hint() => StaTestThread.Invoke(() =>
     {
         var w = new MainWindow();
         w.ReplaceSettingsForTests(new AppSettings());
@@ -883,7 +883,7 @@ public class WpfRuntimeTests : IDisposable
     });
 
     [Fact]
-    public void PlayerWindow_applies_one_accent_to_pin_and_fade_and_the_delay_REQ_UI_01() => StaTestThread.Invoke(() =>
+    public void PlayerWindow_applies_one_accent_to_pin_and_fade_and_the_delay() => StaTestThread.Invoke(() =>
     {
         var w = new PlayerWindow(
             environment: null!,
@@ -898,7 +898,7 @@ public class WpfRuntimeTests : IDisposable
         var pin = (ToggleButton)w.FindName("PinToggle")!;
         var fade = (ToggleButton)w.FindName("FadeToggle")!;
 
-        // One accent brush drives BOTH toggles (overhaul Task 10): the same frozen instance, colored
+        // One accent brush drives BOTH toggles: the same frozen instance, colored
         // from Theme.AccentColor.
         Assert.Same(ToggleAccent.GetCheckedBrush(pin), ToggleAccent.GetCheckedBrush(fade));
         Assert.Equal(Color.FromRgb(0x38, 0xD9, 0x96), ((SolidColorBrush)ToggleAccent.GetCheckedBrush(pin)!).Color);
@@ -961,7 +961,7 @@ public class WpfRuntimeTests : IDisposable
     /// half: nothing else can show that the player was left on the previewed appearance.
     /// </summary>
     [Fact]
-    public void MainWindow_cancel_restores_the_profile_accent_and_the_open_player_REQ_UI_01() => StaTestThread.Invoke(() =>
+    public void MainWindow_cancel_restores_the_profile_accent_and_the_open_player() => StaTestThread.Invoke(() =>
     {
         var settings = new AppSettings
         {
@@ -1189,8 +1189,7 @@ public class WpfRuntimeTests : IDisposable
         var close = Assert.Single(bar.Children.OfType<Button>(),
             b => ReferenceEquals(b.Style, Application.Current.Resources["CloseIconButton"]));
 
-        // Code-built and icon-only: the markup a11y sweep can't see it, so pin the UIA name here
-        // (REQ-UI-02, overhaul Task 7).
+        // Code-built and icon-only: the markup a11y sweep can't see it, so pin the UIA name here.
         Assert.False(string.IsNullOrWhiteSpace(
             System.Windows.Automation.AutomationProperties.GetName(close)),
             "Prompt close button is missing an automation name.");
@@ -1199,7 +1198,7 @@ public class WpfRuntimeTests : IDisposable
     [Fact]
     public void Popout_action_state_flips_label_tooltip_and_uia_name_together() => StaTestThread.Invoke(() =>
     {
-        // Q-6 / REQ-UI-02 / P4: while a popout is open the primary action returns playback, and
+        // Q-6: while a popout is open the primary action returns playback, and
         // the accessible name must flip in the same code path as the label.
         var w = new MainWindow();
         var btn = (Button)w.FindName("PopOutButton")!;
@@ -1526,7 +1525,7 @@ public class WpfRuntimeTests : IDisposable
         Assert.True(standard.AppearanceChanged);
     });
 
-    // --- Settings is bounded + scrollable (overhaul Task 5) ---
+    // --- Settings is bounded + scrollable ---
 
     [Fact]
     public void SettingsWindow_height_is_bounded_by_the_work_area() => StaTestThread.Invoke(() =>
@@ -1538,13 +1537,13 @@ public class WpfRuntimeTests : IDisposable
         // self-contradict the floor there (review finding 2026-06-11).
         Assert.True(double.IsFinite(w.MaxHeight), "Settings MaxHeight must be bounded.");
         Assert.Equal(Math.Max(420, SystemParameters.WorkArea.Height - 48), w.MaxHeight);
-        // Frame model reconciled with the b35c0dd landing: fixed launch Height under the clamp.
+        // Frame model: fixed launch Height under the clamp.
         Assert.True(w.Height <= w.MaxHeight, $"Launch Height {w.Height} exceeds the clamp {w.MaxHeight}.");
         Assert.True(w.MinHeight > 0, "The dialog must declare a usable MinHeight.");
         Assert.IsType<ScrollViewer>(w.FindName("SettingsScroll"));
     });
 
-    // --- Whole-window opacity (spec 7.3, Phase 4) ---
+    // --- Whole-window opacity (spec 7.3) ---
 
     [Fact]
     public void SettingsWindow_reflects_and_updates_window_opacity() => StaTestThread.Invoke(() =>
@@ -1861,7 +1860,7 @@ public class WpfRuntimeTests : IDisposable
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr SetWindowLongPtrW(IntPtr hwnd, int index, IntPtr newValue);
 
-    // --- Strip auto-hide (spec 7.2, Phase 4 Task 4) ---
+    // --- Strip auto-hide (spec 7.2) ---
 
     private static PlayerWindow NewTargetPlayer() =>
         new(environment: null!, url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
@@ -1887,7 +1886,7 @@ public class WpfRuntimeTests : IDisposable
         Assert.Equal(1, requests);
     });
 
-    // --- Expand / restore affordance (overhaul Task 4) ---
+    // --- Expand / restore affordance ---
 
     private const string GlyphMaximize = "";
     private const string GlyphRestore = "";
@@ -1918,7 +1917,7 @@ public class WpfRuntimeTests : IDisposable
     [Fact]
     public void Expand_toggle_reveals_a_collapsed_strip_so_restore_stays_reachable() => StaTestThread.Invoke(() =>
     {
-        // Adopted from the parallel b35c0dd landing: any expand path counts as activity, so an
+        // Any expand path counts as activity, so an
         // auto-hidden strip un-collapses and the restore affordance is reachable in the new state
         // without waiting for the top-edge reveal (Task 4 reversibility).
         var w = NewAutoHidePlayer();
@@ -1958,7 +1957,7 @@ public class WpfRuntimeTests : IDisposable
         Assert.Equal(900, w.LaunchPlacementForTests.Width);   // bounds survive the normalization
     });
 
-    // --- In-place retarget + video-aware return state (overhaul Task 3) ---
+    // --- In-place retarget + video-aware return state ---
 
     [Fact]
     public void Non_playable_new_window_targets_are_not_retargeted() => StaTestThread.Invoke(() =>
@@ -2063,7 +2062,7 @@ public class WpfRuntimeTests : IDisposable
         Assert.Contains("list=PL0123456789", w.CurrentUrlForTests);
     });
 
-    // --- Video-aware return on the SOURCE side (overhaul Task 3) ---
+    // --- Video-aware return on the SOURCE side ---
 
     [Fact]
     public void Return_to_a_different_video_navigates_and_arms_the_auto_dedup_key() => StaTestThread.Invoke(() =>
@@ -2263,7 +2262,7 @@ public class WpfRuntimeTests : IDisposable
     [Fact]
     public void Strip_does_not_collapse_when_auto_hide_is_off() => StaTestThread.Invoke(() =>
     {
-        var w = NewTargetPlayer();   // fade on, auto-hide off: Stage 4 behavior byte-for-byte
+        var w = NewTargetPlayer();   // fade on, auto-hide off: the shipped behavior, byte-for-byte
         w.HideControlsForTests();
         w.CompleteHideFadeForTests();
 
@@ -2665,7 +2664,7 @@ public class WpfRuntimeTests : IDisposable
     public void UrlText_is_not_clipped_to_a_band_at_150pct_dpi() => StaTestThread.Invoke(() =>
     {
         const double dpi = 144; // 150%
-        // FEAS-01: measure the host UNCONSTRAINED vertically so the arranged field height is DRIVEN by
+        // Measure the host UNCONSTRAINED vertically so the arranged field height is DRIVEN by
         // DarkTextBox.MinHeight = DensityControlHeight — the dense end (30 DIP, below the old hardcoded
         // 32). A fixed-height host masked clipping by re-stretching the field to 32 regardless of the
         // token, so lowering DensityControlHeight rendered an identical 32 px field — the gate was
