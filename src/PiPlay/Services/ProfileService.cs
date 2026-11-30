@@ -42,7 +42,6 @@ public static class ProfileService
     {
         Name = name,
         Url = url,
-        Mode = existing?.Mode,
         Presentation = existing?.Presentation,
         AccentColor = existing is not null
             ? existing.AccentColor
@@ -97,18 +96,19 @@ public static class ProfileService
         return (player.Topmost, player.FadeEnabled, player.Placement);
     }
 
-    /// <summary>Insert or overwrite a profile by name (case-insensitive). Returns true if an existing one was replaced.</summary>
+    /// <summary>Insert or overwrite a profile by name (case-insensitive), keeping its list position
+    /// when overwriting. Returns true if an existing one was replaced.</summary>
     public static bool Save(AppSettings settings, Profile profile)
     {
-        var existing = Find(settings, profile.Name);
-        if (existing is not null)
+        var index = settings.Profiles.FindIndex(
+            p => string.Equals(p.Name, profile.Name, StringComparison.OrdinalIgnoreCase));
+        if (index < 0)
         {
-            settings.Profiles.Remove(existing);
             settings.Profiles.Add(profile);
-            return true;
+            return false;
         }
-        settings.Profiles.Add(profile);
-        return false;
+        settings.Profiles[index] = profile;
+        return true;
     }
 
     public static bool Remove(AppSettings settings, string name)
@@ -121,7 +121,7 @@ public static class ProfileService
 
     /// <summary>
     /// Edit the profile stored under <paramref name="originalName"/> in place, preserving its
-    /// list position (unlike <see cref="Save"/>, which appends). If the edited name now matches a
+    /// list position. If the edited name now matches a
     /// *different* existing profile, returns <see cref="ProfileUpdateOutcome.NameConflict"/> and
     /// makes no change unless <paramref name="overwrite"/> is set — then the colliding profile is
     /// removed and the edited profile keeps the original's slot. The caller surfaces the

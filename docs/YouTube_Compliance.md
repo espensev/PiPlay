@@ -1,6 +1,6 @@
 # YouTube usage and compliance policy
 
-Engineering boundary, not legal advice. Anchors: `YouTubeDomBridge`, `NavigationPolicy`, `PlayerFirstSurfaceProtocol`, `PlayerSurfaceDragProtocol`, `PlayerShellProtocol`.
+Engineering boundary, not legal advice. Anchors: `YouTubeDomBridge`, `NavigationPolicy`, `PlayerFirstSurfaceProtocol`, `PlayerSurfaceDragProtocol`.
 
 ## Allowed surface
 

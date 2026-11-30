@@ -1281,7 +1281,7 @@ public partial class MainWindow : Window
             : null;
 
         var edited = Prompt.EditProfile(
-            this, original.Name, original.Url, original.Mode, original.AccentColor,
+            this, original.Name, original.Url, original.AccentColor,
             EffectiveAccentColor, accentPreview: QueueAccentPreview, presentation: original.Presentation,
             topmost: original.Topmost, currentBounds: original.Bounds, capturableBounds: capturableBounds);
         CancelQueuedAccentPreview();
@@ -1291,12 +1291,11 @@ public partial class MainWindow : Window
             return;   // cancelled (and an invalid edit never gets here)
         }
 
-        // Name, Url, Mode, Presentation, Accent, Topmost, and Bounds are editable.
+        // Name, Url, Presentation, Accent, Topmost, and Bounds are editable.
         var updated = new Profile
         {
             Name = edited.Value.Name,
             Url = edited.Value.Url,
-            Mode = PlaybackModePolicy.NormalizeProfileMode(edited.Value.Mode),
             Presentation = PopoutPresentationPolicy.NormalizeProfilePresentation(edited.Value.Presentation),
             AccentColor = ProfileService.NormalizeAccentForStorage(edited.Value.AccentColor),
             Topmost = edited.Value.Topmost,
@@ -1427,7 +1426,6 @@ public partial class MainWindow : Window
             themeId: _settings.Theme.ThemeId,
             accentColor: ResolvedAccentColor,
             fadeIdleDelayMs: EffectiveFadeIdleDelayMs,
-            compactMode: _settings.Player.CompactMode,
             activeOpacityOverride: _settings.Theme.ActiveWindowOpacity,
             idleOpacityOverride: _settings.Theme.IdleWindowOpacity,
             stripAutoHideOverride: _settings.Theme.StripAutoHide,
@@ -1482,7 +1480,7 @@ public partial class MainWindow : Window
 
         if (dialog.AppearanceChanged)
         {
-            ApplyPlayerPreferences(dialog.ThemeId, dialog.AccentColor, dialog.FadeIdleDelayMs, dialog.CompactMode,
+            ApplyPlayerPreferences(dialog.ThemeId, dialog.AccentColor, dialog.FadeIdleDelayMs,
                 dialog.FocusedPresentation,
                 dialog.ActiveOpacityOverride, dialog.IdleOpacityOverride, dialog.StripAutoHideOverride,
                 dialog.CornerStyle, dialog.AccentIntensity);
@@ -1541,7 +1539,7 @@ public partial class MainWindow : Window
         LoadProfilesIntoCombo();
     }
 
-    internal void ApplyPlayerPreferences(string themeId, string accentColor, int fadeIdleDelayMs, bool compactMode,
+    internal void ApplyPlayerPreferences(string themeId, string accentColor, int fadeIdleDelayMs,
         bool focusedPresentation,
         double? activeOpacityOverride, double? idleOpacityOverride, bool? stripAutoHideOverride,
         string cornerStyle = ThemeCatalog.DefaultCornerStyle,
@@ -1551,7 +1549,7 @@ public partial class MainWindow : Window
         // behavior values are NULLABLE overrides (theme code review P2) — it keeps
         // nulls null so an accent-only apply leaves the user following preset defaults, and
         // mirrors the EFFECTIVE values onto the legacy Player fields.
-        ThemeSettingsWriter.Apply(_settings, themeId, accentColor, fadeIdleDelayMs, compactMode,
+        ThemeSettingsWriter.Apply(_settings, themeId, accentColor, fadeIdleDelayMs,
             activeOpacityOverride, idleOpacityOverride, stripAutoHideOverride, cornerStyle, accentIntensity);
         _settings.Player.FocusedPresentation = focusedPresentation;
 
@@ -2074,17 +2072,13 @@ public partial class MainWindow : Window
             _popoutSourcePlaylistId = target.PlaylistId;
             _popoutLaunchedWithoutVideo = target.IsPlaylistOnly || string.IsNullOrEmpty(target.VideoId);
 
-            // 2b) Resolve the effective playback mode (spec 10). Profile/global compact settings
-            // remain reserved data, but ResolveEffectivePopoutMode honors the compact-player
-            // kill-switch, so new popouts force Normal while compact is disabled.
-            var mode = PlaybackModePolicy.ResolveEffectivePopoutMode(
-                ResolveActiveProfileMode(target.VideoId, target.PlaylistId), _settings.Player.CompactMode);
+            // 2b) Resolve the effective presentation (spec 10); playback is always the Normal
+            // watch page (ADR-0010).
             var presentation = PopoutPresentationPolicy.ResolveEffectivePresentation(
                 ResolveActiveProfilePresentation(target.VideoId, target.PlaylistId), _settings.Player.FocusedPresentation);
             var launchSeconds = PopoutTargetResolver.ResolveLaunchSeconds(target, seconds);
             target.StartSeconds = launchSeconds;
-            var popoutUrl = PlaybackModePolicy.BuildPopoutUrl(
-                mode, target, launchSeconds, WebViewEnvironmentService.ShellPlayerUrl);
+            var popoutUrl = YouTubeUrlHelper.BuildWatchUrl(target, launchSeconds);
 
             // 3) Pause the source and show the placeholder (Q-1: no duplicate audio). A non-null
             // FallbackReason (mix/radio drop) rides along as the placeholder note (Q-6) — it was
@@ -2121,22 +2115,21 @@ public partial class MainWindow : Window
             StartSourceSuppressionGuard();
             ShowSourcePlaceholder(true, target.FallbackReason);
 
-            // 4) Create the single Popout Player on the shared environment, in the resolved mode.
+            // 4) Create the single Popout Player on the shared environment, in the resolved presentation.
             var env = App.Current.WebViewEnvironment.Environment
                       ?? await App.Current.WebViewEnvironment.EnsureCreatedAsync();
             // Last checkpoint: nothing awaits from here through Show(), so a clear or shutdown
             // cannot land between creating the Popout and registering it as _player.
             ThrowIfPopoutLaunchOvertaken(core);
 
-            // The target doubles as the compact error bar's fallback handle (spec 10.3 / Q-6,
-            // Stage 4). Its StartSeconds was normalized before URL construction: ordinary videos
+            // The target's StartSeconds was normalized before URL construction: ordinary videos
             // keep the live/fallback timestamp, while a playlist-only first item starts at zero.
             var (popoutTopmost, popoutFadeEnabled, popoutPlacement) = ProfileService.ResolveLaunchOverrides(
                 ProfilesCombo.SelectedItem as Profile, target.VideoId, _settings.Player, target.PlaylistId);
             var player = new PlayerWindow(env, popoutUrl, popoutTopmost,
                 popoutPlacement, _settings.Player.LastWidth, _settings.Player.LastHeight,
                 popoutFadeEnabled, ResolvedAccentColor,
-                EffectiveFadeIdleDelayMs, mode, target,
+                EffectiveFadeIdleDelayMs, target,
                 EffectiveActiveWindowOpacity, EffectiveIdleWindowOpacity,
                 EffectiveStripAutoHide, EffectiveDwmCornerMode, EffectivePopoutCornerRadiusDip,
                 nudgePlayOnInitialPause: _sourceWasPlayingAtPopout || _popoutLaunchedWithoutVideo,
@@ -2150,7 +2143,7 @@ public partial class MainWindow : Window
 
             if (target.FallbackReason is not null) Log.Info($"Popout fallback: {target.FallbackReason}");
             Log.Info($"Video Popout started at t={launchSeconds?.ToString() ?? "0"}s, " +
-                      $"wasPlaying={_sourceWasPlayingAtPopout}, mode={mode}, presentation={presentation}.");
+                      $"wasPlaying={_sourceWasPlayingAtPopout}, presentation={presentation}.");
         }
         catch (Exception ex)
         {
@@ -2340,21 +2333,6 @@ public partial class MainWindow : Window
         PlaceholderBringBackButton.IsEnabled = playerCanActivate;
     }
 
-    /// <summary>
-    /// The selected profile's playback-mode override for this popout. REQ-PROFILE-01 governs the
-    /// per-field precedence (a profile field overrides the global default); the pure
-    /// <see cref="PlaybackModePolicy.ResolveProfileOverride"/> additionally scopes the override to
-    /// the profile's own video, so a stale combo selection plus manual navigation can't apply a
-    /// profile's compact preference to an unrelated video. Null when no profile is selected, the
-    /// profile carries no mode, or the popout target is not that profile's video.
-    /// </summary>
-    private string? ResolveActiveProfileMode(string? targetVideoId, string? targetPlaylistId = null)
-    {
-        if (ProfilesCombo.SelectedItem is not Profile profile) return null;
-        if (!ProfileService.MatchesTarget(profile, targetVideoId, targetPlaylistId)) return null;
-        return PlaybackModePolicy.NormalizeProfileMode(profile.Mode);
-    }
-
     /// <summary>Target-scoped profile override for the independent Popout presentation field.</summary>
     private string? ResolveActiveProfilePresentation(string? targetVideoId, string? targetPlaylistId = null)
     {
@@ -2481,8 +2459,8 @@ public partial class MainWindow : Window
             {
                 _settings.Player.Placement = state.Placement;
                 var (widthDip, heightDip) = PlacementMath.ToDipSize(state.Placement);
-                if (widthDip >= PlaybackModePolicy.NormalMinWidth) _settings.Player.LastWidth = widthDip;
-                if (heightDip >= PlaybackModePolicy.NormalMinHeight) _settings.Player.LastHeight = heightDip;
+                if (widthDip >= PlayerWindow.NormalMinWidth) _settings.Player.LastWidth = widthDip;
+                if (heightDip >= PlayerWindow.NormalMinHeight) _settings.Player.LastHeight = heightDip;
             }
 
             // Placement/settings must survive even if source scripting fails.

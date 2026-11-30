@@ -137,28 +137,28 @@
             <Button.ContextMenu>
               <ContextMenu x:Name="ProfileActionsMenu" Style="{StaticResource DarkContextMenu}"
                            Placement="Bottom">
-                <MenuItem x:Name="SaveProfileMenuItem" Style="{StaticResource DarkMenuItem}"
+                <MenuItem x:Name="SaveProfileMenuItem"
                           Header="_Save current page" Click="SaveProfileButton_Click"
                           AutomationProperties.Name="Save current page as profile">
                   <MenuItem.Icon>
                     <TextBlock Text="&#xE74E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" />
                   </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem x:Name="EditProfileMenuItem" Style="{StaticResource DarkMenuItem}"
+                <MenuItem x:Name="EditProfileMenuItem"
                           Header="_Edit selected profile" Click="EditProfileButton_Click" IsEnabled="False"
                           AutomationProperties.Name="Edit selected profile">
                   <MenuItem.Icon>
                     <TextBlock Text="&#xE70F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" />
                   </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem x:Name="ClearProfileMenuItem" Style="{StaticResource DarkMenuItem}"
+                <MenuItem x:Name="ClearProfileMenuItem"
                           Header="_Clear active profile" Click="ClearProfileButton_Click" IsEnabled="False"
                           AutomationProperties.Name="Clear active profile">
                   <MenuItem.Icon>
                     <TextBlock Text="&#xE894;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" />
                   </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem x:Name="DeleteProfileMenuItem" Style="{StaticResource DarkMenuItem}"
+                <MenuItem x:Name="DeleteProfileMenuItem"
                           Header="_Delete selected profile" Click="DeleteProfileButton_Click" IsEnabled="False"
                           AutomationProperties.Name="Delete selected profile">
                   <MenuItem.Icon>
@@ -291,8 +291,8 @@
                       AutomationProperties.Name="Bring video back" />
             </StackPanel>
             <!-- Non-blocking fallback note (Q-6): e.g. the mix/radio "popped out the current video
-                 only" reason, previously log-only. Lives on the SOURCE side by design - the popout
-                 ErrorBar is compact-error semantics and must not diverge the popout captures. -->
+                 only" reason, previously log-only. Lives on the SOURCE side by design - it must not
+                 diverge the popout captures. -->
             <TextBlock x:Name="PlaceholderNoteText" FontSize="12" Margin="0,14,0,0" MaxWidth="420"
                        TextWrapping="Wrap" TextAlignment="Center" Visibility="Collapsed"
                        Foreground="{StaticResource AccentAmber}" HorizontalAlignment="Center" />

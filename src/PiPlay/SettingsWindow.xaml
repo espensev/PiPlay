@@ -271,8 +271,8 @@
                         AutomationProperties.Name="Round corners" />
         </StackPanel>
 
-        <!-- Focused is a Popout PRESENTATION, not the dormant Compact playback mode. It keeps the
-             Normal watch page, expands the player without cropping, and adds optional overlay controls.
+        <!-- Focused is a Popout PRESENTATION. It keeps the Normal watch page, expands the player
+             without cropping, and adds optional overlay controls.
              The preference affects new popouts only. -->
         <TextBlock Text="Popout presentation" FontSize="12" Foreground="{DynamicResource TextSecondary}"
                    Margin="0,0,0,6" />
@@ -286,9 +286,6 @@
                    TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}"
                    Margin="0,6,0,4" />
         </StackPanel>
-
-        <!-- (removed) Playback section: embed Compact player dropped 2026-06 — embed-disabled
-             videos break it for near-zero visible gain. New popouts are always Normal. -->
 
         <!-- Popout & Stage: fade/opacity/top-bar behavior tuning. -->
         <StackPanel x:Name="AdvancedSectionPanel" Visibility="Collapsed">

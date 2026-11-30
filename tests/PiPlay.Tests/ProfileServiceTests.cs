@@ -45,6 +45,19 @@ public class ProfileServiceTests
     }
 
     [Fact]
+    public void Save_existing_keeps_its_place_in_the_list()
+    {
+        var s = WithProfiles("A", "B", "C");
+        var replaced = ProfileService.Save(s,
+            new Profile { Name = "b", Url = "https://youtu.be/new12345678", Topmost = true });
+
+        Assert.True(replaced);
+        Assert.Equal(new[] { "A", "b", "C" }, s.Profiles.Select(p => p.Name)); // order kept
+        Assert.Equal("https://youtu.be/new12345678", s.Profiles[1].Url);       // still at index 1
+        Assert.True(s.Profiles[1].Topmost);
+    }
+
+    [Fact]
     public void CreateQuickSaveProfile_preserves_existing_profile_specific_options()
     {
         var bounds = new PlacementData
@@ -61,7 +74,6 @@ public class ProfileServiceTests
         {
             Name = "Violet",
             Url = "https://youtu.be/dQw4w9WgXcQ",
-            Mode = "compact",
             Presentation = "focused",
             AccentColor = "#A78BFA",
             Topmost = false,
@@ -74,7 +86,6 @@ public class ProfileServiceTests
 
         Assert.Equal("Violet", quickSave.Name);
         Assert.Equal("https://youtu.be/new12345678", quickSave.Url);
-        Assert.Equal("compact", quickSave.Mode);
         Assert.Equal("focused", quickSave.Presentation);
         Assert.Equal("#A78BFA", quickSave.AccentColor);
         Assert.True(quickSave.Topmost);

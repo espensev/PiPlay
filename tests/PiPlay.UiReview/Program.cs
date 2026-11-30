@@ -385,7 +385,6 @@ internal static class Program
             themeId: s.ThemeId,
             accentColor: ProfileAccentService.ResolvedAccentColor(settings, s.AccentColor),
             fadeIdleDelayMs: ThemeCatalog.FadeDelayMillisecondsForPreset(s.FadeDelayPreset),
-            compactMode: false,
             activeOpacityOverride: s.ActiveWindowOpacity,
             idleOpacityOverride: s.IdleWindowOpacity,
             stripAutoHideOverride: s.StripAutoHide,
@@ -428,7 +427,6 @@ internal static class Program
             fadeEnabled: true,
             accentColor: ProfileAccentService.ResolvedAccentColor(settings, s.AccentColor),
             fadeIdleDelayMs: ThemeCatalog.FadeDelayMillisecondsForPreset(s.FadeDelayPreset),
-            PlaybackMode.Normal,
             null,
             constantWindowOpacity: ThemePreferenceResolver.ActiveWindowOpacity(s, settings.Player),
             idleWindowOpacity: ThemePreferenceResolver.IdleWindowOpacity(s, settings.Player),
@@ -519,8 +517,17 @@ internal static class Program
         list.Add(("M08-main-sharp-runtime-error", () => MainShot("M08-main-sharp-runtime-error", prepare: w =>
         {
             // The one private member the tool reaches by reflection: the recovery panel's only writer.
-            typeof(MainWindow).GetMethod("ShowRuntimeError", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(w,
-                new object[] { "PiPlay could not start its browser (0x80004005). Retry, or reinstall the WebView2 Runtime.", false });
+            // Type.Missing with OptionalParamBinding fills its optional parameters, so a later optional
+            // addition cannot break this shot again (a title parameter did).
+            typeof(MainWindow).GetMethod("ShowRuntimeError", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(
+                w, BindingFlags.InvokeMethod | BindingFlags.OptionalParamBinding, null,
+                new object[]
+                {
+                    "PiPlay could not start its browser (0x80004005). Retry, or reinstall the WebView2 Runtime.",
+                    false,
+                    Type.Missing,
+                },
+                CultureInfo.InvariantCulture);
         })));
         list.Add(("M09-main-minimal-default", () => MainShot("M09-main-minimal-default", Settings(themeId: "minimal"))));
         list.Add(("M10-main-softglass-default", () => MainShot("M10-main-softglass-default", Settings(themeId: "soft-glass"))));
@@ -615,14 +622,14 @@ internal static class Program
             var saved = Settings(themeId: theme, profiles: SampleProfiles(), activeProfile: "Lo-fi mixes");
             list.Add(($"{prefix}-edit-profile", () => MainShot($"{prefix}-edit-profile", saved, after: h =>
                 DialogShot($"{prefix}-edit-profile", h.Host, () => Prompt.EditProfile(
-                    h.Host, "Lo-fi mixes", "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ", null, "#E24A5B",
+                    h.Host, "Lo-fi mixes", "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ", "#E24A5B",
                     fallbackAccentColor: "#2BAED0", presentation: "focused", topmost: null,
                     currentBounds: new PlacementData { X = 120, Y = 120, Width = 1440, Height = 810, DpiScale = 1.5 },
                     capturableBounds: new PlacementData { X = 640, Y = 320, Width = 720, Height = 405, DpiScale = 1.5 })))));
 
             Add("edit-profile-no-color", owner => Prompt.EditProfile(
-                owner, "Deep house 24/7", "https://www.youtube.com/watch?v=dQw4w9WgXcQ", null, null));
-            Add("edit-profile-error", owner => Prompt.EditProfile(owner, "Deep house 24/7", "not a url", null, null),
+                owner, "Deep house 24/7", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
+            Add("edit-profile-error", owner => Prompt.EditProfile(owner, "Deep house 24/7", "not a url"),
                 dialog =>
                 {
                     Find<TextBox>(dialog)!.Text = "";

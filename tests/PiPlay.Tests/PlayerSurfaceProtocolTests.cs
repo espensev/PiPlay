@@ -31,7 +31,7 @@ public class PlayerSurfaceProtocolTests
     [InlineData("https://www.youtube-nocookie.com/embed/x", true)]
     [InlineData("http://www.youtube.com/watch?v=x", false)]
     [InlineData("https://accounts.google.com/", false)]
-    [InlineData("https://piplay.local/player.html", false)]
+    [InlineData("https://www.gstatic.com/", false)]
     [InlineData("https://youtube.com.evil.test/watch?v=x", false)]
     public void Drag_protocol_source_gate_is_precise(string source, bool expected)
     {
@@ -213,9 +213,9 @@ public class PlayerSurfaceProtocolTests
     [Fact]
     public void Focused_protocol_accepts_only_its_allowlisted_actions()
     {
-        Assert.Equal(PlayerShellProtocol.ActionClose, PlayerFirstSurfaceProtocol.ActionClose);
-        Assert.Equal(PlayerShellProtocol.ActionPinToggle, PlayerFirstSurfaceProtocol.ActionPinToggle);
-        Assert.Equal(PlayerShellProtocol.ActionFullscreenToggle, PlayerFirstSurfaceProtocol.ActionFullscreenToggle);
+        Assert.Contains(PlayerFirstSurfaceProtocol.ActionClose, PlayerFirstSurfaceProtocol.AllowedActions);
+        Assert.Contains(PlayerFirstSurfaceProtocol.ActionPinToggle, PlayerFirstSurfaceProtocol.AllowedActions);
+        Assert.Contains(PlayerFirstSurfaceProtocol.ActionFullscreenToggle, PlayerFirstSurfaceProtocol.AllowedActions);
         Assert.Contains(PlayerFirstSurfaceProtocol.ActionSaveProfile, PlayerFirstSurfaceProtocol.AllowedActions);
         Assert.Contains(PlayerFirstSurfaceProtocol.ActionTogglePresentation, PlayerFirstSurfaceProtocol.AllowedActions);
         Assert.Equal(6, PlayerFirstSurfaceProtocol.AllowedActions.Count);

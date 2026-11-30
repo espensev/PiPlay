@@ -84,21 +84,6 @@ public class YouTubeUrlHelperTests
             YouTubeUrlHelper.BuildWatchUrl(t));
     }
 
-    [Fact]
-    public void Shell_url_omits_auto_generated_lists()
-    {
-        // The IFrame API cannot load auto-generated (RD) lists, so the compact shell degrades to
-        // the single video exactly where the limitation lives; regular lists are still carried.
-        var mix = new PiPlay.Models.YouTubeTarget { VideoId = "dQw4w9WgXcQ", PlaylistId = "RDdQw4w9WgXcQ" };
-        var shellMix = YouTubeUrlHelper.BuildShellUrl(mix, null, "https://piplay.local/player.html");
-        Assert.DoesNotContain("list=", shellMix);
-        Assert.Contains("v=dQw4w9WgXcQ", shellMix);
-
-        var playlist = new PiPlay.Models.YouTubeTarget { VideoId = "dQw4w9WgXcQ", PlaylistId = "PLabc" };
-        Assert.Contains("list=PLabc",
-            YouTubeUrlHelper.BuildShellUrl(playlist, null, "https://piplay.local/player.html"));
-    }
-
     [Theory]
     [InlineData("90", 90)]
     [InlineData("90s", 90)]
@@ -187,34 +172,6 @@ public class YouTubeUrlHelperTests
     {
         var t = new PiPlay.Models.YouTubeTarget { PlaylistId = "PLabc", IsPlaylistOnly = true };
         Assert.Equal("https://www.youtube.com/playlist?list=PLabc", YouTubeUrlHelper.BuildWatchUrl(t));
-    }
-
-    // --- Compact shell URL (spec 10.3): only non-sensitive target params on the shell base ---
-
-    [Fact]
-    public void Builds_shell_url_with_only_nonsensitive_target_params()
-    {
-        var t = new PiPlay.Models.YouTubeTarget { VideoId = "dQw4w9WgXcQ", PlaylistId = "PLabc" };
-        Assert.Equal(
-            "https://piplay.local/player.html?v=dQw4w9WgXcQ&list=PLabc&start=42",
-            YouTubeUrlHelper.BuildShellUrl(t, 42, "https://piplay.local/player.html"));
-    }
-
-    [Fact]
-    public void Shell_url_omits_zero_start_and_absent_playlist()
-    {
-        var t = new PiPlay.Models.YouTubeTarget { VideoId = "dQw4w9WgXcQ" };
-        Assert.Equal(
-            "https://piplay.local/player.html?v=dQw4w9WgXcQ",
-            YouTubeUrlHelper.BuildShellUrl(t, 0, "https://piplay.local/player.html"));
-    }
-
-    [Fact]
-    public void Shell_url_with_no_target_is_the_bare_base()
-    {
-        Assert.Equal(
-            "https://piplay.local/player.html",
-            YouTubeUrlHelper.BuildShellUrl(new PiPlay.Models.YouTubeTarget(), null, "https://piplay.local/player.html"));
     }
 
     [Theory]

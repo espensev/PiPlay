@@ -6,18 +6,16 @@ namespace PiPlay.Tests;
 public class AccentReadabilityPolicyTests
 {
     [Theory]
-    [InlineData("#2DB57F", true, AccentGate.None)]
-    [InlineData("787878", true, AccentGate.None)]
-    [InlineData(null, false, AccentGate.Invalid)]
-    [InlineData("", false, AccentGate.Invalid)]
-    [InlineData("not-a-color", false, AccentGate.Invalid)]
-    public void Evaluate_accepts_valid_hex_and_rejects_malformed(
-        string? input, bool expectedReadable, AccentGate expectedGate)
+    [InlineData("#2DB57F", true)]
+    [InlineData("787878", true)]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("not-a-color", false)]
+    public void Evaluate_accepts_valid_hex_and_rejects_malformed(string? input, bool expectedReadable)
     {
         var result = AccentReadabilityPolicy.Evaluate(input);
 
         Assert.Equal(expectedReadable, result.IsReadable);
-        Assert.Equal(expectedGate, result.FailingGate);
     }
 
     [Theory]

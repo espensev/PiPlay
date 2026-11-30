@@ -70,8 +70,6 @@ public static class ThemeResourceApplier
         SetColorPair(resources, "OnAccentPressed", set.OnAccentPressed);
         // AccentText: the same accent, lifted to WCAG AA wherever it is small text (review M-11).
         SetColorPair(resources, "AccentText", set.AccentText);
-        // Keep AccentPrimaryLight defined as an alias to AccentHover for one migration pass.
-        SetColorPair(resources, "AccentPrimaryLight", set.Hover);
         // Background room tones (docs/Theme_Preset_Differences.md): the letterbox framing the video and the
         // washed window background follow the accent and the intensity dial.
         SetColorPair(resources, "AccentLetterbox", set.Letterbox);
@@ -116,23 +114,14 @@ public static class ThemeResourceApplier
 
     private static void ApplyRadii(ResourceDictionary resources, ThemeRadii radii)
     {
-        resources["RadiusMainWindowFrame"] = new CornerRadius(radii.MainWindowFrame);
-        resources["RadiusPopoutFrame"] = new CornerRadius(radii.PopoutFrame);
-        // Title bars round only their top corners so they sit flush on the content below.
-        resources["RadiusTitleBar"] = new CornerRadius(radii.TitleBar, radii.TitleBar, 0, 0);
         resources["RadiusButton"] = new CornerRadius(radii.Button);
         resources["RadiusIconButton"] = new CornerRadius(radii.IconButton);
         resources["RadiusInput"] = new CornerRadius(radii.Input);
         resources["RadiusPanel"] = new CornerRadius(radii.Panel);
         resources["RadiusPopup"] = new CornerRadius(radii.Popup);
-        resources["RadiusThumbnail"] = new CornerRadius(radii.Thumbnail);
         resources["RadiusSwatch"] = new CornerRadius(radii.Swatch);
         resources["RadiusScrollbarThumb"] = new CornerRadius(radii.ScrollbarThumb);
         resources["RadiusToolTip"] = new CornerRadius(radii.ToolTip);
-        // Compatibility aliases (docs/Theme_Preset_Differences.md) for one migration pass; kept as separate
-        // entries, not resource-to-resource references.
-        resources["ControlCornerRadius"] = new CornerRadius(radii.Input);
-        resources["ButtonCornerRadius"] = new CornerRadius(radii.Button);
     }
 
     /// <summary>

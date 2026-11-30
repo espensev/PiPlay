@@ -1,11 +1,11 @@
 <!--
   PiPlay control styles - dark, minimal, utility-first (spec section 5).
-  Soft rounded rectangles, high-contrast controls, low-glow cyan/purple accents.
-  Pin/Fade active state defaults to AccentCyan and can be overridden per control (spec 6.3).
+  Soft rounded rectangles, high-contrast controls, one preset-driven accent.
+  Pin/Fade active state defaults to the accent brush and can be overridden per control (spec 6.3).
 
   Theme-controlled values (palette brushes + Radius* corner tokens) are referenced via
   DynamicResource: ThemeResourceApplier REPLACES those dictionary entries on theme change and
-  every realized control re-resolves live. Fixed alias brushes (AccentCyan etc.) stay Static.
+  every realized control re-resolves live.
 -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -54,7 +54,7 @@
               <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
-              <Setter Property="Opacity" Value="0.45" />
+              <Setter Property="Opacity" Value="0.4" />
               <Setter Property="Cursor" Value="Arrow" />
             </Trigger>
           </ControlTemplate.Triggers>
@@ -229,7 +229,7 @@
               <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
-              <Setter Property="Opacity" Value="0.35" />
+              <Setter Property="Opacity" Value="0.4" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -248,7 +248,6 @@
     <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
     <Setter Property="FontSize" Value="14" />
     <Setter Property="Cursor" Value="Hand" />
-    <Setter Property="ToolTip" Value="Pin (keep on top)" />
     <Setter Property="SnapsToDevicePixels" Value="True" />
     <Setter Property="FocusVisualStyle" Value="{x:Null}" />
     <Setter Property="theme:ToggleAccent.CheckedBrush" Value="{DynamicResource AccentPrimary}" />
@@ -259,7 +258,7 @@
                   BorderBrush="{TemplateBinding BorderBrush}"
                   BorderThickness="{TemplateBinding BorderThickness}"
                   CornerRadius="{DynamicResource RadiusIconButton}">
-            <TextBlock Text="{TemplateBinding Content}"
+            <TextBlock x:Name="glyph" Text="{TemplateBinding Content}"
                        FontFamily="{TemplateBinding FontFamily}"
                        FontSize="{TemplateBinding FontSize}"
                        Foreground="{TemplateBinding Foreground}"
@@ -272,11 +271,22 @@
             <Trigger Property="IsMouseOver" Value="True">
               <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceHover}" />
             </Trigger>
+            <!-- A checked toggle keeps an accent fill while hovered (review L-40): the plain hover
+                 surface above made a switched-on Pin read as switched off. AccentHover is the
+                 accent-derived hover fill; OnAccentHover is the glyph picked for it (WCAG-gated). -->
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsChecked" Value="True" />
+                <Condition Property="IsMouseOver" Value="True" />
+              </MultiTrigger.Conditions>
+              <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentHover}" />
+              <Setter TargetName="glyph" Property="Foreground" Value="{DynamicResource OnAccentHover}" />
+            </MultiTrigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
               <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
-              <Setter Property="Opacity" Value="0.35" />
+              <Setter Property="Opacity" Value="0.4" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -317,7 +327,7 @@
               <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
-              <Setter Property="Opacity" Value="0.45" />
+              <Setter Property="Opacity" Value="0.4" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -655,7 +665,7 @@
               <Setter TargetName="EmptyText" Property="Visibility" Value="Visible" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
-              <Setter Property="Opacity" Value="0.45" />
+              <Setter Property="Opacity" Value="0.4" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -704,7 +714,7 @@
               <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceHover}" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
-              <Setter Property="Opacity" Value="0.45" />
+              <Setter Property="Opacity" Value="0.4" />
               <Setter Property="Cursor" Value="Arrow" />
             </Trigger>
           </ControlTemplate.Triggers>
