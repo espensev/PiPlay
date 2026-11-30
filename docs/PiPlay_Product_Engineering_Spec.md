@@ -176,7 +176,7 @@ Popout Expand (maximize) covers exactly its monitor, taskbar included, with no w
 
 ## 17. Profiles and appearance ownership
 
-Profiles contain a name, URL, optional mode/presentation/accent/Pin/Fade values, and placement. Non-null profile fields override global values; unset fields inherit. Quick-saving a new profile auto-seeds a distinct curated accent (`ProfileAccentService.PickDistinctProfileAccent`), active profiles can be cleared to return to global settings, and Popout launches apply matching profile `Topmost`, `FadeEnabled`, and `Bounds` overrides (`ProfileService.ResolveLaunchOverrides`). Duplicate names prompt overwrite/rename, URLs validate, and broken values fail gracefully. (`ProfileService`, `ProfileAccentService`, `ProfileServiceTests`, `ProfileAccentServiceTests`.)
+Profiles contain a name, URL, optional mode/presentation/accent/Pin/Fade values, and placement. Non-null profile fields override global values; unset fields inherit. Quick-saving a new profile auto-seeds a distinct curated accent (`ProfileAccentService.PickDistinctProfileAccent`), active profiles can be cleared to return to global settings, and Popout launches apply matching profile `Topmost`, `FadeEnabled`, and `Bounds` overrides (`ProfileService.ResolveLaunchOverrides`). Duplicate names prompt overwrite/rename, URLs validate, and broken values fail gracefully. A profile's pin applies to Popout launches only; the main window keeps its own Pin regardless of the active profile. Quick-save captures Pin and placement from the live Popout when one is open; without one a new profile leaves both unset and an overwrite keeps its own saved values. (`ProfileService`, `ProfileAccentService`, `ProfileServiceTests`, `ProfileAccentServiceTests`.)
 
 ## 18. Logging
 
@@ -196,7 +196,7 @@ No telemetry, analytics, crash upload, or credential collection (`PrivacyService
 
 ## 20. Accessibility and usability
 
-Every icon-only control has an accessible name and keyboard focus. Pin/transfer names state the next action. `Ctrl+L` (`ModifierKeys.Control` only, never `AltGr+L`) and `F6` (`ModifierKeys.None`) focus the Source URL while Source commands are available; `Escape` inside `UrlBox` reverts unsubmitted edits and returns focus to the browser. (`MainWindow.xaml`, `PlayerWindow.xaml`, `MainWindow.xaml.cs`, UI tests.)
+Every icon-only control has an accessible name and keyboard focus. Pin/transfer names state the next action. `Ctrl+L` (`ModifierKeys.Control` only, never `AltGr+L`) and `F6` (`ModifierKeys.None`) focus the Source URL while Source commands are available; `Escape` inside `UrlBox` reverts unsubmitted edits and returns focus to the browser. Accent contrast is gated: toolbar glyphs keep 3:1 on the title tint at every accent intensity, accent and destructive button labels are picked per state fill at 4.5:1, and accent used as small text uses a derived text-safe token at 4.5:1. (`MainWindow.xaml`, `PlayerWindow.xaml`, `MainWindow.xaml.cs`, UI tests.)
 
 ## 21. Packaging and release
 
