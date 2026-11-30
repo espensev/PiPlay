@@ -1493,7 +1493,9 @@ public class WpfRuntimeTests : IDisposable
         {
             w.LivePreviewAccent("#787878");
             var previewed = ((SolidColorBrush)Application.Current.Resources["AccentPrimary"]).Color;
-            Assert.Equal(ThemeColors.ParseColor("#787878"), previewed);
+            // The mid tone is below 3:1 on the hover surface, so the preview shows it nudged to the
+            // smallest white mix that clears the gate (see ThemeColors.EnsureContrast).
+            Assert.Equal(ThemeColors.ParseColor("#7D7D7D"), previewed);
 
             var ex = Record.Exception(() => w.LivePreviewAccent("not-a-color"));
             Assert.Null(ex);
