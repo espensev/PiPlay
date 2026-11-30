@@ -186,6 +186,10 @@ public static class ThemeCatalog
         PopupBlurRadius: 16, PopupShadowDepth: 2, PopupOpacity: 0.34,
         PanelBlurRadius: 12, PanelShadowDepth: 2, PanelOpacity: 0.26);
 
+    // SurfaceHover sits in a narrow window set by two gates in ThemeCatalogTests: it must stand out
+    // from SurfaceBase (at least 1.5:1), and every offered accent must stay at least 3:1 on it, where
+    // steel-blue binds. Soft Glass has almost no room left on either side, so lighten it only together
+    // with those tests.
     private static readonly ThemePreset[] PresetsValue =
     [
         new(
