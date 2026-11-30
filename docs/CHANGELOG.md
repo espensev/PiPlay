@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- A profile's Pin now applies to the video Popout only; the Source Window keeps its own Pin no matter which profile is active.
+- Saving a profile without an open Popout no longer copies the global Popout Pin and placement into it: new profiles leave both unset, and overwriting keeps what the profile already had.
+- Editing the address of the active profile now takes effect in the Source Window right away, and selecting a profile without its own saved placement no longer moves an open Popout.
+- Toolbar icons stay readable on the colored title bar at every accent intensity. Hovered and pressed buttons pick a label color for their own fill, and destructive buttons use a label that is readable on their red fill.
+- Small accent text (the pinned hint, placeholder badge, selected theme chip and selected dropdown item) uses a brighter, text-safe accent.
+- A checked theme chip now shows a keyboard-focus ring distinct from its checked border, and the Popout's top bar no longer hides itself while keyboard focus is inside it.
+- The header keeps the address box usable at every window width and theme density. It now collapses in steps chosen from the space the header actually needs instead of fixed width breakpoints, so the address box never shrinks below a readable width and the caption buttons always stay inside the window. The steps are re-checked when the theme changes, so a denser theme never covers the address box.
+- The header brand always reads "PiPlay". A deployed Stable copy shows a small "Stable" tag next to the brand (with the full version title as its tooltip) instead of stretching the header with the long channel title.
 - Toggles now respond when switched by assistive tools and automation, not only to mouse clicks: Pin, Auto, Fade, the Popout view switch, and every Settings tab, theme card, and option chip act the same however they are switched.
 - Turning Fade off no longer disables the idle dimming of the Popout: when a lower idle opacity is set, the Popout still eases down after inactivity, and moving the "In use" opacity slider shows the change on a resting Popout.
 - Selecting a profile no longer turns Fade back on in an open Popout. A profile that explicitly saved Fade off still applies.

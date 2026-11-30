@@ -490,4 +490,21 @@ public class ThemeCatalogTests
         Assert.True(soft.PopupOpacity > minimal.PopupOpacity && soft.PanelOpacity > minimal.PanelOpacity,
             "Soft Glass shadow opacity must exceed Minimal.");
     }
+
+    // --- review 2026-11-29 (M-10 / M-11, §3.2): the destructive fill's label is chosen for the fill ---
+
+    [Fact]
+    public void Danger_fill_carries_an_AA_readable_label_in_every_preset()
+    {
+        // White on the shipped reds is only 3.43–3.58:1. The label must be picked for the Danger
+        // fill itself, the way accent-button labels are picked per state.
+        foreach (var preset in ThemeCatalog.Presets)
+        {
+            var danger = ThemeColors.ParseColor(preset.Palette.Danger);
+            var label = ThemeColors.EnsureReadableForeground(danger);
+            var ratio = ThemeColors.ContrastRatio(label, danger);
+            Assert.True(ratio >= 4.5,
+                $"{preset.Id}: label on Danger ({preset.Palette.Danger}) is only {ratio:F2}:1.");
+        }
+    }
 }

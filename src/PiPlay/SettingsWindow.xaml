@@ -43,12 +43,14 @@
                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource BorderStrong}" />
               </Trigger>
               <Trigger Property="IsChecked" Value="True">
-                <Setter Property="Foreground" Value="{DynamicResource AccentPrimary}" />
+                <Setter Property="Foreground" Value="{DynamicResource AccentText}" />
                 <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSubtle}" />
                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
               </Trigger>
+              <!-- The focus ring deliberately differs from the checked border (review §4 row A4):
+                   on a checked chip the old ring repainted the same AccentBorder, hiding focus. -->
               <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
+                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -78,7 +80,7 @@
                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
               </Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
+                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>

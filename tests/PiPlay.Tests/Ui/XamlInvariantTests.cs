@@ -391,6 +391,13 @@ public class XamlInvariantTests
         var availableUrlHeight = 52 - urlMargin.Top - urlMargin.Bottom;
         Assert.True(availableUrlHeight >= requiredHeight,
             $"UrlBox has {availableUrlHeight} DIP available, but the largest theme control height is {requiredHeight} DIP.");
+
+        // M-7: whatever the collapse tiers do, the URL box itself can never be squeezed to nothing.
+        Assert.Equal("140", urlBox.Attribute("MinWidth")?.Value);
+        // The header brand is always the short name; the long channel title is the OS title + tooltip.
+        var brandText = doc.Descendants(XamlTestFiles.Pres + "TextBlock")
+            .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "TitleText");
+        Assert.Equal("PiPlay", brandText.Attribute("Text")?.Value);
     }
 
     private static Thickness ParseThickness(string value)
@@ -998,11 +1005,96 @@ public class XamlInvariantTests
         // flash the wrong glyph color before ThemeResourceApplier runs.
         Assert.Equal(Hex(set.ChromeGlyph), t["AccentChromeGlyphColor"]);
         Assert.Equal(Hex(set.OnAccent), t["OnAccentColor"]);
+        Assert.Equal(Hex(set.OnAccentHover), t["OnAccentHoverColor"]);
         Assert.Equal(Hex(set.OnAccentPressed), t["OnAccentPressedColor"]);
+        // AccentText: the text-safe accent for small text (review 2026-11-29 M-11) — seed = derived default.
+        Assert.Equal(Hex(set.AccentText), t["AccentTextColor"]);
+        // OnDanger: the label picked for the default theme's Danger fill (review M-10 §4).
+        Assert.Equal(
+            Hex(ThemeColors.EnsureReadableForeground(
+                ThemeColors.ParseColor(ThemeCatalog.PresetFor("sharp-dark").Palette.Danger))),
+            t["OnDangerColor"]);
         // Background room tones (docs/Theme_Preset_Differences.md): seeds ARE the derived defaults.
         Assert.Equal(Hex(set.Letterbox), t["AccentLetterboxColor"]);
         Assert.Equal(Hex(set.BackgroundWash), t["AppBackgroundWashColor"]);
         Assert.Equal(Hex(set.PopoutEdge), t["PopoutAccentEdgeColor"]);
+    }
+
+    [Fact]
+    public void Accent_as_small_text_uses_the_AccentText_token_everywhere_REQ_UI_01()
+    {
+        // Review 2026-11-29 M-11: AccentPrimary as small text lands below 4.5:1 on the surfaces it
+        // is painted on. Every small-text consumer must ride the derived AccentText token instead.
+        var chipChecked = XamlTestFiles.Load("SettingsWindow.xaml").Descendants()
+            .Where(e => e.Name.LocalName == "Trigger" && (string?)e.Attribute("Property") == "IsChecked")
+            .SelectMany(t => t.Elements(XamlTestFiles.Pres + "Setter"))
+            .Where(s => s.Attribute("Property")?.Value == "Foreground")
+            .ToList();
+        Assert.All(chipChecked, s =>
+            Assert.Equal("{DynamicResource AccentText}", s.Attribute("Value")?.Value));
+
+        var main = XamlTestFiles.Load("MainWindow.xaml").Descendants()
+            .Where(e => e.Attribute(XamlTestFiles.X + "Name")?.Value is "PinnedHint" or "PlaceholderBadgeText")
+            .ToList();
+        Assert.Equal(2, main.Count);
+        Assert.All(main, e =>
+            Assert.Equal("{DynamicResource AccentText}", e.Attribute("Foreground")?.Value));
+
+        var comboSelected = XamlTestFiles.Load("Theme/ControlStyles.xaml").Descendants()
+            .Where(e => e.Name.LocalName == "Trigger" && (string?)e.Attribute("Property") == "IsSelected")
+            .SelectMany(t => t.Elements(XamlTestFiles.Pres + "Setter"))
+            .Where(s => s.Attribute("Property")?.Value == "Foreground")
+            .ToList();
+        Assert.All(comboSelected, s =>
+            Assert.Equal("{DynamicResource AccentText}", s.Attribute("Value")?.Value));
+    }
+
+    [Fact]
+    public void Danger_buttons_use_the_label_picked_for_the_Danger_fill()
+    {
+        // Review 2026-11-29 M-10: white on the Danger reds is 3.43–3.58:1. Both the destructive
+        // button and the close button's red hover must use the derived OnDanger label.
+        var danger = XamlTestFiles.Load("Theme/ControlStyles.xaml").Descendants(XamlTestFiles.Pres + "Style")
+            .Single(e => e.Attribute(XamlTestFiles.X + "Key")?.Value == "DangerButton");
+        Assert.Equal("{DynamicResource OnDanger}",
+            danger.Elements(XamlTestFiles.Pres + "Setter")
+                .Single(s => s.Attribute("Property")?.Value == "Foreground")
+                .Attribute("Value")?.Value);
+
+        var close = XamlTestFiles.Load("Theme/ControlStyles.xaml").Descendants(XamlTestFiles.Pres + "Style")
+            .Single(e => e.Attribute(XamlTestFiles.X + "Key")?.Value == "CloseIconButton");
+        var hoverForeground = close.Descendants()
+            .Where(e => e.Name.LocalName == "Trigger" && (string?)e.Attribute("Property") == "IsMouseOver")
+            .SelectMany(t => t.Elements(XamlTestFiles.Pres + "Setter"))
+            .Single(s => s.Attribute("Property")?.Value == "Foreground");
+        Assert.Equal("{DynamicResource OnDanger}", hoverForeground.Attribute("Value")?.Value);
+    }
+
+    [Fact]
+    public void Checked_settings_chips_show_a_focus_ring_that_differs_from_the_checked_border()
+    {
+        // Review 2026-11-29 §4 row A4: on a checked chip the keyboard-focus ring painted the same
+        // AccentBorder as the checked border, so keyboard focus was invisible. The focus trigger's
+        // BorderBrush must be a different token.
+        var style = XamlTestFiles.Load("SettingsWindow.xaml").Descendants(XamlTestFiles.Pres + "Style")
+            .Where(e => e.Attribute(XamlTestFiles.X + "Key")?.Value is "PresetToggle" or "ThemeCardToggle");
+        Assert.Equal(2, style.Count());
+
+        foreach (var chip in style)
+        {
+            string? BorderBrushOf(string triggerProperty) => chip.Descendants()
+                .Where(e => e.Name.LocalName == "Trigger" && (string?)e.Attribute("Property") == triggerProperty)
+                .SelectMany(t => t.Elements(XamlTestFiles.Pres + "Setter"))
+                .SingleOrDefault(s => s.Attribute("Property")?.Value == "BorderBrush")
+                ?.Attribute("Value")?.Value;
+
+            var checkedBorder = BorderBrushOf("IsChecked");
+            var focusBorder = BorderBrushOf("IsKeyboardFocused");
+            Assert.Equal("{DynamicResource AccentBorder}", checkedBorder);
+            Assert.False(string.IsNullOrEmpty(focusBorder),
+                "the chip style must paint a keyboard-focus border");
+            Assert.NotEqual(checkedBorder, focusBorder);
+        }
     }
 
     [Theory]
