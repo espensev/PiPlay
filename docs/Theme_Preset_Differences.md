@@ -30,11 +30,11 @@ Theme changes do not select playback presentation/mode, placement, Pin, profile,
 
 ## Geometry and density
 
-Radii are `(main, popout, title; button, icon, input; panel, popup, thumbnail; swatch, scrollbar, tooltip)` in DIP:
+Radii are `(popout frame; button, icon, input; panel, popup; swatch, scrollbar, tooltip)` in DIP. The popout-frame radius feeds the native window region in code; the rest are `Radius*` resource keys:
 
 | | Sharp | Minimal | Soft Glass |
-|---|---|---|---|
-| Radii | `2,2,2; 3,3,3; 2,4,2; 4,3,4` | `8,12,8; 8,8,8; 10,10,6; 8,5,8` | `14,22,14; 12,12,12; 16,16,10; 12,6,10` |
+|---|---:|---:|---:|
+| Radii | `2; 3,3,3; 2,4; 4,3,4` | `12; 8,8,8; 10,10; 8,5,8` | `22; 12,12,12; 16,16; 12,6,10` |
 | Control / icon / scrollbar | `30 / 30 / 8` | `34 / 32 / 10` | `38 / 36 / 10` |
 | Button padding H,V | `10,5` | `12,6` | `16,9` |
 | Input padding H,V | `8,0` | `10,0` | `14,2` |

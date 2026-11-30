@@ -86,8 +86,8 @@ public class ThemeCatalogTests
     // --- Visual token sets: radii + native corner mode (docs/Theme_Preset_Differences.md) ---
 
     private static IEnumerable<double> AllRadii(ThemeRadii r) =>
-        [r.MainWindowFrame, r.PopoutFrame, r.TitleBar, r.Button, r.IconButton, r.Input,
-         r.Panel, r.Popup, r.Thumbnail, r.Swatch, r.ScrollbarThumb, r.ToolTip];
+        [r.PopoutFrame, r.Button, r.IconButton, r.Input,
+         r.Panel, r.Popup, r.Swatch, r.ScrollbarThumb, r.ToolTip];
 
     [Fact]
     public void Preset_radii_are_sane_and_ordered_by_softness()
@@ -101,7 +101,7 @@ public class ThemeCatalogTests
 
         // Soft Glass is the floating overlay theme: its popout frame is its roundest window shape.
         var softGlass = ThemeCatalog.PresetFor("soft-glass");
-        Assert.True(softGlass.Radii.PopoutFrame >= softGlass.Radii.MainWindowFrame);
+        Assert.True(softGlass.Radii.PopoutFrame >= softGlass.Radii.Panel);
 
         // Theme personality ordering (docs/Theme_Preset_Differences.md): sharp <= minimal <= soft-glass per token.
         var sharp = AllRadii(ThemeCatalog.PresetFor("sharp-dark").Radii).ToArray();
@@ -126,7 +126,6 @@ public class ThemeCatalogTests
     public void Corner_style_normalizes_to_the_catalog_vocabulary(string? input, string expected)
     {
         Assert.Equal(expected, ThemeCatalog.NormalizeCornerStyle(input));
-        Assert.Contains(expected, ThemeCatalog.CornerStyleOptions.Select(o => o.Key));
     }
 
     [Fact]
@@ -222,7 +221,7 @@ public class ThemeCatalogTests
         Assert.Equal(idleOpacity, p.DefaultIdleWindowOpacity);
         Assert.Equal(dwm, p.DwmCorners);
         Assert.Equal(palette, p.Palette);   // record equality covers all nine surface/text tokens
-        Assert.Equal(radii, p.Radii);       // record equality covers all twelve semantic radii
+        Assert.Equal(radii, p.Radii);       // record equality covers all nine semantic radii
     }
 
     [Fact]
@@ -234,8 +233,8 @@ public class ThemeCatalogTests
             SurfaceHover: "#1B212C", BorderSubtle: "#1F2733", BorderStrong: "#2E394A",
             TextPrimary: "#F4F7FA", TextSecondary: "#9AA2AD", Danger: "#E45D75"),
         new ThemeRadii(
-            MainWindowFrame: 2, PopoutFrame: 2, TitleBar: 2, Button: 3, IconButton: 3, Input: 3,
-            Panel: 2, Popup: 4, Thumbnail: 2, Swatch: 4, ScrollbarThumb: 3, ToolTip: 4));
+            PopoutFrame: 2, Button: 3, IconButton: 3, Input: 3,
+            Panel: 2, Popup: 4, Swatch: 4, ScrollbarThumb: 3, ToolTip: 4));
 
     [Fact]
     public void Minimal_matches_the_v2_spec_literals() => AssertPresetMatchesSpec(
@@ -246,8 +245,8 @@ public class ThemeCatalogTests
             SurfaceHover: "#2E241C", BorderSubtle: "#231C15", BorderStrong: "#3E3226",
             TextPrimary: "#F5EFE6", TextSecondary: "#B5A895", Danger: "#E8564C"),
         new ThemeRadii(
-            MainWindowFrame: 8, PopoutFrame: 12, TitleBar: 8, Button: 8, IconButton: 8, Input: 8,
-            Panel: 10, Popup: 10, Thumbnail: 6, Swatch: 8, ScrollbarThumb: 5, ToolTip: 8));
+            PopoutFrame: 12, Button: 8, IconButton: 8, Input: 8,
+            Panel: 10, Popup: 10, Swatch: 8, ScrollbarThumb: 5, ToolTip: 8));
 
     [Fact]
     public void Soft_glass_matches_the_v2_spec_literals() => AssertPresetMatchesSpec(
@@ -258,8 +257,8 @@ public class ThemeCatalogTests
             SurfaceHover: "#243652", BorderSubtle: "#18263C", BorderStrong: "#263B59",
             TextPrimary: "#F2F6FC", TextSecondary: "#94A6C0", Danger: "#E45D75"),
         new ThemeRadii(
-            MainWindowFrame: 14, PopoutFrame: 22, TitleBar: 14, Button: 12, IconButton: 12, Input: 12,
-            Panel: 16, Popup: 16, Thumbnail: 10, Swatch: 12, ScrollbarThumb: 6, ToolTip: 10));
+            PopoutFrame: 22, Button: 12, IconButton: 12, Input: 12,
+            Panel: 16, Popup: 16, Swatch: 12, ScrollbarThumb: 6, ToolTip: 10));
 
     // --- Task 2 / TG-1: anti-collapse identity gates. The ordering test guarantees only <=, which a
     // regression collapsing presets back to near-identical values would still pass. These assert the

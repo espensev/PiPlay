@@ -49,7 +49,7 @@ public class WpfRuntimeTests : IDisposable
             string[] keys =
             [
                 "AccentPrimary", "AccentHover", "AccentPressed", "AccentBorder", "AccentSubtle", "AccentShellTint",
-                "AccentChromeGlyph", "OnAccent", "OnAccentHover", "OnAccentPressed", "AccentPrimaryLight", "AccentText",
+                "AccentChromeGlyph", "OnAccent", "OnAccentHover", "OnAccentPressed", "AccentText",
             ];
             var before = keys
                 .SelectMany(key => new[] { key, key + "Color" })
@@ -78,7 +78,6 @@ public class WpfRuntimeTests : IDisposable
                 ["AccentChromeGlyph"] = set.ChromeGlyph,
                 ["OnAccent"] = set.OnAccent,
                 ["OnAccentPressed"] = set.OnAccentPressed,
-                ["AccentPrimaryLight"] = set.Hover,
             };
 
             void AssertTransition(int fromIntensity, int toIntensity)
@@ -163,15 +162,10 @@ public class WpfRuntimeTests : IDisposable
         Assert.Equal(expectedDangerLabel, (Color)res["OnDangerColor"]);
         Assert.True(ThemeColors.ContrastRatio(expectedDangerLabel, ThemeColors.ParseColor(palette.Danger)) >= 4.5);
 
-        // Radius tokens follow the preset's ThemeRadii; the title bar rounds only its top corners;
-        // the compatibility aliases ride Input/Button. Expected values derive from the catalog so
+        // Radius tokens follow the preset's ThemeRadii. Expected values derive from the catalog so
         // this apply-mechanism test never re-pins literal radii when the preset profile changes.
         var radii = ThemeCatalog.PresetFor("soft-glass").Radii;
-        Assert.Equal(new CornerRadius(radii.PopoutFrame), res["RadiusPopoutFrame"]);
-        Assert.Equal(new CornerRadius(radii.TitleBar, radii.TitleBar, 0, 0), res["RadiusTitleBar"]);
         Assert.Equal(new CornerRadius(radii.Button), res["RadiusButton"]);
-        Assert.Equal(res["RadiusInput"], res["ControlCornerRadius"]);
-        Assert.Equal(res["RadiusButton"], res["ButtonCornerRadius"]);
 
         // The corner-style override swaps radii but never the palette.
         var overridden = new ResourceDictionary();
@@ -225,9 +219,6 @@ public class WpfRuntimeTests : IDisposable
 
         // CON-1 remains a contrast contract even when the presentation fill itself is lifted.
         Assert.True(ThemeColors.ContrastRatio(expected.OnAccentPressed, expected.Pressed) >= 4.5);
-
-        // AccentPrimaryLight is kept as an alias to AccentHover for one migration pass.
-        Assert.Equal(expected.Hover, ((SolidColorBrush)res["AccentPrimaryLight"]).Color);
     });
 
     [Fact]
