@@ -83,6 +83,35 @@ public class ProfileServiceTests
     }
 
     [Fact]
+    public void CreateQuickSaveProfile_without_a_live_popout_leaves_a_new_profile_unpinned_and_unplaced()
+    {
+        var quickSave = ProfileService.CreateQuickSaveProfile(
+            existing: null, "Fresh", "https://youtu.be/new12345678", topmost: null, defaultBounds: null);
+
+        Assert.Null(quickSave.Topmost);
+        Assert.Null(quickSave.Bounds);
+    }
+
+    [Fact]
+    public void CreateQuickSaveProfile_overwrite_without_a_live_popout_keeps_the_existing_pin_and_bounds()
+    {
+        var bounds = new PlacementData { X = 10, Y = 20, Width = 900, Height = 560 };
+        var existing = new Profile
+        {
+            Name = "Violet",
+            Url = "https://youtu.be/old12345678",
+            Topmost = true,
+            Bounds = bounds,
+        };
+
+        var quickSave = ProfileService.CreateQuickSaveProfile(
+            existing, "Violet", "https://youtu.be/new12345678", topmost: null, defaultBounds: null);
+
+        Assert.True(quickSave.Topmost);
+        Assert.Same(bounds, quickSave.Bounds);
+    }
+
+    [Fact]
     public void Remove_returns_true_only_when_present()
     {
         var s = WithProfiles("Lo-fi");
