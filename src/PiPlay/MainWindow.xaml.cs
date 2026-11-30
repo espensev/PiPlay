@@ -1177,7 +1177,7 @@ public partial class MainWindow : Window
         {
             // With a Popout open, the button follows the Popout's address.
             if (YouTubeUrlHelper.IsSupportedProfileUrl(_player.CurrentLiveUrl, out _)) return null;
-            if (!string.IsNullOrEmpty(_player.ReturnVideoIdForTests)) return null;
+            if (!string.IsNullOrEmpty(_player.ReturnVideoId)) return null;
             return SaveProfileNotSavableHint;
         }
 
@@ -1202,12 +1202,12 @@ public partial class MainWindow : Window
             {
                 candidateUrl = _player.CurrentLiveUrl;
                 if (!YouTubeUrlHelper.IsSupportedProfileUrl(candidateUrl, out _)
-                    && !string.IsNullOrEmpty(_player.ReturnVideoIdForTests))
+                    && !string.IsNullOrEmpty(_player.ReturnVideoId))
                 {
                     candidateUrl = YouTubeUrlHelper.BuildWatchUrl(new YouTubeTarget
                     {
-                        VideoId = _player.ReturnVideoIdForTests,
-                        PlaylistId = _player.ReturnPlaylistIdForTests,
+                        VideoId = _player.ReturnVideoId,
+                        PlaylistId = _player.ReturnPlaylistId,
                     });
                 }
                 suggestedTitle = PlayerWindow.CleanStageTitle(_player.CurrentDocumentTitle);

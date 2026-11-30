@@ -727,8 +727,8 @@ public partial class PlayerWindow : Window
     // Retarget / return-state seams (overhaul Task 3, WPF lane).
     internal string CurrentUrlForTests => _currentUrl;
     internal string? CurrentFallbackVideoIdForTests => _currentTarget?.VideoId;
-    internal string? ReturnVideoIdForTests => _returnState.VideoId;
-    internal string? ReturnPlaylistIdForTests => _returnState.PlaylistId;
+    internal string? ReturnVideoId => _returnState.VideoId;
+    internal string? ReturnPlaylistId => _returnState.PlaylistId;
     internal int? ReturnSecondsForTests => _returnState.LastKnownSeconds;
     internal PlacementData? LaunchPlacementForTests => _placement;
 

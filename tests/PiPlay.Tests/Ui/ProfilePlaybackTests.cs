@@ -33,7 +33,7 @@ public class ProfilePlaybackTests
         var (main, player) = Open(new Profile { Name = "Saved collection", Url = Watch(FirstId) });
         player.TrackReturnIdentity(Watch(SecondId));
         player.SetStageTitle("Second track - YouTube");
-        Assert.Equal(SecondId, player.ReturnVideoIdForTests);
+        Assert.Equal(SecondId, player.ReturnVideoId);
         Assert.Equal("Second track", ((TextBlock)player.FindName("PopoutTitleText")).Text);
         Assert.Equal("Second track", ((TextBlock)main.FindName("PlaceholderTitleText")).Text);
     });
@@ -46,11 +46,11 @@ public class ProfilePlaybackTests
         player.ApplyReturnPlaybackState(first, Watch(FirstId));
         var second = new PlayerState(73, true, 120, 0.7, false, 1) { DocumentUrl = Watch(SecondId) };
         player.ApplyReturnPlaybackState(second, Watch(FirstId));
-        Assert.Equal(FirstId, player.ReturnVideoIdForTests);
+        Assert.Equal(FirstId, player.ReturnVideoId);
         Assert.Equal(13, player.ReturnSecondsForTests);
         player.ApplyReturnPlaybackState(second, Watch(SecondId));
-        Assert.Equal(SecondId, player.ReturnVideoIdForTests);
-        Assert.Equal(ListId, player.ReturnPlaylistIdForTests);
+        Assert.Equal(SecondId, player.ReturnVideoId);
+        Assert.Equal(ListId, player.ReturnPlaylistId);
         Assert.Equal(73, player.ReturnSecondsForTests);
     });
 

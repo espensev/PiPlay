@@ -1944,7 +1944,7 @@ public class WpfRuntimeTests : IDisposable
         Assert.False(w.TryRetargetForNewWindow("https://example.com/watch?v=dQw4w9WgXcQ"));
 
         Assert.Equal(urlBefore, w.CurrentUrlForTests);
-        Assert.Equal("dQw4w9WgXcQ", w.ReturnVideoIdForTests);   // launch state untouched
+        Assert.Equal("dQw4w9WgXcQ", w.ReturnVideoId);   // launch state untouched
     });
 
     // --- Background room tones (docs/Theme_Preset_Differences.md) ---
@@ -1978,8 +1978,8 @@ public class WpfRuntimeTests : IDisposable
         var w = NewPlayer();
         w.TrackReturnIdentity("https://www.youtube.com/watch?v=BBBBBBBBBBB&list=PL0123456789");
 
-        Assert.Equal("BBBBBBBBBBB", w.ReturnVideoIdForTests);
-        Assert.Equal("PL0123456789", w.ReturnPlaylistIdForTests);
+        Assert.Equal("BBBBBBBBBBB", w.ReturnVideoId);
+        Assert.Equal("PL0123456789", w.ReturnPlaylistId);
     });
 
     [Fact]
@@ -1989,8 +1989,8 @@ public class WpfRuntimeTests : IDisposable
         var w = NewPlayer();
         w.TrackReturnIdentity("https://www.youtube.com/watch?v=BBBBBBBBBBB&list=RDdQw4w9WgXcQ");
 
-        Assert.Equal("BBBBBBBBBBB", w.ReturnVideoIdForTests);
-        Assert.Equal("RDdQw4w9WgXcQ", w.ReturnPlaylistIdForTests);
+        Assert.Equal("BBBBBBBBBBB", w.ReturnVideoId);
+        Assert.Equal("RDdQw4w9WgXcQ", w.ReturnPlaylistId);
     });
 
     [Fact]
@@ -2000,8 +2000,8 @@ public class WpfRuntimeTests : IDisposable
         w.TrackReturnIdentity("https://www.youtube.com/watch?v=BBBBBBBBBBB&list=PL0123456789");
         w.TrackReturnIdentity("https://www.youtube.com/watch?v=CCCCCCCCCCC");   // recommendation click
 
-        Assert.Equal("CCCCCCCCCCC", w.ReturnVideoIdForTests);
-        Assert.Null(w.ReturnPlaylistIdForTests);
+        Assert.Equal("CCCCCCCCCCC", w.ReturnVideoId);
+        Assert.Null(w.ReturnPlaylistId);
     });
 
     [Fact]
@@ -2011,8 +2011,8 @@ public class WpfRuntimeTests : IDisposable
         w.TrackReturnIdentity("https://www.youtube.com/watch?v=BBBBBBBBBBB&list=PL0123456789");
         w.TrackReturnIdentity("https://www.youtube.com/feed/library");   // id-hiding page: no evidence of a move
 
-        Assert.Equal("BBBBBBBBBBB", w.ReturnVideoIdForTests);
-        Assert.Equal("PL0123456789", w.ReturnPlaylistIdForTests);
+        Assert.Equal("BBBBBBBBBBB", w.ReturnVideoId);
+        Assert.Equal("PL0123456789", w.ReturnPlaylistId);
     });
 
     [Fact]
@@ -2021,8 +2021,8 @@ public class WpfRuntimeTests : IDisposable
         var w = new PlayerWindow(environment: null!, url: "https://www.youtube.com/playlist?list=PL0123456789",
             topmost: false, placement: null, defaultWidth: 960, defaultHeight: 540,            fallbackTarget: new YouTubeTarget { PlaylistId = "PL0123456789", IsPlaylistOnly = true });
 
-        Assert.Null(w.ReturnVideoIdForTests);
-        Assert.Equal("PL0123456789", w.ReturnPlaylistIdForTests);
+        Assert.Null(w.ReturnVideoId);
+        Assert.Equal("PL0123456789", w.ReturnPlaylistId);
     });
 
     [Fact]
@@ -2032,8 +2032,8 @@ public class WpfRuntimeTests : IDisposable
         Assert.True(w.TryRetargetForNewWindow("https://www.youtube.com/watch?v=recVideo001&list=PL0123456789"));
 
         Assert.StartsWith("https://www.youtube.com/watch?v=recVideo001", w.CurrentUrlForTests);
-        Assert.Equal("recVideo001", w.ReturnVideoIdForTests);
-        Assert.Equal("PL0123456789", w.ReturnPlaylistIdForTests);
+        Assert.Equal("recVideo001", w.ReturnVideoId);
+        Assert.Equal("PL0123456789", w.ReturnPlaylistId);
         Assert.Contains("list=PL0123456789", w.CurrentUrlForTests);
     });
 
