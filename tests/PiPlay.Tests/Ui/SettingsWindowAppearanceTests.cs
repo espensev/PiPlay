@@ -201,7 +201,7 @@ public class SettingsWindowAppearanceTests : IDisposable
     public void SettingsWindow_reclicking_the_selected_theme_card_keeps_overrides() => StaTestThread.Invoke(() =>
     {
         // Review M-9: a re-click of the already-selected card must not discard explicit overrides.
-        var w = new SettingsWindow(isBrowserReady: true, themeId: "minimal", fadeIdleDelayMs: 700,
+        var w = new SettingsWindow(isBrowserReady: true, themeId: "minimal", fadeDelayPreset: "short",
             stripAutoHideOverride: false);
         var previews = 0;
         w.ThemePreviewChanged += () => previews++;
@@ -212,7 +212,7 @@ public class SettingsWindowAppearanceTests : IDisposable
 
         Assert.Equal(0, previews);
         Assert.Equal("minimal", w.ThemeId);
-        Assert.Equal(700, w.FadeIdleDelayMs);
+        Assert.Equal("short", w.FadeDelayPreset);   // the override, not Minimal's own default
         Assert.False(w.StripAutoHideOverride!.Value);
         Assert.False(w.AppearanceChanged);
     });
