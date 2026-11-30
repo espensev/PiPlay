@@ -20,18 +20,15 @@ public enum DwmCornerMode
 /// <summary>
 /// Semantic per-theme corner radii in DIPs (docs/Theme_Preset_Differences.md). Distinct tokens, not one universal
 /// radius: a popout frame, a command button, a tooltip, and a scrollbar thumb do not want the
-/// same shape.
+/// same shape. PopoutFrame feeds the native large-Round window-region path in code.
 /// </summary>
 public sealed record ThemeRadii(
-    double MainWindowFrame,
     double PopoutFrame,
-    double TitleBar,
     double Button,
     double IconButton,
     double Input,
     double Panel,
     double Popup,
-    double Thumbnail,
     double Swatch,
     double ScrollbarThumb,
     double ToolTip);
@@ -86,7 +83,6 @@ public sealed record ThemeElevation(
 public sealed record ThemePreset(
     string Id,
     string DisplayName,
-    string Description,
     string DefaultAccentColor,
     string DefaultFadeDelayPreset,
     bool DefaultStripAutoHide,
@@ -136,24 +132,24 @@ public static class ThemeCatalog
     // (modern without going soft); minimal is visibly softer; soft-glass gets the largest popout
     // radius because it is the floating overlay theme. Ordered sharp ≤ minimal ≤ soft-glass per token.
     private static readonly ThemeRadii SharpRadii = new(
-        MainWindowFrame: 2, PopoutFrame: 2, TitleBar: 2,
+        PopoutFrame: 2,
         Button: 3, IconButton: 3, Input: 3, Panel: 2,
-        Popup: 4, Thumbnail: 2, Swatch: 4, ScrollbarThumb: 3, ToolTip: 4);
+        Popup: 4, Swatch: 4, ScrollbarThumb: 3, ToolTip: 4);
 
     private static readonly ThemeRadii MinimalRadii = new(
-        MainWindowFrame: 8, PopoutFrame: 12, TitleBar: 8,
+        PopoutFrame: 12,
         Button: 8, IconButton: 8, Input: 8, Panel: 10,
-        Popup: 10, Thumbnail: 6, Swatch: 8, ScrollbarThumb: 5, ToolTip: 8);
+        Popup: 10, Swatch: 8, ScrollbarThumb: 5, ToolTip: 8);
 
     private static readonly ThemeRadii SoftGlassRadii = new(
-        MainWindowFrame: 14, PopoutFrame: 22, TitleBar: 14,
+        PopoutFrame: 22,
         Button: 12, IconButton: 12, Input: 12, Panel: 16,
-        Popup: 16, Thumbnail: 10, Swatch: 12, ScrollbarThumb: 6, ToolTip: 10);
+        Popup: 16, Swatch: 12, ScrollbarThumb: 6, ToolTip: 10);
 
     private static readonly ThemeRadii SquareRadii = new(
-        MainWindowFrame: 0, PopoutFrame: 0, TitleBar: 0,
+        PopoutFrame: 0,
         Button: 0, IconButton: 0, Input: 0, Panel: 0,
-        Popup: 0, Thumbnail: 0, Swatch: 0, ScrollbarThumb: 0, ToolTip: 0);
+        Popup: 0, Swatch: 0, ScrollbarThumb: 0, ToolTip: 0);
 
     // Per-preset control density (docs/Theme_Preset_Differences.md): Sharp compact,
     // Minimal normal, Soft Glass airy. ControlHeight/IconButtonSize climb strictly sharp<minimal<soft;
@@ -195,7 +191,6 @@ public static class ThemeCatalog
         new(
             DefaultThemeId,
             "Sharp Dark",
-            "The current utility-first PiPlay dark shell.",
             DefaultAccentColor,
             DefaultFadeDelayPreset,
             DefaultStripAutoHide: true,
@@ -218,7 +213,6 @@ public static class ThemeCatalog
         new(
             "minimal",
             "Minimal",
-            "A quieter preset for daily browsing and low-distraction popouts.",
             "#3F84C0",
             // Calmer daily shell: longer fade delay so the strip lingers, then the bar still
             // reclaims its row. A restrained opacity step separates it from Sharp without turning
@@ -243,7 +237,6 @@ public static class ThemeCatalog
         new(
             "soft-glass",
             "Soft Glass",
-            "A softer overlay-friendly preset for desktop popouts.",
             "#9E84F0",
             // Floating overlay shell: a short fade and auto-hiding strip keep the surface clean, and
             // the window keeps only a slight, controlled translucency — near-opaque active with a
@@ -293,8 +286,6 @@ public static class ThemeCatalog
     public static IReadOnlyList<ThemePreset> Presets => PresetsValue;
 
     public static IReadOnlyList<ThemeAccentOption> AccentOptions => AccentOptionsValue;
-
-    public static IReadOnlyList<ThemeCornerStyleOption> CornerStyleOptions => CornerStyleOptionsValue;
 
     public static string NormalizeThemeId(string? id)
     {

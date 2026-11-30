@@ -44,6 +44,7 @@ Shot names start with the surface: `M` main window, `S` Settings, `P` Popout str
 - `Prompt` dialogs open modally; a dispatcher tick inside the modal loop captures them and closes them.
 - Each shot renders through `RenderTargetBitmap` at the chosen scale. The content is rendered directly and never through a `VisualBrush`: a brush of content that holds a `HwndHost` smears the element above it.
 - Contrast calls `ThemeColors.DeriveAccentSet` and `ContrastRatio` from the compiled app, so the numbers are the app's own derivation.
+- The tool is not part of `scripts\Test-LocalCI.ps1`, so nothing fails when it breaks. After changing a named control, a `...ForTests` seam or the one private member it calls by reflection (`MainWindow.ShowRuntimeError`), run `render`: a failed shot makes the run exit non-zero. The build compiles the tool but never runs it.
 
 ## Reading the output
 
