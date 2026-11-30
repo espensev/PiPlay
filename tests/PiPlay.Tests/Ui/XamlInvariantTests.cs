@@ -133,7 +133,7 @@ public class XamlInvariantTests
         {
             "SettingsScroll",
             "AppearanceTabButton", "StageTabButton", "PrivacyTabButton", "ResetPresetDefaultsButton",
-            "PrivacySectionHeader", "AppearanceSectionHeader", "AdvancedSectionHeader",
+            "PrivacySectionHeader", "AdvancedSectionHeader", "FocusedOverlayHintText",
             "ResetAppStateButton", "ResetDescriptionText",
             "ClearBrowserDataButton", "ClearDescriptionText", "CloseButton",
             "ThemeSharpDarkPreset", "ThemeMinimalPreset", "ThemeSoftGlassPreset",
@@ -157,14 +157,15 @@ public class XamlInvariantTests
         var scroll = doc.Descendants(XamlTestFiles.Pres + "ScrollViewer")
             .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "SettingsScroll");
 
-        // Every section header scrolls; Appearance and Advanced sit above Privacy.
+        // Every section header scrolls; Advanced sits above Privacy. Appearance has no header row
+        // of its own (review M-8: it repeated the tab label), so only two remain.
         var headers = scroll.Descendants()
             .Select(e => e.Attribute(XamlTestFiles.X + "Name")?.Value)
             .Where(n => n is not null && n.EndsWith("SectionHeader"))
             .ToArray();
         Assert.Equal(new[]
         {
-            "AppearanceSectionHeader", "AdvancedSectionHeader", "PrivacySectionHeader",
+            "AdvancedSectionHeader", "PrivacySectionHeader",
         }, headers);
 
         // The title bar must NOT scroll away (CloseButton stays reachable at any content height).
@@ -197,9 +198,16 @@ public class XamlInvariantTests
             .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "ThemeHintText")
             .Attribute("Text")?.Value;
 
-        Assert.Contains("Presets, accent, corners, and opacity preview live", hint);
-        Assert.Contains("Done keeps the changes", hint);
-        Assert.DoesNotContain("chips", hint, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Changes preview live", hint);
+        Assert.Contains("Done keeps them", hint);
+        Assert.Contains("closing Settings undoes them", hint);
+
+        // The hint is worded for the whole dialog and sits with the tab strip, outside the scroll
+        // (review M-8/L-22: it lived under the "Theme" label where only Appearance readers saw it).
+        var scroll = XamlTestFiles.Load("SettingsWindow.xaml").Descendants(XamlTestFiles.Pres + "ScrollViewer")
+            .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "SettingsScroll");
+        Assert.DoesNotContain(scroll.Descendants(),
+            e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "ThemeHintText");
     }
 
     [Fact]
@@ -442,11 +450,11 @@ public class XamlInvariantTests
     }
 
     [Theory]
-    [InlineData("CornerStyleThemeChip", "AppearanceSectionHeader", "AdvancedSectionHeader")] // Appearance owns corners
-    [InlineData("FocusedOverlayToggle", "AppearanceSectionHeader", "AdvancedSectionHeader")] // Appearance owns presentation
-    [InlineData("FadeDelayShortPreset", "AdvancedSectionHeader", null)]                   // Advanced owns fade delay
-    [InlineData("ActiveOpacitySlider", "AdvancedSectionHeader", null)]                    // Advanced owns opacity
-    [InlineData("StripAutoHideToggle", "AdvancedSectionHeader", null)]                    // Advanced owns auto-hide
+    [InlineData("CornerStyleThemeChip", "AccentPicker", "AdvancedSectionHeader")]        // Appearance owns corners
+    [InlineData("FocusedOverlayToggle", "StripAutoHideToggle", null)]                    // Popout owns presentation (M-8 move)
+    [InlineData("FadeDelayShortPreset", "AdvancedSectionHeader", null)]                   // Popout owns fade delay
+    [InlineData("ActiveOpacitySlider", "AdvancedSectionHeader", null)]                    // Popout owns opacity
+    [InlineData("StripAutoHideToggle", "AdvancedSectionHeader", null)]                    // Popout owns auto-hide
     public void Settings_controls_sit_under_their_section(string control, string after, string? before)
     {
         // Document order stands in for section membership: the sections share one StackPanel, so
@@ -586,8 +594,10 @@ public class XamlInvariantTests
         var fade = XamlTestFiles.Load("PlayerWindow.xaml").Descendants()
             .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "FadeToggle");
 
-        Assert.Equal("Fade top bar when idle", fade.Attribute("AutomationProperties.Name")?.Value);
-        Assert.Contains("Settings controls whether its row also hides", fade.Attribute("ToolTip")?.Value);
+        // Review §7: the name stays state-neutral; the tooltip states the NEXT action. Fade is on
+        // by default, so the static markup carries the on-state tooltip.
+        Assert.Equal("Fade the top bar", fade.Attribute("AutomationProperties.Name")?.Value);
+        Assert.Equal("Stop fading the top bar", fade.Attribute("ToolTip")?.Value);
     }
 
     // --- Strip auto-hide layout (spec 7.2, Phase 4 Task 4) ---
@@ -611,7 +621,7 @@ public class XamlInvariantTests
         Assert.Equal("0", handle.Attribute("Grid.Column")?.Value);
         Assert.Equal("Transparent", handle.Attribute("Background")?.Value);
         Assert.Equal("SizeAll", handle.Attribute("Cursor")?.Value);
-        Assert.Equal("Drag to move popout", handle.Attribute("ToolTip")?.Value);
+        Assert.Equal("Drag to move the Popout", handle.Attribute("ToolTip")?.Value);
     }
 
     // --- Opacity sliders pin the policy floor (spec 7.3, Phase 4) ---
@@ -659,7 +669,9 @@ public class XamlInvariantTests
         string cardName, string presetId, string role)
     {
         var preset = ThemeCatalog.PresetFor(presetId);
-        var expectedLabel = $"{role} · {Math.Round(preset.DefaultActiveWindowOpacity * 100)}%";
+        // Review §7: the cue drops the percentage — it showed the active level while the Popout
+        // rests at the idle one.
+        var expectedLabel = role;
 
         var card = XamlTestFiles.Load("SettingsWindow.xaml")
             .Descendants(XamlTestFiles.Pres + "ToggleButton")
@@ -986,7 +998,9 @@ public class XamlInvariantTests
         var main = XamlTestFiles.Load("MainWindow.xaml").Descendants()
             .Where(e => e.Attribute(XamlTestFiles.X + "Name")?.Value is "PinnedHint" or "PlaceholderBadgeText")
             .ToList();
-        Assert.Equal(2, main.Count);
+        // The placeholder badge is gone (review §7: it repeated the card title); only PinnedHint
+        // remains as small accent text on the Source window.
+        Assert.Equal(1, main.Count);
         Assert.All(main, e =>
             Assert.Equal("{DynamicResource AccentText}", e.Attribute("Foreground")?.Value));
 

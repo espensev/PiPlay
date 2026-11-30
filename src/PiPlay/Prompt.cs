@@ -199,7 +199,10 @@ internal static class Prompt
     {
         if (bounds is null) return "Follows global Popout position";
         var (w, h) = PlacementMath.ToDipSize(bounds);
-        return $"Saved stage: {w} × {h} DIP";
+        var scale = bounds.DpiScale > 0 && double.IsFinite(bounds.DpiScale) ? bounds.DpiScale : 1.0;
+        var x = (int)Math.Round(bounds.X / scale);
+        var y = (int)Math.Round(bounds.Y / scale);
+        return $"Popout position and size: {w} × {h} at {x}, {y}";
     }
 
     internal static bool ValidateRequiredName(string? input, out string trimmed)
@@ -229,7 +232,7 @@ internal static class Prompt
         {
             Text = initial,
             Style = Style("DarkTextBox"),
-            Margin = new Thickness(0, 0, 0, 10),
+            Margin = new Thickness(0, 0, 0, 4),
         };
         AutomationProperties.SetName(box, title);
         body.Children.Add(box);
@@ -241,6 +244,8 @@ internal static class Prompt
             Visibility = Visibility.Collapsed,
             Margin = new Thickness(0, 0, 0, 12),
         };
+        // M-11/M-15: validation sits directly under its field and is announced when it appears.
+        AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Polite);
         body.Children.Add(error);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
@@ -291,9 +296,11 @@ internal static class Prompt
             Foreground = Brush("TextSecondary"),
             Margin = new Thickness(0, 0, 0, 4),
         });
-        var nameBox = new TextBox { Text = name, Style = Style("DarkTextBox"), Margin = new Thickness(0, 0, 0, 12) };
+        var nameBox = new TextBox { Text = name, Style = Style("DarkTextBox"), Margin = new Thickness(0, 0, 0, 4) };
         AutomationProperties.SetName(nameBox, "Profile name");
         body.Children.Add(nameBox);
+        var nameError = ValidationError();
+        body.Children.Add(nameError);
 
         body.Children.Add(new TextBlock
         {
@@ -301,9 +308,11 @@ internal static class Prompt
             Foreground = Brush("TextSecondary"),
             Margin = new Thickness(0, 0, 0, 4),
         });
-        var urlBox = new TextBox { Text = url, Style = Style("DarkTextBox"), Margin = new Thickness(0, 0, 0, 12) };
+        var urlBox = new TextBox { Text = url, Style = Style("DarkTextBox"), Margin = new Thickness(0, 0, 0, 4) };
         AutomationProperties.SetName(urlBox, "Profile URL");
         body.Children.Add(urlBox);
+        var urlError = ValidationError();
+        body.Children.Add(urlError);
 
         body.Children.Add(new TextBlock
         {
@@ -326,11 +335,21 @@ internal static class Prompt
 
         body.Children.Add(new TextBlock
         {
-            Text = "Popout stage position & size",
+            Text = "Popout position and size",
             Foreground = Brush("TextSecondary"),
             Margin = new Thickness(0, 0, 0, 4),
         });
         var editedBounds = PlacementMath.ForNextLaunch(currentBounds);
+        var clearBoundsBtn = new Button
+        {
+            Content = "Reset",
+            Style = Style("DarkButton"),
+            Margin = new Thickness(8, 0, 0, 0),
+            // M-15: Reset has nothing to do while no position is saved.
+            IsEnabled = editedBounds is not null,
+            ToolTip = "Clear saved position and size so this profile uses the global Popout layout",
+        };
+        AutomationProperties.SetName(clearBoundsBtn, "Reset saved Popout position and size");
         var boundsRow = new Grid { Margin = new Thickness(0, 0, 0, 12) };
         boundsRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         boundsRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -358,22 +377,16 @@ internal static class Prompt
             {
                 editedBounds = PlacementMath.ForNextLaunch(capturableBounds);
                 boundsSummary.Text = FormatBoundsSummary(editedBounds);
+                clearBoundsBtn.IsEnabled = true;
             };
             boundsRow.Children.Add(captureBtn);
         }
-        var clearBoundsBtn = new Button
-        {
-            Content = "Reset",
-            Style = Style("DarkButton"),
-            Margin = new Thickness(8, 0, 0, 0),
-            ToolTip = "Clear saved position and size so this profile uses the global Popout layout",
-        };
-        AutomationProperties.SetName(clearBoundsBtn, "Reset saved Popout position and size");
         Grid.SetColumn(clearBoundsBtn, 2);
         clearBoundsBtn.Click += (_, _) =>
         {
             editedBounds = null;
             boundsSummary.Text = FormatBoundsSummary(null);
+            clearBoundsBtn.IsEnabled = false;
         };
         boundsRow.Children.Add(clearBoundsBtn);
         body.Children.Add(boundsRow);
@@ -396,14 +409,8 @@ internal static class Prompt
         };
         body.Children.Add(accentPicker);
 
-        var error = new TextBlock
-        {
-            Foreground = Brush("DangerPin"),
-            TextWrapping = TextWrapping.Wrap,
-            Visibility = Visibility.Collapsed,
-            Margin = new Thickness(0, 0, 0, 4),
-        };
-        body.Children.Add(error);
+        var accentError = ValidationError();
+        body.Children.Add(accentError);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         var ok = new Button { Content = "Save", Style = Style("AccentButton"), MinWidth = 90, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
@@ -439,29 +446,37 @@ internal static class Prompt
         };
         UpdateAccentSaveState();
 
+        // M-15: each validation line clears as soon as its own field changes again.
+        nameBox.TextChanged += (_, _) => nameError.Visibility = Visibility.Collapsed;
+        urlBox.TextChanged += (_, _) => urlError.Visibility = Visibility.Collapsed;
+        accentPicker.PreviewColorChanged += _ => accentError.Visibility = Visibility.Collapsed;
+        accentPicker.ReadabilityChanged += _ => accentError.Visibility = Visibility.Collapsed;
+
         (string Name, string Url, string? Presentation, string? AccentColor, bool? Topmost, PlacementData? Bounds)? result = null;
         ok.Click += (_, _) =>
         {
             var trimmedName = nameBox.Text.Trim();
             if (trimmedName.Length == 0)
             {
-                error.Text = "Enter a name.";
-                error.Visibility = Visibility.Visible;
+                nameError.Text = "Enter a profile name.";
+                nameError.Visibility = Visibility.Visible;
+                nameBox.Focus();
                 return;   // keep the dialog open
             }
 
             if (!YouTubeUrlHelper.IsSupportedProfileUrl(urlBox.Text, out var normalizedUrl))
             {
-                error.Text = "Enter a supported YouTube URL.";
-                error.Visibility = Visibility.Visible;
+                urlError.Text = "Enter a supported YouTube URL.";
+                urlError.Visibility = Visibility.Visible;
+                urlBox.Focus();
                 return;   // keep the dialog open; nothing is saved
             }
 
             var editedAccent = useAccent.IsChecked == true ? accentPicker.SelectedColor : null;
             if (!CanSaveProfileAccent(useAccent.IsChecked == true, accentPicker))
             {
-                error.Text = "Choose a valid profile color or turn the profile accent off.";
-                error.Visibility = Visibility.Visible;
+                accentError.Text = "Choose a valid profile color or turn the profile accent off.";
+                accentError.Visibility = Visibility.Visible;
                 return;
             }
 
@@ -475,6 +490,21 @@ internal static class Prompt
 
     internal static bool CanSaveProfileAccent(bool useProfileAccent, AccentColorPicker accentPicker) =>
         !useProfileAccent || (accentPicker.IsSelectedReadable && ProfileService.ValidateAccent(accentPicker.SelectedColor));
+
+    /// <summary>A validation line that lives directly under its field (review M-15): announced
+    /// politely when it appears or changes so screen readers read it (review M-11).</summary>
+    private static TextBlock ValidationError()
+    {
+        var error = new TextBlock
+        {
+            Foreground = Brush("DangerPin"),
+            TextWrapping = TextWrapping.Wrap,
+            Visibility = Visibility.Collapsed,
+            Margin = new Thickness(0, 0, 0, 12),
+        };
+        AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Polite);
+        return error;
+    }
 
     /// <summary>
     /// Themed dark Yes/No confirmation. Returns true only if the user confirms. Default focus is

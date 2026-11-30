@@ -198,6 +198,46 @@ public class SettingsWindowAppearanceTests : IDisposable
     });
 
     [Fact]
+    public void SettingsWindow_reclicking_the_selected_theme_card_keeps_overrides() => StaTestThread.Invoke(() =>
+    {
+        // Review M-9: a re-click of the already-selected card must not discard explicit overrides.
+        var w = new SettingsWindow(isBrowserReady: true, themeId: "minimal", fadeDelayPreset: "short",
+            stripAutoHideOverride: false);
+        var previews = 0;
+        w.ThemePreviewChanged += () => previews++;
+        var card = (ToggleButton)w.FindName("ThemeMinimalPreset")!;
+
+        card.IsChecked = false;   // a mouse click on the checked card unchecks it first
+        card.IsChecked = true;    // the re-check is the re-click
+
+        Assert.Equal(0, previews);
+        Assert.Equal("minimal", w.ThemeId);
+        Assert.Equal("short", w.FadeDelayPreset);   // the override, not Minimal's own default
+        Assert.False(w.StripAutoHideOverride!.Value);
+        Assert.False(w.AppearanceChanged);
+    });
+
+    [Fact]
+    public void SettingsWindow_focused_default_disables_the_strip_controls_with_a_reason() => StaTestThread.Invoke(() =>
+    {
+        // Review M-6: with the Focused overlay as the default, the strip controls have nothing to act on.
+        var w = new SettingsWindow(isBrowserReady: true, focusedPresentation: true);
+
+        Assert.False(((ToggleButton)w.FindName("FadeDelayShortPreset")!).IsEnabled);
+        Assert.False(((ToggleButton)w.FindName("FadeDelayNormalPreset")!).IsEnabled);
+        Assert.False(((ToggleButton)w.FindName("FadeDelayLongPreset")!).IsEnabled);
+        Assert.False(((ToggleButton)w.FindName("StripAutoHideToggle")!).IsEnabled);
+        var hint = (TextBlock)w.FindName("FocusedOverlayHintText")!;
+        Assert.Equal(Visibility.Visible, hint.Visibility);
+        Assert.Contains("overlay controls", hint.Text);
+
+        ((ToggleButton)w.FindName("FocusedOverlayToggle")!).IsChecked = false;
+        Assert.True(((ToggleButton)w.FindName("FadeDelayNormalPreset")!).IsEnabled);
+        Assert.True(((ToggleButton)w.FindName("StripAutoHideToggle")!).IsEnabled);
+        Assert.Equal(Visibility.Collapsed, hint.Visibility);
+    });
+
+    [Fact]
     public void AccentColorPicker_use_nearest_readable_recovers_after_invalid_rgb_input_and_keeps_readability_row_layout_stable() =>
         StaTestThread.Invoke(() =>
         {
@@ -208,8 +248,8 @@ public class SettingsWindowAppearanceTests : IDisposable
             var warning = (TextBlock)picker.FindName("ReadabilityWarning")!;
             var recoverBtn = (Button)picker.FindName("UseNearestReadableButton")!;
 
-            // When valid, ReadabilityRow stays Hidden (preserving its 28 DIP row height without layout jump).
-            Assert.Equal(Visibility.Hidden, readabilityRow.Visibility);
+            // When valid, ReadabilityRow collapses (review L-35: Hidden kept 28 blank DIP reserved).
+            Assert.Equal(Visibility.Collapsed, readabilityRow.Visibility);
 
             // Typing an out-of-range RGB value marks the picker unreadable with the RGB-specific hint,
             // while SelectedColor remains "#38D996".
@@ -220,7 +260,7 @@ public class SettingsWindowAppearanceTests : IDisposable
 
             // Clicking "Use nearest valid color" recovers even though SelectedColor is already "#38D996".
             recoverBtn.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            Assert.Equal(Visibility.Hidden, readabilityRow.Visibility);
+            Assert.Equal(Visibility.Collapsed, readabilityRow.Visibility);
             Assert.Equal("56", rInput.Text);
             Assert.True(((Button)w.FindName("DoneButton")!).IsEnabled);
         });

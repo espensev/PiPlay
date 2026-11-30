@@ -93,7 +93,8 @@
                     WindowChrome.IsHitTestVisibleInChrome="True">
           <ComboBox x:Name="ProfilesCombo" Style="{StaticResource DarkComboBox}" Width="168"
                     SelectionChanged="ProfilesCombo_SelectionChanged"
-                    ToolTip="Saved profiles" AutomationProperties.Name="Saved profiles">
+                    ToolTip="Saved profiles. Selecting one opens it and makes it the active profile."
+                    AutomationProperties.Name="Saved profiles">
             <ComboBox.ItemTemplate>
               <DataTemplate>
                 <Grid x:Name="ProfileIdentityRow" MinWidth="0">
@@ -129,8 +130,8 @@
             </ComboBox.ItemTemplate>
           </ComboBox>
           <Button x:Name="SaveProfileButton" Style="{StaticResource AccentIconButton}"
-                  Content="&#xE734;" ToolTip="Save current page as profile" Margin="4,0,0,0"
-                  Click="SaveProfileButton_Click" AutomationProperties.Name="Save current page as profile" />
+                  Content="&#xE734;" ToolTip="Save the current video or playlist as a profile" Margin="4,0,0,0"
+                  Click="SaveProfileButton_Click" AutomationProperties.Name="Save as profile" />
           <Button x:Name="ProfileActionsButton" Style="{StaticResource AccentIconButton}"
                   Content="&#xE712;" ToolTip="Profile actions" Margin="2,0,0,0"
                   Click="ProfileActionsButton_Click" AutomationProperties.Name="Profile actions">
@@ -138,8 +139,8 @@
               <ContextMenu x:Name="ProfileActionsMenu" Style="{StaticResource DarkContextMenu}"
                            Placement="Bottom">
                 <MenuItem x:Name="SaveProfileMenuItem"
-                          Header="_Save current page" Click="SaveProfileButton_Click"
-                          AutomationProperties.Name="Save current page as profile">
+                          Header="_Save as profile" Click="SaveProfileButton_Click"
+                          AutomationProperties.Name="Save as profile">
                   <MenuItem.Icon>
                     <TextBlock Text="&#xE74E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" />
                   </MenuItem.Icon>
@@ -152,8 +153,8 @@
                   </MenuItem.Icon>
                 </MenuItem>
                 <MenuItem x:Name="ClearProfileMenuItem"
-                          Header="_Clear active profile" Click="ClearProfileButton_Click" IsEnabled="False"
-                          AutomationProperties.Name="Clear active profile">
+                          Header="_Deselect profile" Click="ClearProfileButton_Click" IsEnabled="False"
+                          AutomationProperties.Name="Deselect profile">
                   <MenuItem.Icon>
                     <TextBlock Text="&#xE894;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" />
                   </MenuItem.Icon>
@@ -190,7 +191,7 @@
           <Button x:Name="ShowPopoutButton" Style="{StaticResource AccentIconButton}"
                   Margin="2,0" Content="&#xE78B;" Click="ShowPopoutButton_Click"
                   Visibility="Collapsed" ToolTip="Show the existing Popout Player"
-                  AutomationProperties.Name="Show Popout Player" />
+                  AutomationProperties.Name="Show Popout" />
 
           <Button x:Name="PopOutButton" Style="{StaticResource AccentButton}"
                   Margin="4,6,6,6" Click="PopOutButton_Click" IsEnabled="False"
@@ -263,14 +264,9 @@
                 CornerRadius="{DynamicResource RadiusPanel}"
                 Effect="{DynamicResource ElevationPanel}">
           <StackPanel HorizontalAlignment="Center">
-            <Border Background="{DynamicResource AccentSubtle}" CornerRadius="{DynamicResource RadiusButton}"
-                    Padding="10,4" HorizontalAlignment="Center">
-              <TextBlock x:Name="PlaceholderBadgeText" Text="PLAYING IN VIDEO POPOUT" FontSize="11" FontWeight="SemiBold"
-                         Foreground="{DynamicResource AccentText}" />
-            </Border>
             <TextBlock x:Name="PlaceholderTitleText" Text="Playing in Video Popout"
                        FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="18" FontWeight="SemiBold"
-                       TextTrimming="CharacterEllipsis" MaxWidth="440" Margin="0,14,0,0"
+                       TextTrimming="CharacterEllipsis" MaxWidth="440"
                        Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" />
             <TextBlock Text="Ready to bring playback back here."
                        FontSize="12" Margin="0,6,0,0"
@@ -279,11 +275,11 @@
               <Button x:Name="PlaceholderSaveProfileButton" Style="{StaticResource DarkButton}"
                       Content="Save as profile" Click="PlaceholderSaveProfileButton_Click"
                       ToolTip="Save the active Popout video or playlist as a profile"
-                      AutomationProperties.Name="Save Popout as profile" />
+                      AutomationProperties.Name="Save as profile" />
               <Button x:Name="PlaceholderShowPopoutButton" Style="{StaticResource DarkButton}"
                       Content="Show Popout" Margin="8,0,0,0" Click="PlaceholderShowPopoutButton_Click"
                       ToolTip="Restore and focus the existing Popout Player"
-                      AutomationProperties.Name="Show Popout Player" />
+                      AutomationProperties.Name="Show Popout" />
               <Button x:Name="PlaceholderBringBackButton" Style="{StaticResource AccentButton}"
                       Content="Bring video back" Margin="8,0,0,0"
                       Click="PlaceholderBringBackButton_Click"

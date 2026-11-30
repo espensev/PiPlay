@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Wording was cleaned up throughout: the Settings tab is just "Popout", saving a profile is always "Save as profile", "Clear active profile" became "Deselect profile", the profile list explains that selecting a profile opens it, the accent intensity tooltip no longer overstates what the dial does, "Auto-hide timing" became "Hide delay", theme cards no longer show an opacity percentage the Popout does not rest at, the Popout's Fade tooltip states the next action, and the picker's recovery button says "Restore previous color". The "PLAYING IN VIDEO POPOUT" badge above the card title is gone; the title already says it.
+- Reset app state now asks for confirmation with a red, clearly destructive button, matching what it does (it deletes every saved profile).
+- In the profile dialogs, validation messages now sit directly under the field they concern, clear as soon as you change that field, move focus back to it, and are read out by screen readers.
+- Saving over an existing profile name now asks "Replace profile?", and renaming a profile onto an existing name asks whether to replace it.
+- The save-profile star and its menu item are disabled with the reason "Open a video to save a profile" while the current page (or, with a Popout open, the Popout's address) is not a video, playlist or channel page, instead of opening a message box.
+- The Edit Profile position row shows both the position and the size ("Popout position and size: 1200 × 675 at 240, 120"), and its Reset button is disabled while nothing is saved.
+- The accent picker's recovery button restores the color you had before the invalid entry instead of replacing it with the global default.
+- Settings fits on screen again: the dialog is taller and the Appearance tab no longer scrolls its accent slider, corner chips, and color picker below the fold on any theme. The Focused overlay default moved to the Popout tab where it belongs, and the reset button sits next to the tabs since it resets settings on several tabs.
+- One line under the Settings tabs now explains the whole dialog: changes preview live, Done keeps them, and closing Settings undoes them.
+- The blank row under the accent color picker is gone; it only takes space while a color warning is showing.
+- Clicking the theme card that is already selected no longer discards your adjustments.
+- The reset button's tooltip now states its full scope: accent, intensity, corners, hide delay, top-bar auto-hide and opacity.
+- With the Focused overlay chosen as the default, the hide-delay chips and the top-bar auto-hide switch are disabled with a note that Focused Popouts show overlay controls instead of a top bar.
 - Overwriting a profile by saving onto its name keeps its place in the list instead of moving it to the end.
 - Building PiPlay with no arguments now performs a plain build: it leaves the version stamps alone, stops no running copy, and prints the stage, configuration, stamp handling, process handling and output folders before doing anything. Publishing and releasing remain explicit stages.
 - A switched-on Pin button keeps its color while the pointer is over it.

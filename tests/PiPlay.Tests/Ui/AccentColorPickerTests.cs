@@ -27,7 +27,8 @@ public class AccentColorPickerTests
         picker.SelectedColor = "not-a-color";
         Assert.False(picker.IsSelectedReadable);
         picker.UseNearestReadable();
-        Assert.Equal(ThemeCatalog.DefaultAccentColor, picker.SelectedColor);
+        // Review L-19/B6: recovery restores the last VALID color, not the global default.
+        Assert.Equal("#787878", picker.SelectedColor);
     });
 
     [Fact]

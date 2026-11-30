@@ -75,7 +75,8 @@ public class ProfilePlaybackTests
         main.ApplyReturnActionAsync(new PlayerReturnState { VideoId = FirstId, PlaylistId = ListId, LastKnownSeconds = 25, Paused = false }).GetAwaiter().GetResult();
         Assert.Null(main.PendingUrlForTests);
         Assert.Equal(ReturnAction.SeekAndPlay, main.LastReturnActionForTests);
-        Assert.Contains("Bring video back", ((TextBlock)main.FindName("PlaceholderNoteText")).Text);
+        Assert.Contains("Bring the video back before opening a browse-only profile.",
+            ((TextBlock)main.FindName("PlaceholderNoteText")).Text);
     });
 
     [Fact]
