@@ -461,8 +461,7 @@ public partial class SettingsWindow : Window
         // single-choice group acting). They must not re-run the Checked handlers (review M-1).
         _seedingToggles = true;
         SelectByTag(ThemeId, ThemeSharpDarkPreset, ThemeMinimalPreset, ThemeSoftGlassPreset);
-        SelectByTag(CornerStyle, CornerStyleThemeChip, CornerStyleSquareChip, CornerStyleSmallChip,
-            CornerStyleRoundChip);
+        SelectByTag(CornerStyle, CornerStyleThemeChip, CornerStyleSquareChip, CornerStyleRoundChip);
         SelectDelay(ThemeCatalog.FadeDelayMillisecondsForPreset(FadeDelayPreset),
             FadeDelayShortPreset, FadeDelayNormalPreset, FadeDelayLongPreset);
         _seedingToggles = false;

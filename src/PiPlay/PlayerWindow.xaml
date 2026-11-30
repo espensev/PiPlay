@@ -36,7 +36,8 @@
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
 
-    <!-- Chrome strip: obsidian hover HUD + drag handle + Save + View + Settings + Fade + Pin + Expand + Close. -->
+    <!-- Chrome strip: obsidian hover HUD + drag handle + View + Fade + Pin + Expand + Close. Save and
+         Settings remain in the Focused overlay only (owner trim, 2026-11). -->
     <Border x:Name="ChromeStrip" Grid.Row="0" Height="38" Background="{DynamicResource PopoutHudBackground}"
             BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1"
             MouseLeftButtonDown="ChromeStrip_MouseLeftButtonDown"
@@ -63,10 +64,6 @@
 
         <!-- Reserve the outer resize band; otherwise Close consumes the entire top-right corner. -->
         <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,12,0">
-          <Button x:Name="SaveProfileButton" Style="{StaticResource AccentIconButton}" Width="30" Height="30"
-                  Content="&#xE734;" Click="SaveProfileButton_Click"
-                  ToolTip="Save current video or playlist as profile"
-                  AutomationProperties.Name="Save as profile" />
           <!-- Checked/Unchecked, not Click: UI Automation's Toggle pattern sets IsChecked and
                never raises Click (review M-1). Programmatic seeding is guarded in code-behind. -->
           <ToggleButton x:Name="PresentationToggle" Style="{StaticResource PinToggle}" Width="30" Height="30"
@@ -74,9 +71,6 @@
                         Checked="PresentationToggle_CheckedChanged" Unchecked="PresentationToggle_CheckedChanged"
                         ToolTip="Switch to Focused overlay"
                         AutomationProperties.Name="Switch to Focused overlay" />
-          <Button x:Name="SettingsButton" Style="{StaticResource IconButton}" Width="30" Height="30"
-                  Content="&#xE713;" Click="SettingsButton_Click" ToolTip="Settings"
-                  AutomationProperties.Name="Settings" />
           <ToggleButton x:Name="FadeToggle" Style="{StaticResource PinToggle}" Width="30" Height="30"
                         Content="&#xE7B3;"
                         Checked="FadeToggle_CheckedChanged" Unchecked="FadeToggle_CheckedChanged"

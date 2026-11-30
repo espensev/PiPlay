@@ -283,7 +283,6 @@ public static class ThemeCatalog
     [
         new(DefaultCornerStyle, "Theme"),
         new("square", "Square"),
-        new("small", "Small"),
         new("round", "Round"),
     ];
 
@@ -306,6 +305,9 @@ public static class ThemeCatalog
         // so the duplicate "Soft" option was dropped 2026-06. A stored "soft" keeps the same radius
         // profile (including the Popout's large Round region) by normalizing to "round".
         if (normalized == "soft") normalized = "round";
+        // Legacy alias: "small" (Sharp radii + SmallRound) was dropped 2026-11; a stored "small"
+        // follows the theme's own corners.
+        if (normalized == "small") return DefaultCornerStyle;
         return CornerStyleOptionsValue.Any(o => o.Key == normalized) ? normalized : DefaultCornerStyle;
     }
 
@@ -315,7 +317,6 @@ public static class ThemeCatalog
         NormalizeCornerStyle(cornerStyle) switch
         {
             "square" => SquareRadii,
-            "small" => SharpRadii,
             "round" => SoftGlassRadii,
             _ => preset.Radii,
         };
@@ -326,7 +327,6 @@ public static class ThemeCatalog
         NormalizeCornerStyle(cornerStyle) switch
         {
             "square" => DwmCornerMode.Square,
-            "small" => DwmCornerMode.SmallRound,
             "round" => DwmCornerMode.Round,
             _ => preset.DwmCorners,
         };

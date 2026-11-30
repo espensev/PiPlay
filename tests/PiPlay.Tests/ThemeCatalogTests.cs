@@ -93,7 +93,7 @@ public class ThemeCatalogTests
     [InlineData("", "theme")]
     [InlineData("THEME", "theme")]
     [InlineData("Square", "square")]
-    [InlineData("small", "small")]
+    [InlineData("small", "theme")]   // "small" was dropped 2026-11; stored values follow the theme
     [InlineData("soft", "round")]   // "soft" is a legacy alias for "round" (deduped 2026-06)
     [InlineData("round", "round")]
     [InlineData("bogus", "theme")]
@@ -114,8 +114,10 @@ public class ThemeCatalogTests
             Assert.All(AllRadii(ThemeCatalog.RadiiFor(preset, "square")), v => Assert.Equal(0, v));
             Assert.Equal(DwmCornerMode.Square, ThemeCatalog.DwmCornersFor(preset, "square"));
 
-            Assert.Equal(ThemeCatalog.PresetFor("sharp-dark").Radii, ThemeCatalog.RadiiFor(preset, "small"));
-            Assert.Equal(DwmCornerMode.SmallRound, ThemeCatalog.DwmCornersFor(preset, "small"));
+            // "small" is a legacy alias for "theme" (the option was dropped 2026-11): it resolves
+            // identically to "theme" now — same radii and native corner.
+            Assert.Equal(ThemeCatalog.RadiiFor(preset, "theme"), ThemeCatalog.RadiiFor(preset, "small"));
+            Assert.Equal(ThemeCatalog.DwmCornersFor(preset, "theme"), ThemeCatalog.DwmCornersFor(preset, "small"));
 
             // "soft" is a legacy alias for "round" (both were always DWMWCP_ROUND): it resolves
             // identically to "round" now — same radii and native corner.

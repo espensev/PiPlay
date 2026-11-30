@@ -44,7 +44,7 @@ Radii are `(popout frame; button, icon, input; panel, popup; swatch, scrollbar, 
 
 Inner elevation is Sharp `none`; Minimal popup/panel `8 / 1 / 0.22` and `6 / 1 / 0.16`; Soft Glass `16 / 2 / 0.34` and `12 / 2 / 0.26` (blur / depth / opacity). `ElevationPopup` is consumed by ComboBox, ContextMenu, and ToolTip popups (`Theme/ControlStyles.xaml`); `ElevationPanel` is consumed by non-airspace panels (`SettingsWindow.xaml`, `MainWindow.xaml`).
 
-Corner override `theme` follows the preset; `square` is zero radii plus `Square`; `small` uses Sharp radii plus `SmallRound`; `round` uses Soft Glass radii plus `Round`; legacy `soft` normalizes to `round`. Only a floating effective-`Round` Popout receives the `22 DIP` native region; maximize/snap clears it.
+Corner override `theme` follows the preset; `square` is zero radii plus `Square`; `round` uses Soft Glass radii plus `Round`; legacy `soft` normalizes to `round`, and legacy `small` (dropped 2026-11) normalizes to `theme`. Only a floating effective-`Round` Popout receives the `22 DIP` native region; maximize/snap clears it.
 
 ## Accent and persistence
 
