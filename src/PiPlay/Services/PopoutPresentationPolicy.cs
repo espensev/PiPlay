@@ -40,7 +40,7 @@ public static class PopoutPresentationPolicy
 
     /// <summary>
     /// Resolve the effective presentation for a new Popout Player. A valid profile override wins
-    /// per field (REQ-PROFILE-01); otherwise the global Focused preference supplies the default.
+    /// per field (spec 17); otherwise the global Focused preference supplies the default.
     /// </summary>
     public static PopoutPresentation ResolveEffectivePresentation(
         string? profilePresentation, bool globalFocused) =>

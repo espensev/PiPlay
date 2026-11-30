@@ -12,8 +12,8 @@ namespace PiPlay;
 internal enum PrivacyAction { None, ResetAppState, ClearBrowserData }
 
 /// <summary>
-/// Themed Settings window (spec 12, Phase 2). Hosts the Privacy section. It confirms an action and
-/// records <see cref="RequestedAction"/>, then closes — it performs no app/WebView work itself
+/// Themed Settings window (spec 12) with three tabs: Appearance, Popout and Privacy. It previews
+/// appearance changes live, confirms a privacy action, records <see cref="RequestedAction"/> and closes — it performs no app/WebView work itself
 /// (MainWindow does, after the modal closes). Visible wording is sourced from
 /// <see cref="PrivacyService"/> so the UI and the tested constants cannot drift.
 /// </summary>
@@ -21,8 +21,7 @@ public partial class SettingsWindow : Window
 {
     internal PrivacyAction RequestedAction { get; private set; } = PrivacyAction.None;
 
-    /// <summary>True when any persisted player preference changed (theme, accent, fade delay, or
-    /// Popout presentation), so MainWindow knows to persist and re-apply on close.</summary>
+    /// <summary>True when any persisted player preference changed on any tab, so MainWindow knows to persist and re-apply on close.</summary>
     internal bool AppearanceChanged { get; private set; }
 
     /// <summary>The selected theme preset id and the single accent hex the picker drives.</summary>
@@ -39,7 +38,7 @@ public partial class SettingsWindow : Window
     /// <summary>Whether new Popout Players use the optional media-first Focused presentation.</summary>
     internal bool FocusedPresentation { get; private set; }
 
-    /// <summary>Nullable behavior OVERRIDES (theme code review P2): null = follow the selected
+    /// <summary>Nullable behavior OVERRIDES: null = follow the selected
     /// preset's default. Only touching a behavior control (or a persisted override seeded into
     /// the ctor) makes a value explicit — an accent-only apply keeps nulls null, so the user
     /// keeps following future preset behavior defaults.</summary>
@@ -182,7 +181,7 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>
-    /// Bounded height (overhaul Task 5; frame model reconciled with the b35c0dd landing): the
+    /// Bounded height: the
     /// fixed launch Height clamps to the primary work area less a margin, so the border never
     /// touches the taskbar and shorter displays get the scroll instead of clipping. The floor
     /// keeps the dialog usable if a misreported work area ever comes back tiny.
@@ -223,7 +222,7 @@ public partial class SettingsWindow : Window
 
     // True while code seeds toggle IsChecked values programmatically (ctor, preset adoption,
     // ApplyAppearanceSelections). Those assignments must not run the user-action handlers
-    // (review M-1). Lives from construction until the ctor finishes its seeding, and is re-armed
+    // Lives from construction until the ctor finishes its seeding, and is re-armed
     // around every later programmatic selection refresh.
     private bool _seedingToggles = true;
 
@@ -344,7 +343,7 @@ public partial class SettingsWindow : Window
         UpdateFocusedDependentControls();
     }
 
-    /// <summary>M-6: Focused popouts show overlay controls instead of a top bar, so the strip
+    /// <summary>Focused popouts show overlay controls instead of a top bar, so the strip
     /// controls (hide delay, top-bar auto-hide) cannot act while Focused is the default.</summary>
     private void UpdateFocusedDependentControls()
     {
@@ -362,7 +361,7 @@ public partial class SettingsWindow : Window
         if (hwnd == IntPtr.Zero) return;   // SourceInitialized applies the initial state
         WindowOpacityApplier.SetCornerMode(hwnd,
             ThemeCatalog.DwmCornersFor(ThemeCatalog.PresetFor(ThemeId), CornerStyle));
-        WindowOpacityApplier.SetBorderColor(hwnd, suppress: true);   // P1 borderless: no Win11 DWM frame hairline
+        WindowOpacityApplier.SetBorderColor(hwnd, suppress: true);   // Borderless: no Win11 DWM frame hairline
     }
 
     private void FadeDelay_Checked(object sender, RoutedEventArgs e)
@@ -427,7 +426,7 @@ public partial class SettingsWindow : Window
     private void ResetAppStateButton_Click(object sender, RoutedEventArgs e)
     {
         ResetAppStateButton.IsEnabled = false;
-        // M-15: Reset deletes every saved profile — it is destructive and must confirm as such.
+        // Reset deletes every saved profile — it is destructive and must confirm as such.
         if (Prompt.AskConfirm(this, PrivacyService.ResetConfirmTitle, PrivacyService.ResetConfirmBody,
                 PrivacyService.ResetConfirmButton, danger: true))
         {
@@ -458,7 +457,7 @@ public partial class SettingsWindow : Window
     private void ApplyAppearanceSelections()
     {
         // Guarded: these are selection REFRESHES (ctor seeding, another chip in the same
-        // single-choice group acting). They must not re-run the Checked handlers (review M-1).
+        // single-choice group acting). They must not re-run the Checked handlers.
         _seedingToggles = true;
         SelectByTag(ThemeId, ThemeSharpDarkPreset, ThemeMinimalPreset, ThemeSoftGlassPreset);
         SelectByTag(CornerStyle, CornerStyleThemeChip, CornerStyleSquareChip, CornerStyleRoundChip);

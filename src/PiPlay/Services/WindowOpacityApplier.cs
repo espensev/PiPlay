@@ -7,10 +7,10 @@ namespace PiPlay.Services;
 /// <summary>
 /// Applies whole-window opacity to a borderless PiPlay window as layered-window alpha
 /// (WS_EX_LAYERED + SetLayeredWindowAttributes(LWA_ALPHA)) on the top-level HWND, plus the DWM
-/// rounded-corner preference for the floating look (spec 7.3, Phase 4; verified live by the
-/// Stage 0 spikes — the load-bearing native facts are recorded inline below).
+/// rounded-corner preference for the floating look (spec 7.3; verified live — the load-bearing
+/// native facts are recorded inline below).
 ///
-/// Two native facts from the spikes shape this class:
+/// Two native facts shape this class:
 /// 1. WPF's HwndTarget strips WS_EX_LAYERED out of any exstyle change while the window doesn't
 ///    use per-pixel opacity, so the bit only survives behind a comctl32 subclass that forces it
 ///    back into STYLESTRUCT.styleNew inside WM_STYLECHANGING and does NOT chain for that message
@@ -144,7 +144,7 @@ public static class WindowOpacityApplier
     /// <summary>
     /// Suppress (or restore) the Windows 11 DWM system frame border via DWMWA_BORDER_COLOR =
     /// DWMWA_COLOR_NONE — the documented "rounded window with no border" (dwmapi.h, build 22000+).
-    /// P1 makes borderless the default, so callers pass <paramref name="suppress"/> = true; the
+    /// Borderless is the default, so callers pass <paramref name="suppress"/> = true; the
     /// <see cref="ShouldSuppressBorder"/> gate still keeps the system border under High Contrast (an
     /// accessibility boundary cue, like the preserved keyboard focus rings).
     ///
@@ -170,12 +170,12 @@ public static class WindowOpacityApplier
         if (_trackBorderSuppression) BorderSuppression[hwnd] = suppressed;
     }
 
-    /// <summary>Borderless is the P1 default, but never strip the frame under Windows High Contrast
+    /// <summary>Borderless is the default, but never strip the frame under Windows High Contrast
     /// (the system border is an accessibility boundary/focus cue). Pure so the logic lane can pin it.</summary>
     internal static bool ShouldSuppressBorder(bool suppress, bool highContrast) => suppress && !highContrast;
 
     /// <summary>Cursor position probe for the hover-restore poll (WPF gets no mouse events over
-    /// the WebView2 child HWND — Stage 0 spike finding).</summary>
+    /// the WebView2 child HWND).</summary>
     internal static bool TryGetCursorPos(out int x, out int y)
     {
         if (GetCursorPos(out var p)) { x = p.X; y = p.Y; return true; }

@@ -3,7 +3,7 @@ using PiPlay.Theme;
 
 namespace PiPlay.Services;
 
-/// <summary>Result of <see cref="ProfileService.Update"/> (the Phase 2 edit path).</summary>
+/// <summary>Result of <see cref="ProfileService.Update"/>.</summary>
 public enum ProfileUpdateOutcome
 {
     /// <summary>The named profile was found and replaced in place.</summary>
@@ -16,8 +16,8 @@ public enum ProfileUpdateOutcome
 }
 
 /// <summary>
-/// Basic profile management for the MVP (spec 17): find, upsert (overwrite by name),
-/// remove, and graceful URL validation. Phase 2 adds <see cref="Update"/> for the edit path.
+/// Profile management (spec 17): find, upsert (overwrite by name), <see cref="Update"/>
+/// (the edit path), remove, and URL validation.
 /// Profiles live in <see cref="AppSettings.Profiles"/>; persistence is owned by
 /// <see cref="SettingsService"/>.
 /// </summary>
@@ -75,7 +75,7 @@ public static class ProfileService
     /// Resolve per-profile Popout launch overrides (<see cref="Profile.Topmost"/> and
     /// <see cref="Profile.Bounds"/>) when the active profile's target video or playlist matches
     /// the popout launch target, falling back per field to the global <paramref name="player"/>
-    /// defaults (REQ-PROFILE-01).
+    /// defaults (spec 17).
     /// </summary>
     public static (bool Topmost, PlacementData? Placement) ResolveLaunchOverrides(
         Profile? activeProfile,

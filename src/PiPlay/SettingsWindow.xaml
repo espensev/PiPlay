@@ -47,7 +47,7 @@
                 <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSubtle}" />
                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
               </Trigger>
-              <!-- The focus ring deliberately differs from the checked border (review §4 row A4):
+              <!-- The focus ring deliberately differs from the checked border:
                    on a checked chip the old ring repainted the same AccentBorder, hiding focus. -->
               <Trigger Property="IsKeyboardFocused" Value="True">
                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
@@ -90,8 +90,8 @@
   </Window.Resources>
 
   <Border BorderThickness="0">
-    <!-- Bounded + scrollable (overhaul Task 5): the title bar stays fixed; the sections scroll.
-         Frame model reconciled with the parallel main landing (b35c0dd): a fixed launch Height
+    <!-- Bounded + scrollable: the title bar stays fixed; the sections scroll.
+         Frame model: a fixed launch Height
          (clamped to the work area in the ctor) instead of SizeToContent, so the dialog cannot
          grow with future sections. -->
     <Grid>
@@ -114,7 +114,7 @@
       </Grid>
 
       <!-- Segmented 3-tab inspector strip. "Reset to theme defaults" lives at the right end of the
-           strip because it resets settings that sit on several tabs (review M-8/M-9). -->
+           strip because it resets settings that sit on several tabs. -->
       <Border Grid.Row="1" Background="{DynamicResource SurfaceBase}"
               BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1"
               Padding="20,6,20,8">
@@ -146,7 +146,7 @@
                   ToolTip="Resets accent, intensity, corners, hide delay, top-bar auto-hide and opacity to the selected theme's defaults"
                   AutomationProperties.Name="Reset to theme defaults: accent, intensity, corners, hide delay, top-bar auto-hide and opacity" />
         </Grid>
-        <!-- Whole-dialog preview contract (review M-8/L-22): one line under the tab strip instead of
+        <!-- Whole-dialog preview contract: one line under the tab strip instead of
              a hint buried under the Appearance "Theme" label. -->
         <TextBlock x:Name="ThemeHintText"
                    Text="Changes preview live. Done keeps them; closing Settings undoes them."
@@ -161,9 +161,9 @@
       <StackPanel Margin="20">
 
         <StackPanel x:Name="AppearanceSectionPanel">
-        <!-- Appearance (overhaul Task 10): one theme preset + one shared accent replace the separate
+        <!-- Appearance: one theme preset + one shared accent replace the separate
              Pin/Fade color swatches. The accent drives Source Pin, Popout Pin, and Popout Fade.
-             No header row: it repeated the tab label (review M-8). -->
+             No header row: it repeated the tab label. -->
         <TextBlock Text="Theme" FontSize="12" Foreground="{DynamicResource TextSecondary}"
                    Margin="0,0,0,6" />
         <Grid Margin="0,0,0,14">
@@ -330,7 +330,7 @@
                      Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
         </Grid>
 
-        <!-- Strip auto-hide (spec 7.2, Phase 4): selectable appearance behavior, default on.
+        <!-- Strip auto-hide (spec 7.2): selectable appearance behavior, default on.
              Only engages while the popout's Fade toggle is on (one idleness definition). -->
         <TextBlock Text="Popout top bar" FontSize="12" Foreground="{DynamicResource TextSecondary}"
                    Margin="0,16,0,6" />
@@ -341,7 +341,7 @@
                       ToolTip="Collapse the popout's top bar while idle so the video fills the window; hover the top edge to bring it back"
                       AutomationProperties.Name="Auto-hide popout top bar" />
 
-        <!-- Focused is a Popout PRESENTATION (moved here from Appearance, review M-8). It keeps the
+        <!-- Focused is a Popout PRESENTATION (it belongs to the Popout tab). It keeps the
              Normal watch page, expands the player without cropping, and adds optional overlay
              controls. The preference affects new popouts only. -->
         <TextBlock Text="Popout presentation" FontSize="12" Foreground="{DynamicResource TextSecondary}"
@@ -355,7 +355,7 @@
         <TextBlock Text="Fills new Popouts with the complete video without cropping and adds overlay controls."
                    TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}"
                    Margin="0,6,0,4" />
-        <!-- M-6: Focused popouts have no top bar, so the strip controls above have nothing to act on. -->
+        <!-- Focused popouts have no top bar, so the strip controls above have nothing to act on. -->
         <TextBlock x:Name="FocusedOverlayHintText"
                    Text="Focused popouts show overlay controls instead of the top bar, so hide delay and top-bar auto-hide do not apply."
                    TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}"
@@ -363,7 +363,7 @@
         </StackPanel>
 
         <!-- Privacy: distinct Reset app state vs Clear browser data wording/actions
-             (REQ-PRIVACY-01/-02; text sourced from PrivacyService so tests pin it). -->
+             (text sourced from PrivacyService so tests pin it). -->
         <StackPanel x:Name="PrivacySectionPanel" Visibility="Collapsed">
         <TextBlock x:Name="PrivacySectionHeader" Text="Privacy"
                    FontFamily="Segoe UI Variable Display, Segoe UI"

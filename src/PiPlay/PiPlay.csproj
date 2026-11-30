@@ -16,7 +16,7 @@
     <AssemblyName>PiPlay</AssemblyName>
     <RootNamespace>PiPlay</RootNamespace>
 
-    <!-- App / taskbar icon and per-monitor DPI manifest (spec 5.4, REQ-WINDOW-01). -->
+    <!-- App / taskbar icon and per-monitor DPI manifest (spec 16.4). -->
     <ApplicationIcon>Assets\piplay.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
 
@@ -47,8 +47,7 @@
          properties show), mirroring the SevIQ house style (cf. NVG-SmoothControl's
          "SevIQ NVG Analysis Tool"). .NET does NOT derive FileDescription from Description. -->
     <AssemblyTitle>SevIQ PiPlay</AssemblyTitle>
-    <!-- <Description> surfaces as the exe FileDescription (Task Manager / file properties).
-         Copyright follows the SevIQ house style used across SevIQ products
+    <!-- Copyright follows the SevIQ house style used across SevIQ products
          (cf. NVG-SmoothControl Resources\nvg_ingest.rc.in: "Copyright (C) 2026 SevIQ"). -->
     <Description>SevIQ PiPlay — watch YouTube in a movable, resizable Video Popout window.</Description>
     <Copyright>Copyright (C) 2026 SevIQ</Copyright>

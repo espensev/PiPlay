@@ -46,7 +46,7 @@ public sealed class PlayerSettings
     /// Global presentation default for new Popout Players. <c>false</c> keeps the Standard watch
     /// page; <c>true</c> opts into the no-crop Focused player surface and overlay controls. It is
     /// off when absent from older settings files. A profile's
-    /// <see cref="Profile.Presentation"/> can override it per launch (REQ-PROFILE-01).
+    /// <see cref="Profile.Presentation"/> can override it per launch (spec 17).
     /// </summary>
     public bool FocusedPresentation { get; set; }
 }

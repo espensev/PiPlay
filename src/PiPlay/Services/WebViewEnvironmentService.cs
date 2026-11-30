@@ -42,7 +42,7 @@ public sealed class WebViewEnvironmentService
         Directory.CreateDirectory(AppPaths.WebView2UserDataDir);
 
         // Allow the popped-out video to start playing at the handed-off timestamp without a
-        // fresh user gesture (spec 4.2 timestamp sync). Applies to both shared WebViews.
+        // fresh user gesture (spec 14: playback resumes at the captured timestamp). Applies to both shared WebViews.
         var options = new CoreWebView2EnvironmentOptions
         {
             AdditionalBrowserArguments = "--autoplay-policy=no-user-gesture-required",

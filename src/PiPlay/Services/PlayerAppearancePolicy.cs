@@ -2,7 +2,7 @@ namespace PiPlay.Services;
 
 public sealed record FadeDelayOption(string Key, int Milliseconds);
 
-/// <summary>Allowed Popout Player appearance settings and safe defaults.</summary>
+/// <summary>The selectable Popout Player fade-delay presets.</summary>
 public static class PlayerAppearancePolicy
 {
     public const int DefaultFadeDelayMs = FadePolicy.IdleDelayMs;

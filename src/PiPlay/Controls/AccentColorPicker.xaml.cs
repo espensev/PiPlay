@@ -25,7 +25,7 @@ public partial class AccentColorPicker : UserControl
 
     private bool _updating;
     // The last color that passed validation; the recovery button restores this instead of
-    // replacing the user's typed color with the global default (review L-19 / M-15).
+    // replacing the user's typed color with the global default.
     private string _lastValidColor = ThemeCatalog.DefaultAccentColor;
     // True only while the change originated from the disc/brightness (HSV) controls, so the
     // SelectedColor round-trip must NOT re-derive _h/_s/_v from the lossy 8-bit RGB (that collapses
@@ -259,7 +259,7 @@ public partial class AccentColorPicker : UserControl
     {
         var changed = IsSelectedReadable != readable;
         SetValue(IsSelectedReadablePropertyKey, readable);
-        // Collapsed, not Hidden: Hidden kept 28 blank DIP reserved under the picker (review L-35).
+        // Collapsed, not Hidden: Hidden kept 28 blank DIP reserved under the picker.
         ReadabilityRow.Visibility = readable ? Visibility.Collapsed : Visibility.Visible;
         ReadabilityWarning.Visibility = readable ? Visibility.Collapsed : Visibility.Visible;
         UseNearestReadableButton.Visibility = readable ? Visibility.Collapsed : Visibility.Visible;

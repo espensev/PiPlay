@@ -19,7 +19,7 @@ namespace PiPlay;
 /// Placeholder, and coordinates return.
 /// </summary>
 /// <summary>
-/// Source header collapse tiers (M-7). Each tier is strictly narrower than the one before; the
+/// Source header collapse tiers. Each tier is strictly narrower than the one before; the
 /// tier is chosen from what the header's fixed columns actually need at the current density and
 /// channel, never from fixed window-width breakpoints.
 /// </summary>
@@ -83,13 +83,13 @@ public partial class MainWindow : Window
     private double? _sourceVolumeAtPopout;
     private bool? _sourceMutedAtPopout;
     private double? _sourcePlaybackRateAtPopout;
-    // The video the source was on when the popout launched (overhaul Task 3): compared against the
-    // popout's returned video id to decide navigate-vs-seek on close (REQ-RETURN-01).
+    // The video the source was on when the popout launched: compared against the
+    // popout's returned video id to decide navigate-vs-seek on close (spec 14).
     private string? _popoutSourceVideoId;
     // The list the source was in at launch (null = none). A same-video return into a different list
     // (e.g. a Mix started in the popout) must navigate, not seek (spec 14).
     private string? _popoutSourcePlaylistId;
-    // True when the popout launched from a playlist PAGE (spec 22.1): even when the launch
+    // True when the popout launched from a playlist page (spec 13.1): even when the launch
     // resolved the page's first item to start, that id is the popout's, not the Source's — any
     // video the popout then reports is somewhere the source is not, so return must navigate.
     private bool _popoutLaunchedWithoutVideo;
@@ -215,7 +215,7 @@ public partial class MainWindow : Window
     /// Surface a non-default channel (e.g. Stable) in the title bar and taskbar so a deployed copy is
     /// differentiable from the dev app at a glance. The Default channel keeps the plain "PiPlay" title.
     /// The header brand always stays "PiPlay"; the long channel title becomes the OS window title and
-    /// the brand's tooltip, plus a small "Stable" tag that folds away in the narrow tier (M-7).
+    /// the brand's tooltip, plus a small "Stable" tag that folds away in the narrow tier.
     /// </summary>
     private void ApplyChannelTitle() => ApplyChannelTitle(AppInfo.Channel);
 
@@ -719,7 +719,7 @@ public partial class MainWindow : Window
     /// <summary>
     /// Pick the most relaxed tier that still leaves the URL box its minimum width here: the fixed
     /// columns are measured at the current density and channel instead of trusting width breakpoints
-    /// (M-7 — the old 980/840 thresholds starved the URL box on denser presets and the Stable title).
+    /// (the old 980/840 thresholds starved the URL box on denser presets and the Stable title).
     /// </summary>
     internal void ApplySourceToolbarLayout(double width)
     {
@@ -815,7 +815,7 @@ public partial class MainWindow : Window
     // --- Pin / topmost (spec 6.3) ---
 
     // True while code seeds Pin/Auto IsChecked programmatically (ctor, popout suspension/restore,
-    // profile application). Those assignments must not run the user-action handlers (review M-1).
+    // profile application). Those assignments must not run the user-action handlers.
     private bool _seedingSourceToggles;
 
     private void SeedSourceToggleChecked(ToggleButton toggle, bool value)
@@ -915,7 +915,7 @@ public partial class MainWindow : Window
         ToggleAccent.SetCheckedBrush(PinToggle, pinBrush);
         ToggleAccent.SetCheckedBrush(AutoToggle, pinBrush);
         // The hint is small accent TEXT: it wears the AA-grade AccentText token derived for this
-        // same accent (review 2026-11-29 M-11), not the 3:1 presentation accent the pin glyph uses.
+        // same accent, not the 3:1 presentation accent the pin glyph uses.
         PinnedHint.Foreground =
             (Application.Current.TryFindResource("AccentText") as SolidColorBrush) ?? pinBrush;
     }
@@ -1038,7 +1038,7 @@ public partial class MainWindow : Window
         }
     }
 
-    // --- Profiles (spec 17, MVP basic save/load) ---
+    // --- Profiles (spec 17) ---
 
     private void LoadProfilesIntoCombo()
     {
@@ -1085,7 +1085,7 @@ public partial class MainWindow : Window
         HomeButton.IsEnabled = enabled;
         UrlBox.IsEnabled = enabled;
         ProfilesCombo.IsEnabled = profileEnabled;
-        // Review M-15: saving from a page that is not a video, playlist or channel disables the
+        // Saving from a page that is not a video, playlist or channel disables the
         // save-profile actions with a tooltip reason instead of opening a modal with no field in it.
         var saveRefusal = SaveProfileRefusalReason();
         SaveProfileButton.IsEnabled = profileEnabled && saveRefusal is null;
@@ -1170,7 +1170,7 @@ public partial class MainWindow : Window
     private const string SaveProfileNotSavableHint = "Open a video to save a profile";
 
     /// <summary>Why the save-profile actions cannot run right now, or null when the current page
-    /// (or an open Popout's address) is a savable video, playlist or channel (review M-15).</summary>
+    /// (or an open Popout's address) is a savable video, playlist or channel.</summary>
     private string? SaveProfileRefusalReason()
     {
         if (_player is not null)
@@ -1234,7 +1234,7 @@ public partial class MainWindow : Window
 
             if (!YouTubeUrlHelper.IsSupportedProfileUrl(candidateUrl, out var normalizedUrl))
             {
-                // Review M-15: no modal here any more — the save actions are disabled with a
+                // No modal here any more — the save actions are disabled with a
                 // tooltip reason while the page is not a savable target (UpdateSourceCommandAvailability).
                 return;
             }
@@ -1317,7 +1317,7 @@ public partial class MainWindow : Window
         if (outcome == ProfileUpdateOutcome.NameConflict)
         {
             // A rename that collides is a different situation from a quick-save over the same name
-            // (review M-15/§7): it says what happened, not what the user typed.
+            // It says what happened, not what the user typed.
             if (!Prompt.AskConfirm(this, "Replace profile?",
                     "A profile with this name already exists. Replace it?", "Replace"))
             {
@@ -1338,7 +1338,7 @@ public partial class MainWindow : Window
         _settingsService.Save(_settings);
         LoadProfilesIntoCombo();
         // An edited address takes effect immediately for the active profile, through the same
-        // navigation path selecting it uses; an open Popout keeps its playback (M-2).
+        // navigation path selecting it uses; an open Popout keeps its playback.
         if (string.Equals(_settings.ActiveProfileName, updated.Name, StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(original.Url, updated.Url, StringComparison.Ordinal))
         {
@@ -1377,7 +1377,7 @@ public partial class MainWindow : Window
         Log.Info("Profile deleted.");
     }
 
-    // --- Privacy actions: Settings window (spec 19, Phase 2, REQ-PRIVACY-01/02) ---
+    // --- Privacy actions: Settings window (spec 19) ---
 
     /// <summary>
     /// Whether Clear browser data can run right now (live core, no prior clear in flight, and no
@@ -1557,7 +1557,7 @@ public partial class MainWindow : Window
         int? accentIntensity = null)
     {
         // The profile-aware writer routes the effective accent to the named Settings target;
-        // behavior values are NULLABLE overrides (theme code review P2) — it keeps
+        // behavior values are NULLABLE overrides — it keeps
         // nulls null so an accent-only apply leaves the user following preset defaults.
         ThemeSettingsWriter.Apply(_settings, themeId, accentColor, fadeDelayPreset,
             activeOpacityOverride, idleOpacityOverride, stripAutoHideOverride, cornerStyle, accentIntensity);
@@ -1586,7 +1586,7 @@ public partial class MainWindow : Window
         ProfileAccentService.ResolvedAccentColor(_settings, EffectiveAccentColor);
 
     /// <summary>
-    /// Tells Settings which color its accent picker is about to edit (P2, spec decision 7). The picker
+    /// Tells Settings which color its accent picker is about to edit. The picker
     /// always edits whatever is painting the app, so it must say which — otherwise a user editing "the
     /// app accent" while a colored profile is active would not know they were changing that profile.
     /// </summary>
@@ -1781,7 +1781,7 @@ public partial class MainWindow : Window
         var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
         if (hwnd == IntPtr.Zero) return;
         WindowOpacityApplier.SetCornerMode(hwnd, cornerMode);
-        WindowOpacityApplier.SetBorderColor(hwnd, suppress: true);   // P1 borderless: no Win11 DWM frame hairline
+        WindowOpacityApplier.SetBorderColor(hwnd, suppress: true);   // Borderless: no Win11 DWM frame hairline
     }
 
     private void ApplyOpenPlayerAppearance()
@@ -2027,7 +2027,7 @@ public partial class MainWindow : Window
         try
         {
             // 1) Read source state; capture timestamp + was-playing + volume/mute/rate BEFORE
-            // suppressing (REQ-RETURN-01). The settings are the return fallback if the popout never
+            // suppressing (spec 14). The settings are the return fallback if the popout never
             // reports live state, so suppression's mute is always undone on return (Q-1).
             launchState = await YouTubeDomBridge.ReadPlayerStateAsync(core);
             ThrowIfPopoutLaunchOvertaken(core);
@@ -2059,11 +2059,11 @@ public partial class MainWindow : Window
                 return;
             }
 
-            // 2a) Spec 13.1 / 22.1: a playlist-only launch starts the page's first playable item.
+            // 2a) Spec 13.1: a playlist-only launch starts the page's first playable item.
             // YouTube has no videoless "start playlist" watch URL (playlist?list= is a static browse
             // page and playnext=1 is dead), so resolve the first item off the page the Source is
             // already showing. Best-effort (Q-3): when the read fails, the popout degrades to the
-            // playlist page itself — spec 22.1's "may launch" covers that.
+            // playlist page itself — spec 13.1 covers that.
             if (target.IsPlaylistOnly && string.IsNullOrEmpty(target.VideoId))
             {
                 var playlist = target;
@@ -2294,7 +2294,7 @@ public partial class MainWindow : Window
     /// <summary>
     /// Reflect the single-player lifecycle on the primary action (Q-6): while a popout is open the
     /// button returns playback instead of implying a second popout will open. Label, tooltip, and
-    /// UIA name flip together so the accessible name never lies (REQ-UI-02).
+    /// UIA name flip together so the accessible name never lies (spec 20).
     /// </summary>
     private enum PopoutActionState
     {
@@ -2520,7 +2520,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// The return decision of <see cref="Player_OnClosed"/> (REQ-RETURN-01), separate from the
+    /// The return decision of <see cref="Player_OnClosed"/> (spec 14), separate from the
     /// persistence half so the WPF lane can drive it without writing real settings. Skipped
     /// entirely while Clear browser data is wiping the session — the page is about to be
     /// cleared/navigated, so driving it would be wasted or race. Navigate needs no live core
@@ -2532,7 +2532,7 @@ public partial class MainWindow : Window
         if (_clearingBrowserData) return;
         var core = Browser.CoreWebView2;
 
-        // REQ-RETURN-01/P4: resume from the popout's current paused state when known; otherwise
+        // Return (spec 14): resume from the popout's current paused state when known; otherwise
         // fall back to the older source-was-playing snapshot. 0 is a valid timestamp distinct from
         // unknown. Decision lives in ReturnPolicy.
         var sourceVideo = _popoutSourceVideoId;
@@ -2601,7 +2601,7 @@ public partial class MainWindow : Window
         }
     }
 
-    // Return seams (overhaul Task 3, WPF lane): drive the navigate-vs-seek return decision
+    // Return seams: drive the navigate-vs-seek return decision
     // headlessly — the queued pending URL is the observable for the Navigate case.
     internal void SeedPopoutReturnForTests(
         string? sourceVideoId,
@@ -2653,7 +2653,7 @@ public partial class MainWindow : Window
     public void ActivateFromSecondInstance(string? url)
     {
         // Un-minimize to the window's prior state (Normal or Maximized) rather than forcing Normal,
-        // which would silently drop a maximized layout the user left (REQ-WINDOW-01 / spec 16.4).
+        // which would silently drop a maximized layout the user left (spec 16.4).
         // RestoreWindow remembers the pre-minimize state; the guard keeps it from un-maximizing.
         if (WindowState == WindowState.Minimized) System.Windows.SystemCommands.RestoreWindow(this);
         Show();

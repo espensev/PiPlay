@@ -11,7 +11,7 @@ using PiPlay.Theme;
 namespace PiPlay;
 
 /// <summary>
-/// Minimal themed, fully borderless-dark dialogs (text input, confirm, info). Built in code so they
+/// Themed, borderless dark dialogs (text input, confirm, info, and the profile editor). Built in code so they
 /// match the app's dark identity exactly — no light native title bar (mirrors SettingsWindow).
 /// Self-contained, no extra deps.
 /// </summary>
@@ -63,7 +63,7 @@ internal static class Prompt
 
         // Same native corner shape as the themed owner windows (docs/Theme_Preset_Differences.md): without this,
         // a round/square theme would leave the prompt as the only differently-shaped dialog. And the
-        // same P1 borderless treatment — suppress the Win11 DWM frame hairline so prompts match.
+        // same borderless treatment — suppress the Win11 DWM frame hairline so prompts match.
         win.SourceInitialized += (_, _) =>
         {
             var hwnd = new System.Windows.Interop.WindowInteropHelper(win).Handle;
@@ -95,7 +95,7 @@ internal static class Prompt
             HorizontalAlignment = HorizontalAlignment.Right,
             Margin = new Thickness(0, 0, 5, 0),
         };
-        // Icon-only and code-built, so UIA would otherwise expose the bare glyph (REQ-UI-02).
+        // Icon-only and code-built, so UIA would otherwise expose the bare glyph (spec 20).
         AutomationProperties.SetName(close, "Close dialog");
         // Title-bar close behaves as Cancel: set DialogResult=false (which auto-closes the modal)
         // so ShowDialog() returns false, matching the IsCancel button. (Was win.Close() -> null.)
@@ -137,7 +137,7 @@ internal static class Prompt
 
         win.Content = new Border
         {
-            // P1 borderless: no inner frame — the DWM frame is suppressed and the dialog reads as a
+            // Borderless: no inner frame — the DWM frame is suppressed and the dialog reads as a
             // clean surface (the SurfaceBase title bar + AppBackground body already separate it).
             BorderThickness = new Thickness(0),
             Child = root,
@@ -244,7 +244,7 @@ internal static class Prompt
             Visibility = Visibility.Collapsed,
             Margin = new Thickness(0, 0, 0, 12),
         };
-        // M-11/M-15: validation sits directly under its field and is announced when it appears.
+        // Validation sits directly under its field and is announced when it appears.
         AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Polite);
         body.Children.Add(error);
 
@@ -279,7 +279,7 @@ internal static class Prompt
     }
 
     /// <summary>
-    /// Themed Name + URL + Popout overrides profile editor (spec 17, Phase 2 edit path).
+    /// Themed Name + URL + Popout overrides profile editor (spec 17).
     /// Scrollable with a fixed footer so it fits comfortably at 125–150% DPI.
     /// </summary>
     public static (string Name, string Url, string? Presentation, string? AccentColor, bool? Topmost, PlacementData? Bounds)? EditProfile(
@@ -345,7 +345,7 @@ internal static class Prompt
             Content = "Reset",
             Style = Style("DarkButton"),
             Margin = new Thickness(8, 0, 0, 0),
-            // M-15: Reset has nothing to do while no position is saved.
+            // Reset has nothing to do while no position is saved.
             IsEnabled = editedBounds is not null,
             ToolTip = "Clear saved position and size so this profile uses the global Popout layout",
         };
@@ -446,7 +446,7 @@ internal static class Prompt
         };
         UpdateAccentSaveState();
 
-        // M-15: each validation line clears as soon as its own field changes again.
+        // Each validation line clears as soon as its own field changes again.
         nameBox.TextChanged += (_, _) => nameError.Visibility = Visibility.Collapsed;
         urlBox.TextChanged += (_, _) => urlError.Visibility = Visibility.Collapsed;
         accentPicker.PreviewColorChanged += _ => accentError.Visibility = Visibility.Collapsed;
@@ -491,8 +491,8 @@ internal static class Prompt
     internal static bool CanSaveProfileAccent(bool useProfileAccent, AccentColorPicker accentPicker) =>
         !useProfileAccent || accentPicker.IsSelectedReadable;
 
-    /// <summary>A validation line that lives directly under its field (review M-15): announced
-    /// politely when it appears or changes so screen readers read it (review M-11).</summary>
+    /// <summary>A validation line that lives directly under its field: announced
+    /// politely when it appears or changes so screen readers read it.</summary>
     private static TextBlock ValidationError()
     {
         var error = new TextBlock

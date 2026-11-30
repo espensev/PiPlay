@@ -13,7 +13,7 @@
         UseLayoutRounding="False"
         SnapsToDevicePixels="True"
         PreviewKeyDown="MainWindow_PreviewKeyDown">
-  <!-- Unified 52 DIP Studio Deck with native resize (spec 5.5). AllowsTransparency stays False:
+  <!-- Unified 52 DIP Studio Deck with native resize (spec 5). AllowsTransparency stays False:
        a transparent WPF window is incompatible with the HwndHost WebView2 (airspace). -->
   <WindowChrome.WindowChrome>
     <WindowChrome CaptionHeight="52"
@@ -174,7 +174,7 @@
         <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center"
                     WindowChrome.IsHitTestVisibleInChrome="True">
           <!-- Checked/Unchecked, not Click: UI Automation's Toggle pattern sets IsChecked and
-               never raises Click (review M-1). Programmatic seeding is guarded in code-behind. -->
+               never raises Click. Programmatic seeding is guarded in code-behind. -->
           <ToggleButton x:Name="PinToggle" Style="{StaticResource PinToggle}"
                         Margin="4,0" Content="&#xE840;"
                         Checked="PinToggle_CheckedChanged" Unchecked="PinToggle_CheckedChanged"
@@ -235,7 +235,7 @@
     <!-- Content: browser + overlays. SourceLetterbox blends into AppBackgroundWash behind the
          12 DIP resize band while SourcePlaceholder keeps the derived near-black room tint. -->
     <Grid x:Name="SourceLetterbox" Grid.Row="1" Background="{DynamicResource AppBackgroundWash}">
-      <!-- Resize inset band (REQ-WINDOW-02, overhaul Task 1): the WebView2 child HWND swallows
+      <!-- Resize inset band (spec 16.3): the WebView2 child HWND swallows
            WM_NCHITTEST, so the top-level window must own the edge pixels for the resize subclass
            to see them. Left/right/bottom margin == BorderlessResizeHitTestPolicy.ResizeBorderDip
            (the top band is the WPF Studio Deck). Maximized goes full-bleed: resize zones

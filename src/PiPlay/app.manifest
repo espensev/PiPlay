@@ -10,7 +10,7 @@
     </application>
   </compatibility>
 
-  <!-- Per-monitor DPI awareness (PerMonitorV2) - REQ-WINDOW-01.
+  <!-- Per-monitor DPI awareness (PerMonitorV2), spec 16.4.
        Dual declaration: 2016 dpiAwareness (Windows 10 v1703+) preferred, with the
        legacy 2005 dpiAware as a fallback for older shells. -->
   <application xmlns="urn:schemas-microsoft-com:asm.v3">

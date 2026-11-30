@@ -1,7 +1,7 @@
 <!--
   PiPlay control styles - dark, minimal, utility-first (spec section 5).
   Soft rounded rectangles, high-contrast controls, one preset-driven accent.
-  Pin/Fade active state defaults to the accent brush and can be overridden per control (spec 6.3).
+  A toggle's checked state uses the single shared accent brush (spec 5).
 
   Theme-controlled values (palette brushes + Radius* corner tokens) are referenced via
   DynamicResource: ThemeResourceApplier REPLACES those dictionary entries on theme change and
@@ -92,7 +92,7 @@
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
               <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentHover}" />
-              <!-- The label is re-picked for the lighter hover fill (review 2026-11-29 M-10). -->
+              <!-- The label is re-picked for the lighter hover fill. -->
               <Setter Property="Foreground" Value="{DynamicResource OnAccentHover}" />
             </Trigger>
             <!-- Pressed wins over hover (IsPressed implies IsMouseOver). -->
@@ -113,7 +113,7 @@
   </Style>
 
   <!-- Destructive action button (e.g. the Clear browser data confirm): red fill with the label
-       picked for that fill (white was only ~3.5:1 on the shipped reds; review 2026-11-29 M-10). -->
+       picked for that fill (white was only ~3.5:1 on the shipped reds). -->
   <Style TargetType="Button" x:Key="DangerButton" BasedOn="{StaticResource DarkButton}">
     <Setter Property="Background" Value="{DynamicResource DangerPin}" />
     <Setter Property="Foreground" Value="{DynamicResource OnDanger}" />
@@ -147,7 +147,7 @@
     </Setter>
   </Style>
 
-  <!-- Chrome icon button: 32x32 hit target, transparent, hover surface, rounded.
+  <!-- Chrome icon button: square hit target sized by DensityIconButtonSize, transparent, hover surface, rounded.
        Set Content to a glyph (Segoe Fluent / MDL2) or short text. -->
   <Style TargetType="Button" x:Key="IconButton">
     <Setter Property="Width" Value="{DynamicResource DensityIconButtonSize}" />
@@ -170,7 +170,7 @@
                   CornerRadius="{DynamicResource RadiusIconButton}">
             <!-- Render the glyph through an in-template TextBlock with the icon font set here
                  (template-property precedence), so the app-wide implicit TextBlock style cannot
-                 reset it to a non-icon font and drop the glyph to a .notdef box (REQ-UI-02). -->
+                 reset it to a non-icon font and drop the glyph to a .notdef box (spec 20). -->
             <TextBlock Text="{TemplateBinding Content}"
                        FontFamily="{TemplateBinding FontFamily}"
                        FontSize="{TemplateBinding FontSize}"
@@ -193,8 +193,7 @@
     </Setter>
   </Style>
 
-  <!-- Close icon button: red (DangerPin) hover -->
-  <!-- Toolbar chrome that carries the app accent (roadmap P2 + accent reach, 2026-07-14).
+  <!-- Toolbar chrome that carries the app accent (accent reach).
        Only the FUNCTIONAL toolbar row uses this - Back/Reload/Home and the profile actions. The caption
        row (Settings/Minimize/Maximize/Close) deliberately stays neutral on plain IconButton: the accent
        shell-tint wash already sits BEHIND the caption row, so accenting those glyphs too would put
@@ -271,7 +270,7 @@
             <Trigger Property="IsMouseOver" Value="True">
               <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceHover}" />
             </Trigger>
-            <!-- A checked toggle keeps an accent fill while hovered (review L-40): the plain hover
+            <!-- A checked toggle keeps an accent fill while hovered: the plain hover
                  surface above made a switched-on Pin read as switched off. AccentHover is the
                  accent-derived hover fill; OnAccentHover is the glyph picked for it (WCAG-gated). -->
             <MultiTrigger>
@@ -297,7 +296,7 @@
   <!-- Dark URL / text input. Conventional single-line dark textbox: a rounded Border hosting the
        stretched PART_ContentHost, with the line vertically centred. The text-clipping seen at
        fractional DPI came from the window-level UseLayoutRounding=True (removed on both windows),
-       not from this template. (UI-CHK-5) -->
+       not from this template. -->
   <Style TargetType="TextBox" x:Key="DarkTextBox">
     <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
     <Setter Property="CaretBrush" Value="{DynamicResource AccentPrimary}" />
@@ -336,7 +335,7 @@
   </Style>
 
   <!-- Dark scrollbar (implicit): so an overflowing dropdown/popup never exposes the light
-       system scrollbar inside dark chrome (REQ-UI-01). Thin, rounded thumb, no arrow buttons. -->
+       system scrollbar inside dark chrome (spec 5). Thin, rounded thumb, no arrow buttons. -->
   <Style TargetType="ScrollBar">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Width" Value="{DynamicResource DensityScrollbarThickness}" />
@@ -577,7 +576,7 @@
   </Style>
 
   <!-- Dark combo box for profiles: dark closed control AND dark popup + items, with an
-       intentional empty state (no profiles yet) rather than a blank light box (REQ-UI-01). -->
+       intentional empty state (no profiles yet) rather than a blank light box (spec 5). -->
   <Style TargetType="ComboBox" x:Key="DarkComboBox">
     <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
     <Setter Property="Background" Value="{DynamicResource SurfaceRaised}" />
@@ -633,8 +632,8 @@
 
             <Popup x:Name="Popup" Placement="Bottom" HorizontalOffset="{DynamicResource PopupHorizontalOffset}" Focusable="False" AllowsTransparency="True"
                    IsOpen="{TemplateBinding IsDropDownOpen}" PopupAnimation="Slide">
-              <!-- Inner elevation (theme-v2 Task 7): the dropdown lives in a real Popup HWND (no WebView2),
-                   so a DropShadowEffect here is airspace-safe (FEAS-04). The margin gives the
+              <!-- Inner elevation: the dropdown lives in a real Popup HWND (no WebView2),
+                   so a DropShadowEffect here is airspace-safe. The margin gives the
                    shadow inset room inside the transparent popup so it is not clipped flush; flat
                    Sharp Dark collapses it via PopupShadowMargin. -->
               <Border x:Name="DropDownBorder" MinWidth="{Binding ActualWidth, ElementName=ToggleButton}"
@@ -756,7 +755,7 @@
   </Style>
 
   <!-- App-wide dark tooltip (implicit: applies to every ToolTip). Placed below the control so
-       it does not occlude what it describes, e.g. caption buttons (REQ-UI-01). -->
+       it does not occlude what it describes, e.g. caption buttons (spec 5). -->
   <Style TargetType="ToolTip">
     <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
     <Setter Property="Background" Value="{DynamicResource SurfaceRaised}" />

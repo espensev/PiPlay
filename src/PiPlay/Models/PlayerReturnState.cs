@@ -3,7 +3,7 @@ namespace PiPlay.Models;
 /// <summary>
 /// State reported by the Popout Player back to the Source Window when it closes (spec 14).
 /// The Source Window owns <c>sourceWasPlayingAtPopout</c> (captured before pausing) and
-/// uses it together with <see cref="LastKnownSeconds"/> to honor REQ-RETURN-01.
+/// uses it together with <see cref="LastKnownSeconds"/> to honor the return contract (spec 14).
 /// </summary>
 public sealed class PlayerReturnState
 {
@@ -23,7 +23,7 @@ public sealed class PlayerReturnState
     public double? PlaybackRate { get; set; }
 
     /// <summary>
-    /// The video the player was LAST on (overhaul Task 3). The popout can move off its launch
+    /// The video the player was LAST on. The popout can move off its launch
     /// video — recommendations/playlist auto-advance, normal-page SPA navigation — and the
     /// source must return to where the user actually is, not blind-seek the original video to a
     /// foreign timestamp. Null = unknown; the source then keeps the pre-Task-3 seek behavior.
@@ -31,7 +31,7 @@ public sealed class PlayerReturnState
     public string? VideoId { get; set; }
 
     /// <summary>
-    /// The playlist the player was last inside, if any (spec 22.1: return preserves the playlist
+    /// The playlist the player was last inside, if any (spec 14: return preserves the playlist
     /// context). Follows <see cref="VideoId"/>: updated on every tracked navigation, and null when
     /// the current video is not part of a playlist — a stale list must not ride a video that left it.
     /// </summary>
