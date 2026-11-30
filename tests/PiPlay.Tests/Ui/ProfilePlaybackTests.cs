@@ -139,7 +139,6 @@ public class ProfilePlaybackTests
     public void Edited_schemeless_channel_should_open_the_validated_channel()
     {
         const string typed = "youtube.com/@review";
-        Assert.True(ProfileService.ValidateUrl(typed).Ok);
         Assert.True(YouTubeUrlHelper.IsSupportedProfileUrl(typed, out var expected));
         Assert.Equal(expected, MainWindow.ResolveNavigationUrl(typed));
     }

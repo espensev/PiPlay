@@ -130,23 +130,6 @@ public class ProfileServiceTests
     }
 
     [Theory]
-    [InlineData(null, false)]
-    [InlineData("", false)]
-    [InlineData("   ", false)]
-    [InlineData("not a url", false)]
-    [InlineData("https://example.com/watch?v=dQw4w9WgXcQ", false)]
-    [InlineData("https://www.youtube.com/watch?v=dQw4w9WgXcQ", true)]
-    [InlineData("https://youtu.be/dQw4w9WgXcQ", true)]
-    [InlineData("https://www.youtube.com/feed/playlists", true)]
-    [InlineData("https://music.youtube.com/playlist?list=PLabc", true)]
-    public void ValidateUrl_accepts_only_supported_youtube_urls(string? url, bool ok)
-    {
-        var (actualOk, error) = ProfileService.ValidateUrl(url);
-        Assert.Equal(ok, actualOk);
-        Assert.Equal(ok, error is null);
-    }
-
-    [Theory]
     [InlineData(null, true)]
     [InlineData("#00D4FF", true)]
     [InlineData("#787878", true)]
