@@ -15,14 +15,13 @@ param(
     [switch]$Help,
 
     [ValidateSet("Build", "Publish", "Release")]
-    [string]$Stage = "Release",
+    [string]$Stage = "Build",
 
     [ValidateSet("Debug", "Release")]
     [string]$Configuration = "Release",
 
     [string]$Framework = "net10.0-windows",
     [string]$Runtime = "win-x64",
-    [switch]$SelfContained,
 
     # Release channel baked into the binary as [AssemblyMetadata("PiPlay.Channel", ...)]. "Stable"
     # gives a deployed copy its own data root (beside the exe), single-instance identity, and title.
@@ -312,7 +311,7 @@ function Get-HashEntries {
     param([Parameter(Mandatory = $true)][string]$Root)
 
     $entries = @()
-    $excludedNames = @("build-info.json", "BUILDINFO.json", "VERSION_TABLE.json")
+    $excludedNames = @("build-info.json", "VERSION_TABLE.json")
     $files = @(Get-ChildItem -LiteralPath $Root -Recurse -File -Force -ErrorAction SilentlyContinue | Sort-Object FullName)
     foreach ($file in $files) {
         if ($excludedNames -contains $file.Name) { continue }
@@ -365,10 +364,8 @@ function Get-FileVersionMetadata {
 function Get-BuildInfoPath {
     param([Parameter(Mandatory = $true)][string]$DirectoryPath)
 
-    foreach ($name in @("build-info.json", "BUILDINFO.json")) {
-        $candidate = Join-Path $DirectoryPath $name
-        if (Test-Path -LiteralPath $candidate) { return $candidate }
-    }
+    $candidate = Join-Path $DirectoryPath "build-info.json"
+    if (Test-Path -LiteralPath $candidate) { return $candidate }
 
     return $null
 }
@@ -444,7 +441,6 @@ function Write-BuildInfo {
         [string]$Channel = "Default",
         [string]$Framework,
         [string]$Runtime,
-        [bool]$SelfContained,
         [bool]$SigningEnabled = $false,
         [string]$SignScript,
         [string]$NonReleaseReason,
@@ -511,7 +507,7 @@ function Write-BuildInfo {
         configuration = $Configuration
         framework = $Framework
         runtime = $Runtime
-        selfContained = $SelfContained
+        selfContained = $false
         sourceCommit = $sourceCommit
         publishedArtifacts = $publishedArtifacts
         primaryArtifact = $primaryArtifact
@@ -546,9 +542,7 @@ function Write-BuildInfo {
     }
 
     $buildInfoPath = Join-Path $VersionRoot "build-info.json"
-    $legacyBuildInfoPath = Join-Path $VersionRoot "BUILDINFO.json"
     Write-JsonNoBom -Path $buildInfoPath -Value $buildInfo -Depth 12
-    Write-JsonNoBom -Path $legacyBuildInfoPath -Value $buildInfo -Depth 12
     return $buildInfoPath
 }
 
@@ -567,7 +561,6 @@ function Update-BuildInfoArchive {
     }
 
     Write-JsonNoBom -Path $BuildInfoPath -Value $buildInfo -Depth 12
-    Write-JsonNoBom -Path (Join-Path (Split-Path -Parent $BuildInfoPath) "BUILDINFO.json") -Value $buildInfo -Depth 12
     return $BuildInfoPath
 }
 
@@ -664,8 +657,6 @@ function Write-VersionTable {
         generatedAtUtc = (Get-Date).ToUniversalTime().ToString("o")
         buildCount = $builds.Count
         builds = $builds
-        entryCount = $builds.Count
-        entries = $builds
     }
 
     $tablePath = Join-Path $PublishRoot "VERSION_TABLE.json"
@@ -695,7 +686,7 @@ function Sync-ReleaseMetadataIntoArchive {
     param(
         [Parameter(Mandatory = $true)][string]$ArchivePath,
         [Parameter(Mandatory = $true)][string]$VersionRoot,
-        [string[]]$FileNames = @("build-info.json", "BUILDINFO.json", "VERSION_TABLE.json")
+        [string[]]$FileNames = @("build-info.json", "VERSION_TABLE.json")
     )
 
     Add-Type -AssemblyName System.IO.Compression
@@ -765,12 +756,14 @@ if ($Help) {
     Write-Host "  .\Build-PiPlay.ps1 [-Stage Build|Publish|Release] [options]"
     Write-Host ""
     Write-Host "MAIN OPTIONS" -ForegroundColor Yellow
-    Write-Host "  -Stage <value>          Build, Publish, or Release (default: Release)"
+    Write-Host "  -Stage <value>          Build, Publish, or Release (default: Build; a plain build bumps"
+    Write-Host "                          no stamp and stops no process)"
     Write-Host "  -Configuration <value>  Debug or Release (default: Release)"
     Write-Host "  -Framework <tfm>        Target framework (default: net10.0-windows)"
     Write-Host "  -Runtime <rid>          Publish runtime (default: win-x64)"
-    Write-Host "  -SelfContained          Publish self-contained output"
+    Write-Host "  -Channel <value>        Default or Stable channel baked into the build (default: Default)"
     Write-Host "  -Version <value>        patch, minor, major, or explicit semver; default bumps patch"
+    Write-Host "                          (Build stage: only used when passed explicitly)"
     Write-Host "  -NoVersionBump          Keep VERSION unchanged"
     Write-Host "  -BuildNumber <n>        Use an explicit BUILD_NUMBER for publish/release"
     Write-Host "  -NoBuildNumberBump      Keep BUILD_NUMBER unchanged"
@@ -792,9 +785,9 @@ if ($Help) {
     Write-Host "  Optional -SignScript runs before build-info.json hashes are written."
     Write-Host ""
     Write-Host "EXAMPLES" -ForegroundColor Yellow
-    Write-Host "  .\Build-PiPlay.ps1 -Stage Build -NoVersionBump"
+    Write-Host "  .\Build-PiPlay.ps1                          Plain build (the no-argument default)"
     Write-Host "  .\Build-PiPlay.ps1 -Stage Release -Version patch"
-    Write-Host "  .\Build-PiPlay.ps1 -Stage Release -SelfContained"
+    Write-Host "  .\Build-PiPlay.ps1 -Stage Publish -Channel Stable"
     exit 0
 }
 
@@ -804,7 +797,15 @@ $projectPath = Resolve-RepoPath -Root $repoRoot -Path $ProjectRelativePath
 $publishRootResolved = Resolve-RepoPath -Root $repoRoot -Path $PublishRoot
 $versionFile = Join-Path $repoRoot "VERSION"
 $buildNumberFile = Join-Path $repoRoot "BUILD_NUMBER"
-$selfContainedValue = if ($SelfContained) { "true" } else { "false" }
+# ADR-0002: the deploy stays framework-dependent; there is no self-contained switch.
+$selfContainedValue = "false"
+
+# Decided before anything runs so the startup header can state it: a plain build (-Stage Build,
+# the no-argument default) bumps no stamp and stops no process. VERSION moves in the Build stage
+# only when -Version is passed explicitly; BUILD_NUMBER never moves in the Build stage.
+$versionBumpEnabled = (-not $NoVersionBump) -and (($Stage -ne "Build") -or (-not [string]::IsNullOrWhiteSpace($Version)))
+$buildNumberBumpEnabled = ($Stage -ne "Build") -and (-not $NoBuildNumberBump) -and (-not $PSBoundParameters.ContainsKey("BuildNumber"))
+$willStopProcesses = $StopProcessName -and ($Stage -eq "Publish" -or $Stage -eq "Release")
 
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
     throw "dotnet CLI was not found in PATH. Install the .NET SDK before building PiPlay."
@@ -843,7 +844,16 @@ if ($SignScript) {
 Write-Host "--- PiPlay pipeline: $Stage / $Configuration ---" -ForegroundColor Cyan
 Write-Host "Repo root      : $repoRoot"
 Write-Host "Project path   : $projectPath"
-Write-Host "Publish root   : $publishRootResolved"
+if ($Stage -eq "Build") {
+    $buildOutputRoot = Join-Path (Split-Path -Parent $projectPath) "bin\$Configuration"
+    Write-Host "Build output   : $buildOutputRoot"
+} else {
+    Write-Host "Publish root   : $publishRootResolved"
+}
+Write-Host "Channel        : $Channel"
+Write-Host "Version stamp  : $(if ($versionBumpEnabled) { "bump" } else { "unchanged" })"
+Write-Host "Build number   : $(if ($buildNumberBumpEnabled) { "bump" } else { "unchanged" })"
+Write-Host "Stop processes : $(if ($willStopProcesses) { $StopProcessName } else { "none" })"
 if ($signScriptResolved) {
     Write-Host "Signing        : external script ($signScriptResolved)" -ForegroundColor Cyan
 } else {
@@ -865,7 +875,7 @@ try {
 
     Write-Host ""
     Write-Host "[1] Version and build number..." -ForegroundColor Yellow
-    if ($NoVersionBump) {
+    if (-not $versionBumpEnabled) {
         Write-Host "  Version     : $resolvedVersion (unchanged)" -ForegroundColor Cyan
     } else {
         $resolvedVersion = Resolve-VersionParam -Value $Version -CurrentVersion $originalVersion
@@ -1003,7 +1013,6 @@ try {
         -Channel $Channel `
         -Framework $Framework `
         -Runtime $Runtime `
-        -SelfContained ([bool]$SelfContained) `
         -SigningEnabled ([bool]$signScriptResolved) `
         -SignScript $signScriptResolved `
         -NonReleaseReason $NonReleaseReason `

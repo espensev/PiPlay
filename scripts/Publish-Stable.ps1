@@ -42,6 +42,10 @@
   Optional -SignScript is forwarded to Build-PiPlay.ps1 and runs before final hashes are written,
   so signed bytes can pass manifest verification without post-sign hash drift.
 
+.PARAMETER SkipDeploy
+  Build and verify a Stable publish without deploying: no deploy root is required and no deploy
+  lock is taken, so a real publish against that root can proceed in parallel.
+
 .EXAMPLE
   .\scripts\Publish-Stable.ps1 -DeployRoot $env:PIPLAY_STABLE_ROOT
 .EXAMPLE
@@ -70,10 +74,13 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+# -SkipDeploy is decided up front: a build-only run must not require or lock the deploy root it skips.
+$deployPlanned = -not $SkipDeploy
 if ([string]::IsNullOrWhiteSpace($DeployRoot)) {
     $DeployRoot = [Environment]::GetEnvironmentVariable("PIPLAY_STABLE_ROOT")
 }
-if ([string]::IsNullOrWhiteSpace($DeployRoot)) {
+$deployConfigured = -not [string]::IsNullOrWhiteSpace($DeployRoot)
+if ($deployPlanned -and -not $deployConfigured) {
     throw "Set PIPLAY_STABLE_ROOT or pass -DeployRoot before publishing Stable."
 }
 
@@ -81,12 +88,15 @@ if ([string]::IsNullOrWhiteSpace($DeployRoot)) {
 . (Join-Path $PSScriptRoot "DeploySwap.ps1")
 . (Join-Path $PSScriptRoot "PublishLock.ps1")
 
-if (-not [System.IO.Path]::IsPathRooted($DeployRoot)) {
+if ($deployConfigured -and -not [System.IO.Path]::IsPathRooted($DeployRoot)) {
     # A bare token like '--help' binds positionally to -DeployRoot and would deploy a full
     # publish tree into a junk folder next to this script. Use Get-Help for usage.
     throw "DeployRoot must be an absolute path (got '$DeployRoot'). For usage, run: Get-Help $PSCommandPath"
 }
-$DeployRoot = [System.IO.Path]::GetFullPath($DeployRoot).TrimEnd('\', '/')
+if ($deployConfigured) {
+    $DeployRoot = [System.IO.Path]::GetFullPath($DeployRoot).TrimEnd('\', '/')
+}
+$deployRootDisplay = if ($deployConfigured) { $DeployRoot } else { "(none - deploy skipped)" }
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $buildScript = Join-Path $PSScriptRoot "Build-PiPlay.ps1"
@@ -135,7 +145,7 @@ function Assert-StableTag {
 
 Write-Host "--- PiPlay stable publish ---" -ForegroundColor Cyan
 Write-Host "Repo root   : $repoRoot"
-Write-Host "Deploy root : $DeployRoot"
+Write-Host "Deploy root : $deployRootDisplay"
 if ($SignScript) { Write-Host "Signing     : external script ($SignScript)" -ForegroundColor Cyan }
 else { Write-Host "Signing     : not configured" -ForegroundColor DarkGray }
 
@@ -168,12 +178,12 @@ if ($AllowVersionBump) {
     Write-Warning "-AllowVersionBump was passed. VERSION/BUILD_NUMBER may be stamped after sourceCommit; this deploy will be marked NOT release evidence unless the resulting tree is committed and republished exact-source."
 }
 
-# Serialize publishes before anything expensive or destructive happens. The locks are held for exactly
-# as long as this script body runs: the finally at the bottom releases them on EVERY exit path, because
-# a mutex belongs to the thread that took it and PowerShell's console host outlives (and reuses) that
-# thread. See Close-PublishLocks.
+# Serialize publishes before anything expensive or destructive happens. The repo lock is held for
+# exactly as long as this script body runs: the finally at the bottom releases it on EVERY exit path,
+# because a mutex belongs to the thread that took it and PowerShell's console host outlives (and
+# reuses) that thread. See Close-PublishLocks. The deploy lock is taken only when actually deploying,
+# so a -SkipDeploy run never locks a deploy root it will not touch.
 New-PublishLock -Key "repo|$repoRoot" -What "this repository ($repoRoot)" | Out-Null
-New-PublishLock -Key "deploy|$DeployRoot" -What "this deploy root ($DeployRoot)" | Out-Null
 
 try {
 
@@ -366,6 +376,8 @@ if ($SkipDeploy) {
     Write-Host "`nStable build ready (not deployed): $latestDir" -ForegroundColor Green
     exit 0
 }
+
+New-PublishLock -Key "deploy|$DeployRoot" -What "this deploy root ($DeployRoot)" | Out-Null
 
 # 4. Deploy the runnable copy, preserving the runtime data folder.
 Write-Step 4 "Deploying to '$DeployRoot' (staged swap, preserving $dataFolderName)..."

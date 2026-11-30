@@ -31,6 +31,8 @@ public class ReleaseScriptPolicyTests
     private static string Script(string relativePath) =>
         File.ReadAllText(Path.Combine(RepoRoot, relativePath.Replace('/', Path.DirectorySeparatorChar)));
 
+    private static Regex DriveQualifiedPath() => new(@"[A-Za-z]:\\", RegexOptions.CultureInvariant);
+
     private static async Task<(int ExitCode, string Output, string Error)> RunPwshScriptAsync(
         string scriptPath, params string[] arguments)
     {
@@ -150,7 +152,8 @@ public class ReleaseScriptPolicyTests
 
         Assert.Contains("[string]$DeployRoot", script);
         Assert.Contains("PIPLAY_STABLE_ROOT", script);
-        Assert.DoesNotContain(@"E:\Dev_test_implemenations\PiPlay", script);
+        // No literal machine path anywhere: guard the rule (no drive-qualified path literal), not one old path.
+        Assert.DoesNotMatch(DriveQualifiedPath(), script);
         Assert.Contains("[switch]$AllowDirty", script);
         Assert.Contains("[switch]$AllowVersionBump", script);
         Assert.Contains("Release-verified stable deploys require a clean tree", script);
@@ -168,7 +171,7 @@ public class ReleaseScriptPolicyTests
 
         Assert.Contains("[string]$DeployRoot", script);
         Assert.Contains("PIPLAY_STABLE_ROOT", script);
-        Assert.DoesNotContain(@"E:\Dev_test_implemenations\PiPlay", script);
+        Assert.DoesNotMatch(DriveQualifiedPath(), script);
         Assert.Contains("function Write-ProvenanceIssue", script);
         Assert.Contains("ProductVersion", script);
         Assert.Contains("Manifest marks this deploy as NOT release evidence", script);
@@ -202,6 +205,61 @@ public class ReleaseScriptPolicyTests
         Assert.Contains("Write-ProvenanceIssue \"Manifest has no sourceCommit", script);
         Assert.DoesNotContain("$commit = [string]$buildInfo.sourceCommit", script);
         Assert.DoesNotContain("Write-Warn2 \"Manifest has no sourceCommit", script);
+    }
+
+    [Fact]
+    public void Build_script_defaults_to_a_plain_build_and_reports_it_up_front()
+    {
+        var script = Script("scripts/Build-PiPlay.ps1");
+
+        // A no-argument run must perform the tool's real default action: a plain build that bumps no
+        // stamp and stops no process. Publish and Release stay reachable only with an explicit -Stage.
+        Assert.Contains("[string]$Stage = \"Build\",", script);
+        Assert.Contains("$willStopProcesses = $StopProcessName -and ($Stage -eq \"Publish\" -or $Stage -eq \"Release\")", script);
+        // The Build stage leaves VERSION alone unless -Version is passed explicitly.
+        Assert.Contains("$versionBumpEnabled = (-not $NoVersionBump) -and (($Stage -ne \"Build\") -or (-not [string]::IsNullOrWhiteSpace($Version)))", script);
+
+        // The startup header names the stage, configuration, stamp bumps, process stops, and outputs.
+        Assert.Contains("\"--- PiPlay pipeline: $Stage / $Configuration ---\"", script);
+        Assert.Contains("Version stamp  : ", script);
+        Assert.Contains("Build number   : ", script);
+        Assert.Contains("Stop processes : ", script);
+        Assert.Contains("Build output   : ", script);
+        Assert.Contains("Publish root   : ", script);
+    }
+
+    [Fact]
+    public void Build_script_help_lists_channel_and_offers_no_selfcontained_switch()
+    {
+        var script = Script("scripts/Build-PiPlay.ps1");
+
+        // ADR-0002 keeps the deploy framework-dependent, so the switch that contradicts it is gone,
+        // and -Channel (the one switch that changes runtime identity) must appear in -Help.
+        Assert.DoesNotContain("[switch]$SelfContained", script);
+        Assert.Contains("-Channel <value>", script);
+        Assert.DoesNotContain("-SelfContained", script);
+    }
+
+    [Fact]
+    public void Skip_deploy_is_decided_before_the_deploy_root_is_required_or_locked()
+    {
+        var publish = Script("scripts/Publish-Stable.ps1");
+
+        Assert.Contains(".PARAMETER SkipDeploy", publish);
+
+        // A -Skip* switch must not require or lock the resource it skips: the decision comes before
+        // the deploy-root requirement, before any lock, and the deploy lock is taken only when
+        // deploying (after the skip exit).
+        var decision = publish.IndexOf("$deployPlanned = -not $SkipDeploy", StringComparison.Ordinal);
+        var require = publish.IndexOf("before publishing Stable.", StringComparison.Ordinal);
+        var repoLock = publish.IndexOf("New-PublishLock -Key \"repo|$repoRoot\"", StringComparison.Ordinal);
+        var skipExit = publish.IndexOf("Deploy skipped (-SkipDeploy)", StringComparison.Ordinal);
+        var deployLock = publish.IndexOf("New-PublishLock -Key \"deploy|$DeployRoot\"", StringComparison.Ordinal);
+
+        Assert.True(decision >= 0, "Publish should decide -SkipDeploy up front.");
+        Assert.True(decision < require, "-SkipDeploy must be decided before the deploy root is required.");
+        Assert.True(decision < repoLock, "-SkipDeploy must be decided before any publish lock is taken.");
+        Assert.True(skipExit >= 0 && skipExit < deployLock, "The deploy lock must be taken only when actually deploying.");
     }
 
     [Fact]
