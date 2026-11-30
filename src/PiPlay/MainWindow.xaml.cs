@@ -207,12 +207,14 @@ public partial class MainWindow : Window
     {
         try
         {
+            // A browser-process exit killed the environment and the control: recreate both FIRST.
+            // The dead control throws from its CoreWebView2 getter, and the command refresh below
+            // reads it for the Back button, so any earlier reader would fail every Retry before the
+            // rebuild (Retry path; the initial pass never has the flag set).
+            if (_browserRebuildRequired) RebuildBrowserControl();
+
             RuntimeErrorPanel.Visibility = Visibility.Collapsed;
             UpdateSourceCommandAvailability();
-
-            // A browser-process exit killed the environment and the control: recreate both before
-            // initializing (Retry path; the initial pass never has the flag set).
-            if (_browserRebuildRequired) RebuildBrowserControl();
 
             var env = await App.Current.WebViewEnvironment.EnsureCreatedAsync();
             if (_mainWindowClosing) return;
@@ -361,6 +363,7 @@ public partial class MainWindow : Window
     internal CoreWebView2? WiredSourceCoreForTests => _wiredSourceCore;
     internal string? RetrySourceUrlForTests => _retrySourceUrl;
     internal void RebuildBrowserControlForTests() => RebuildBrowserControl();
+    internal Task RetryBrowserForTests() => InitializeBrowserAsync();
 
     private void ShowRuntimeError(string message, bool isMissingRuntime = true, string? title = null)
     {
@@ -981,7 +984,7 @@ public partial class MainWindow : Window
         var profileEnabled = ProfileCommandsAvailable;
         SourceNavigationGroup.IsEnabled = enabled;
         SourceProfileGroup.IsEnabled = profileEnabled;
-        BackButton.IsEnabled = enabled && (_canGoBackForTests ?? (Browser.CoreWebView2?.CanGoBack ?? false));
+        BackButton.IsEnabled = enabled && (_canGoBackForTests ?? (TryGetSourceCore()?.CanGoBack ?? false));
         ReloadButton.IsEnabled = enabled;
         HomeButton.IsEnabled = enabled;
         UrlBox.IsEnabled = enabled;
@@ -2540,7 +2543,9 @@ public partial class MainWindow : Window
 
             var placement = WindowPlacementService.TryCapture(this);
             if (placement is not null) _settings.MainWindow.Placement = placement;
-            if (Browser.CoreWebView2 is not null) _settings.LastUrl = Browser.CoreWebView2.Source;
+            // Through the safe getter: after a browser-process exit the dead control throws here, and
+            // that would skip the save below on the very close the recovery panel suggests.
+            if (TryGetSourceCore() is { } closingCore) _settings.LastUrl = closingCore.Source;
             // While a popout owns the foreground, Source Topmost is temporarily false. Preserve the
             // user's saved Source Pin preference instead of persisting that transition detail.
             CaptureSourceTopmostPreferenceForClose();

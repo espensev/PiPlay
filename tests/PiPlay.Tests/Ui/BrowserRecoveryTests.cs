@@ -151,6 +151,31 @@ public class BrowserRecoveryTests : IDisposable
     });
 
     [Fact]
+    public void Retry_after_a_browser_process_exit_rebuilds_the_control() => StaTestThread.Invoke(() =>
+    {
+        // Live finding (SDK 1.0.3967.48): a control whose browser process died throws from its
+        // CoreWebView2 getter, and refreshing command state reads that getter for the Back button.
+        // So the rebuild runs before anything else in the retry. This lane has no live browser, so it
+        // can prove the rebuild happens on the real Retry path, not the throwing itself; the live
+        // check on a built app covers that.
+        var window = new MainWindow();
+        try
+        {
+            window.HandleBrowserProcessFailedForTests(CoreWebView2ProcessFailedKind.BrowserProcessExited);
+            var dead = (WebView2)window.FindName("Browser")!;
+
+            window.RetryBrowserForTests();
+
+            Assert.False(window.BrowserRebuildPendingForTests);
+            Assert.NotSame(dead, window.FindName("Browser"));
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Fact]
     public void Rebuild_replaces_the_browser_control_in_place_with_the_same_style() =>
         StaTestThread.Invoke(() =>
         {
