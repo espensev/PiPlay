@@ -25,6 +25,9 @@ public partial class AccentColorPicker : UserControl
 
     private bool _updating;
     private bool _suppressPreview;
+    // The last color that passed validation; the recovery button restores this instead of
+    // replacing the user's typed color with the global default (review L-19 / M-15).
+    private string _lastValidColor = ThemeCatalog.DefaultAccentColor;
     // True only while the change originated from the disc/brightness (HSV) controls, so the
     // SelectedColor round-trip must NOT re-derive _h/_s/_v from the lossy 8-bit RGB (that collapses
     // hue toward red at low saturation/value).
@@ -65,7 +68,7 @@ public partial class AccentColorPicker : UserControl
 
     public void UseNearestReadable()
     {
-        var target = AccentReadabilityPolicy.NearestReadable(SelectedColor);
+        var target = _lastValidColor;
         if (string.Equals(SelectedColor, target, StringComparison.Ordinal))
         {
             RefreshFromSelectedColor(target, recomputeHsv: true);
@@ -111,6 +114,10 @@ public partial class AccentColorPicker : UserControl
         if (!readable)
         {
             ReadabilityWarning.Text = "Enter a valid 6-digit hex color (#RRGGBB).";
+        }
+        else
+        {
+            _lastValidColor = value;
         }
         SetReadability(readable);
 

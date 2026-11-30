@@ -433,8 +433,9 @@ public partial class SettingsWindow : Window
     private void ResetAppStateButton_Click(object sender, RoutedEventArgs e)
     {
         ResetAppStateButton.IsEnabled = false;
+        // M-15: Reset deletes every saved profile — it is destructive and must confirm as such.
         if (Prompt.AskConfirm(this, PrivacyService.ResetConfirmTitle, PrivacyService.ResetConfirmBody,
-                PrivacyService.ResetConfirmButton, danger: false))
+                PrivacyService.ResetConfirmButton, danger: true))
         {
             RequestedAction = PrivacyAction.ResetAppState;
             CompleteDialog();

@@ -1103,10 +1103,16 @@ public partial class MainWindow : Window
         HomeButton.IsEnabled = enabled;
         UrlBox.IsEnabled = enabled;
         ProfilesCombo.IsEnabled = profileEnabled;
-        SaveProfileButton.IsEnabled = profileEnabled;
+        // Review M-15: saving from a page that is not a video, playlist or channel disables the
+        // save-profile actions with a tooltip reason instead of opening a modal with no field in it.
+        var saveRefusal = SaveProfileRefusalReason();
+        SaveProfileButton.IsEnabled = profileEnabled && saveRefusal is null;
+        SaveProfileMenuItem.IsEnabled = profileEnabled && saveRefusal is null;
+        PlaceholderSaveProfileButton.IsEnabled = profileEnabled && saveRefusal is null;
+        SaveProfileButton.ToolTip = saveRefusal ?? SaveProfileTooltip;
+        PlaceholderSaveProfileButton.ToolTip = saveRefusal ?? PlaceholderSaveProfileTooltip;
+        if (saveRefusal is not null) ToolTipService.SetShowOnDisabled(SaveProfileButton, true);
         ProfileActionsButton.IsEnabled = profileEnabled;
-        SaveProfileMenuItem.IsEnabled = profileEnabled;
-        PlaceholderSaveProfileButton.IsEnabled = profileEnabled;
         AutoToggle.IsEnabled = enabled || (_sourceNavigationSuspended && profileEnabled && AutoToggle.IsChecked == true);
 
         var hasProfile = profileEnabled && ProfilesCombo.SelectedItem is Profile;
@@ -1177,6 +1183,28 @@ public partial class MainWindow : Window
     private async void Player_SaveProfileRequested(object? sender, EventArgs e) =>
         await SaveProfileCoreAsync(_player ?? (Window)this);
 
+    private const string SaveProfileTooltip = "Save current page as profile";
+    private const string PlaceholderSaveProfileTooltip = "Save the active Popout video or playlist as a profile";
+    private const string SaveProfileNotSavableHint = "Open a video to save a profile";
+
+    /// <summary>Why the save-profile actions cannot run right now, or null when the current page
+    /// (or an open Popout's address) is a savable video, playlist or channel (review M-15).</summary>
+    private string? SaveProfileRefusalReason()
+    {
+        if (_player is not null)
+        {
+            // With a Popout open, the button follows the Popout's address.
+            if (YouTubeUrlHelper.IsSupportedProfileUrl(_player.CurrentLiveUrl, out _)) return null;
+            if (!string.IsNullOrEmpty(_player.ReturnVideoIdForTests)) return null;
+            return SaveProfileNotSavableHint;
+        }
+
+        var candidate = TryGetSourceCore()?.Source ?? _settings.LastUrl;
+        return YouTubeUrlHelper.IsSupportedProfileUrl(candidate, out _) ? null : SaveProfileNotSavableHint;
+    }
+
+    internal void SetLastUrlForTests(string url) => _settings.LastUrl = url;
+
     private async Task SaveProfileCoreAsync(Window dialogOwner)
     {
         if (_savingProfile || !ProfileCommandsAvailable) return;
@@ -1224,7 +1252,8 @@ public partial class MainWindow : Window
 
             if (!YouTubeUrlHelper.IsSupportedProfileUrl(candidateUrl, out var normalizedUrl))
             {
-                Prompt.ShowInfo(dialogOwner, "Save profile", "Enter a supported YouTube URL.");
+                // Review M-15: no modal here any more — the save actions are disabled with a
+                // tooltip reason while the page is not a savable target (UpdateSourceCommandAvailability).
                 return;
             }
 
@@ -1240,8 +1269,8 @@ public partial class MainWindow : Window
             var existing = ProfileService.Find(_settings, name);
             if (existing is not null)
             {
-                if (!Prompt.AskConfirm(dialogOwner, "Overwrite profile?",
-                        $"A profile named \"{name}\" already exists. Overwrite it?", "Overwrite"))
+                if (!Prompt.AskConfirm(dialogOwner, "Replace profile?",
+                        $"A profile named \"{name}\" already exists. Replace it?", "Replace"))
                 {
                     return;
                 }
@@ -1306,9 +1335,10 @@ public partial class MainWindow : Window
         var outcome = ProfileService.Update(_settings, original.Name, updated);
         if (outcome == ProfileUpdateOutcome.NameConflict)
         {
-            // Same overwrite/rename prompt the Save path uses (spec 17: no silent clutter).
-            if (!Prompt.AskConfirm(this, "Overwrite profile?",
-                    $"A profile named \"{updated.Name}\" already exists. Overwrite it?", "Overwrite"))
+            // A rename that collides is a different situation from a quick-save over the same name
+            // (review M-15/§7): it says what happened, not what the user typed.
+            if (!Prompt.AskConfirm(this, "Replace profile?",
+                    "A profile with this name already exists. Replace it?", "Replace"))
             {
                 ApplyResolvedAccent();
                 return;

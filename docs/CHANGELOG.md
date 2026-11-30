@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Reset app state now asks for confirmation with a red, clearly destructive button, matching what it does (it deletes every saved profile).
+- In the profile dialogs, validation messages now sit directly under the field they concern, clear as soon as you change that field, move focus back to it, and are read out by screen readers.
+- Saving over an existing profile name now asks "Replace profile?", and renaming a profile onto an existing name asks whether to replace it.
+- The save-profile star and its menu item are disabled with the reason "Open a video to save a profile" while the current page (or, with a Popout open, the Popout's address) is not a video, playlist or channel page, instead of opening a message box.
+- The Edit Profile position row shows both the position and the size ("Popout position and size: 1200 × 675 at 240, 120"), and its Reset button is disabled while nothing is saved.
+- The accent picker's recovery button restores the color you had before the invalid entry instead of replacing it with the global default.
 - Settings fits on screen again: the dialog is taller and the Appearance tab no longer scrolls its accent slider, corner chips, and color picker below the fold on any theme. The Focused overlay default moved to the Popout tab where it belongs, and the reset button sits next to the tabs since it resets settings on several tabs.
 - One line under the Settings tabs now explains the whole dialog: changes preview live, Done keeps them, and closing Settings undoes them.
 - The blank row under the accent color picker is gone; it only takes space while a color warning is showing.
