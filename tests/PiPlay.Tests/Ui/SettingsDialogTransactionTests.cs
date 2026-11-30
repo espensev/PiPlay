@@ -40,7 +40,7 @@ public class SettingsDialogTransactionTests : IDisposable
 
             double previewedBackdrop = -1;
             (double Constant, double Idle) previewedPopout = (-1, -1);
-            DriveSettingsDialog(dialog =>
+            OpenSettingsHidden(w, dialog =>
             {
                 // Live preview exactly as a user would build it: preset switch first (it adopts the
                 // preset defaults), then the fine-tuning overrides on top.
@@ -59,7 +59,6 @@ public class SettingsDialogTransactionTests : IDisposable
                 ((Button)dialog.FindName("DoneButton")!).RaiseEvent(
                     new RoutedEventArgs(ButtonBase.ClickEvent));
             });
-            w.OpenSettingsForTests(w);
 
             Assert.Equal(0.70, previewedBackdrop);
             Assert.Equal((0.70, 0.55), previewedPopout);
@@ -101,7 +100,7 @@ public class SettingsDialogTransactionTests : IDisposable
 
             double previewedBackdrop = -1;
             (double Constant, double Idle) previewedPopout = (-1, -1);
-            DriveSettingsDialog(dialog =>
+            OpenSettingsHidden(w, dialog =>
             {
                 ((ToggleButton)dialog.FindName("ThemeSoftGlassPreset")!).IsChecked = true;
                 ((Slider)dialog.FindName("AccentIntensitySlider")!).Value = 95;
@@ -112,7 +111,6 @@ public class SettingsDialogTransactionTests : IDisposable
 
                 dialog.Close();   // dismiss without Done: the title-bar close / Esc path
             });
-            w.OpenSettingsForTests(w);
 
             Assert.Equal(0.48, previewedBackdrop);   // soft-glass live preview, then the 48% override
             Assert.Equal((0.48, 0.72), previewedPopout);
@@ -156,24 +154,59 @@ public class SettingsDialogTransactionTests : IDisposable
             Assert.Equal(fileBefore, File.ReadAllBytes(AppPaths.SettingsFile));
         });
 
+    // The interaction for the dialog about to open. Tests reach this only inside StaTestThread.Invoke,
+    // which serializes every WPF test, so one static field is enough.
+    private static Action<SettingsWindow>? s_interact;
+
     /// <summary>
-    /// Queue the dialog interaction on the dispatcher, then the caller opens the modal; the tick
-    /// runs inside ShowDialog's pump, drives the real controls and ends the dialog. The dialog is
-    /// moved off-screen first so the brief modal flash never sits over the owner's screen.
+    /// Open the real Settings modal and drive it, without a frame of it reaching the desktop.
+    /// OpenSettings constructs the dialog and shows it in one call, so the dialog is hidden through
+    /// an implicit style: its setters apply while the dialog initializes, before ShowDialog runs, and
+    /// no frame can exist before that. (Opacity 0 and ShowActivated false is also how
+    /// SettingsWindowAppearanceTests shows this dialog without showing it.)
+    /// Measured on this suite, nothing applied later works: the Loaded event fires after two render
+    /// passes, a callback queued at the dispatcher's highest priority before the modal opens runs
+    /// after three, a timer shows the dialog for its interval, and WPF clamps a CenterOwner dialog
+    /// back onto the nearest monitor.
     /// </summary>
-    private static void DriveSettingsDialog(Action<SettingsWindow> interact)
+    private static void OpenSettingsHidden(Window owner, Action<SettingsWindow> interact)
     {
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+        s_interact = interact;
+        var resources = Application.Current.Resources;
+        var previous = resources[typeof(SettingsWindow)];
+        resources[typeof(SettingsWindow)] = new Style(typeof(SettingsWindow))
+        {
+            Setters =
+            {
+                new Setter(Window.OpacityProperty, 0.0),          // nothing painted
+                new Setter(Window.ShowActivatedProperty, false),  // and it takes no focus
+            },
+        };
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1) };
         timer.Tick += (_, _) =>
         {
             var dialog = Application.Current.Windows.OfType<SettingsWindow>().FirstOrDefault(d => d.IsVisible);
-            if (dialog is null) return;   // not shown yet; retry on the next tick
+            if (dialog is null) return;   // not shown yet; the next tick looks again
             timer.Stop();
-            dialog.Left = -4000;
-            dialog.Top = -4000;
-            interact(dialog);
+            // Hidden before it was ever shown. Fail rather than put a window on the owner's desktop.
+            Assert.Equal(0, dialog.Opacity);
+            var pending = s_interact;
+            s_interact = null;
+            pending?.Invoke(dialog);
         };
         timer.Start();
+        try
+        {
+            ((MainWindow)owner).OpenSettingsForTests(owner);
+        }
+        finally
+        {
+            timer.Stop();
+            resources.Remove(typeof(SettingsWindow));
+            if (previous is not null) resources[typeof(SettingsWindow)] = previous;
+            s_interact = null;
+        }
     }
 
     public void Dispose() => StaTestThread.Invoke(() =>
