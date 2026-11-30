@@ -685,10 +685,21 @@ public class WpfRuntimeTests : IDisposable
             w.Show();
             try
             {
+                // Name the monitor under test before anything moves: the primary, with the window
+                // at the center of its work area. Shown at its launch position the window sat next
+                // to the edge the left-hand monitor shares, and in one run of 34 Windows resolved
+                // the restore against that monitor: the window came back exactly one monitor width
+                // to the left while both coverage checks had passed.
+                var monitor = PrimaryMonitor();
+                Assert.True(GetWindowRect(hwnd, out var launched));
+                SetWindowPos(hwnd, IntPtr.Zero,
+                    (monitor.rcWork.Left + monitor.rcWork.Right - (launched.Right - launched.Left)) / 2,
+                    (monitor.rcWork.Top + monitor.rcWork.Bottom - (launched.Bottom - launched.Top)) / 2,
+                    0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
                 Assert.True(GetWindowRect(hwnd, out var floating));
 
                 w.WindowState = WindowState.Maximized;
-                AssertCoversMonitorExactly(hwnd, "after Expand");
+                AssertCoversMonitor(hwnd, monitor.rcMonitor, "after Expand");
 
                 // WindowChrome re-clips to rcWork on any size-changing WM_WINDOWPOSCHANGED while
                 // maximized (DPI/monitor/work-area changes), not only on the maximize transition.
@@ -696,14 +707,15 @@ public class WpfRuntimeTests : IDisposable
                 Assert.True(SetWindowPos(hwnd, IntPtr.Zero, expanded.Left, expanded.Top,
                     expanded.Right - expanded.Left, expanded.Bottom - expanded.Top,
                     SWP_NOZORDER | SWP_NOACTIVATE));
-                AssertCoversMonitorExactly(hwnd, "after a size-changing WM_WINDOWPOSCHANGED");
+                AssertCoversMonitor(hwnd, monitor.rcMonitor, "after a size-changing WM_WINDOWPOSCHANGED");
 
                 w.WindowState = WindowState.Normal;
                 Assert.True(GetWindowRect(hwnd, out var restored));
-                Assert.Equal(floating, restored);
+                Assert.True(floating.Equals(restored), $"restored: window={restored} floating={floating} " +
+                    $"monitor={monitor.rcMonitor} dip=({w.Left},{w.Top})");
 
                 w.WindowState = WindowState.Maximized;
-                AssertCoversMonitorExactly(hwnd, "after a second Expand");
+                AssertCoversMonitor(hwnd, monitor.rcMonitor, "after a second Expand");
             }
             finally
             {
@@ -723,16 +735,25 @@ public class WpfRuntimeTests : IDisposable
     });
 
     // One assertion carrying every measurement, so a red run on a real desktop is itself the evidence.
-    private static void AssertCoversMonitorExactly(IntPtr hwnd, string when)
+    private static MONITORINFO PrimaryMonitor()
+    {
+        var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        Assert.True(GetMonitorInfo(MonitorFromPoint(0, MONITOR_DEFAULTTOPRIMARY), ref info));
+        return info;
+    }
+
+    // The monitor is passed in, not read back from the window: the caller names it once, so a
+    // maximize that lands on another same-sized monitor is reported here instead of passing.
+    private static void AssertCoversMonitor(IntPtr hwnd, Win32Rect monitor, string when)
     {
         Assert.True(GetWindowRect(hwnd, out var window));
         var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
         Assert.True(GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), ref info));
         var region = DescribeWindowRegion(hwnd);
         var measured =
-            $"{when}: window={window} monitor={info.rcMonitor} work={info.rcWork} " +
+            $"{when}: window={window} monitor={monitor} windowMonitor={info.rcMonitor} work={info.rcWork} " +
             $"region={region} dpi={GetDpiForWindow(hwnd)} style=0x{GetWindowLongPtrW(hwnd, -16).ToInt64():X}";
-        Assert.True(window.Equals(info.rcMonitor) && region == "none", measured);
+        Assert.True(window.Equals(monitor) && region == "none", measured);
     }
 
     private static string DescribeWindowRegion(IntPtr hwnd)
@@ -752,6 +773,8 @@ public class WpfRuntimeTests : IDisposable
     }
 
     private const uint MONITOR_DEFAULTTONEAREST = 2;
+    private const uint MONITOR_DEFAULTTOPRIMARY = 1;
+    private const uint SWP_NOSIZE = 0x0001;
     private const uint SWP_NOZORDER = 0x0004;
     private const uint SWP_NOACTIVATE = 0x0010;
 
@@ -775,6 +798,9 @@ public class WpfRuntimeTests : IDisposable
 
     [DllImport("user32.dll")]
     private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+    // POINT is two ints passed by value: one 64-bit integer.
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(long point, uint flags);
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);

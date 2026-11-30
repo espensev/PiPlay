@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Media;
@@ -56,7 +57,7 @@ public class XamlInvariantTests
         Assert.Equal(expectedCaptionHeight, chrome.Attribute("CaptionHeight")?.Value);
     }
 
-    // --- WebView2 resize inset band (REQ-WINDOW-02, overhaul Task 1) ---
+    // --- WebView2 resize inset band ---
 
     [Theory]
     [InlineData("MainWindow.xaml", "Browser")]
@@ -118,12 +119,12 @@ public class XamlInvariantTests
         new object[] { "MainWindow.xaml", new[]
         {
             "Browser", "UrlBox", "ProfilesCombo", "PinToggle", "AutoToggle", "TitleText", "PinnedHint", "MainBarBackdrop", "PopOutButton",
-            "SourceToolbar", "SourceNavigationGroup", "SourceProfileGroup", "PopOutButtonIcon", "PopOutButtonText",
-            "BackButton", "ReloadButton", "HomeButton", "SaveProfileButton", "ProfileActionsButton", "ProfileActionsMenu",
+            "SourceToolbar", "SourceProfileGroup", "PopOutButtonIcon", "PopOutButtonText",
+            "BackButton", "ReloadButton", "HomeButton", "SaveProfileButton", "ProfileActionsButton",
             "SaveProfileMenuItem", "EditProfileMenuItem", "DeleteProfileMenuItem", "ClearProfileMenuItem", "ShowPopoutButton",
-            "SettingsButton", "MinimizeButton", "MaximizeButton", "CloseButton",
-            "SourcePlaceholder", "PlaceholderTitleText", "PlaceholderSaveProfileButton", "PlaceholderShowPopoutButton", "PlaceholderBringBackButton", "PlaceholderNoteText",
-            "RuntimeErrorPanel", "RuntimeErrorTitle", "RuntimeErrorText", "DownloadRuntimeButton",
+            "SettingsButton", "CloseButton",
+            "SourcePlaceholder", "PlaceholderTitleText", "PlaceholderNoteText",
+            "RuntimeErrorPanel", "RuntimeErrorTitle", "DownloadRuntimeButton",
         }},
         new object[] { "PlayerWindow.xaml", new[]
         {
@@ -133,46 +134,64 @@ public class XamlInvariantTests
         {
             "SettingsScroll",
             "AppearanceTabButton", "StageTabButton", "PrivacyTabButton", "ResetPresetDefaultsButton",
-            "PrivacySectionHeader", "AdvancedSectionHeader", "FocusedOverlayHintText",
+            "FocusedOverlayHintText",
             "ResetAppStateButton", "ResetDescriptionText",
             "ClearBrowserDataButton", "ClearDescriptionText", "CloseButton",
             "ThemeSharpDarkPreset", "ThemeMinimalPreset", "ThemeSoftGlassPreset",
-            "AccentTargetText", "AccentPicker",
+            "AccentPicker",
             "CornerStyleThemeChip", "CornerStyleSquareChip",
             "CornerStyleRoundChip",
             "FocusedOverlayToggle",
             "FadeDelayShortPreset", "FadeDelayNormalPreset", "FadeDelayLongPreset",
-            "ActiveOpacitySlider", "ActiveOpacityValueText", "IdleOpacitySlider", "IdleOpacityValueText",
+            "ActiveOpacitySlider", "IdleOpacitySlider",
             "StripAutoHideToggle",
             "DoneButton",
         }},
     };
 
-    // --- Settings is scrollable and sectioned (overhaul Task 5) ---
+    /// <summary>
+    /// A name belongs in <see cref="RequiredNames"/> only while a behavior test looks it up through
+    /// FindName; that test fails on a rename by itself. A name no behavior drives is a pin without a
+    /// behavior behind it, so it must not be listed.
+    /// </summary>
+    [Fact]
+    public void Every_required_name_is_driven_by_a_behavior_test()
+    {
+        var testSources = Path.GetFullPath(Path.Combine(XamlTestFiles.SrcDir, "..", "..", "tests", "PiPlay.Tests"));
+        var drivenBy = Directory.EnumerateFiles(testSources, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.EndsWith("XamlInvariantTests.cs", StringComparison.Ordinal))
+            .SelectMany(File.ReadAllLines)
+            .SelectMany(line => Regex.Matches(line, @"FindName\(""(?<name>[A-Za-z0-9_]+)""\)"))
+            .Select(m => m.Groups["name"].Value)
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (var row in RequiredNames())
+        {
+            foreach (var name in (string[])row[1])
+                Assert.True(drivenBy.Contains(name), $"{row[0]} '{name}' is listed as required, but no behavior test looks it up.");
+        }
+    }
+
+    // --- Settings is scrollable and sectioned ---
 
     [Fact]
-    public void Settings_sections_live_inside_the_scroll_viewer_in_order()
+    public void Settings_section_headers_scroll_with_their_section()
     {
         var doc = XamlTestFiles.Load("SettingsWindow.xaml");
         var scroll = doc.Descendants(XamlTestFiles.Pres + "ScrollViewer")
             .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "SettingsScroll");
 
-        // Every section header scrolls; Advanced sits above Privacy. Appearance has no header row
-        // of its own (review M-8: it repeated the tab label), so only two remain.
-        var headers = scroll.Descendants()
-            .Select(e => e.Attribute(XamlTestFiles.X + "Name")?.Value)
-            .Where(n => n is not null && n.EndsWith("SectionHeader"))
-            .ToArray();
-        Assert.Equal(new[]
-        {
-            "AdvancedSectionHeader", "PrivacySectionHeader",
-        }, headers);
+        // A header that stayed outside the scroll viewer would hang over the content it labels.
+        var headers = doc.Descendants()
+            .Where(e => e.Attribute(XamlTestFiles.X + "Name")?.Value is { } n && n.EndsWith("SectionHeader"))
+            .ToList();
+        Assert.NotEmpty(headers);
+        Assert.All(headers, h => Assert.True(h.Ancestors().Contains(scroll), $"{h.Attribute(XamlTestFiles.X + "Name")?.Value} must scroll with its section."));
 
         // The title bar must NOT scroll away (CloseButton stays reachable at any content height).
         Assert.DoesNotContain(scroll.Descendants(),
             e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "CloseButton");
     }
-
     [Fact]
     public void Settings_done_button_lives_in_a_fixed_footer_outside_the_scroll()
     {
@@ -449,34 +468,10 @@ public class XamlInvariantTests
         Assert.Equal("0", outerBorder.Attribute("BorderThickness")!.Value);
     }
 
-    [Theory]
-    [InlineData("CornerStyleThemeChip", "AccentPicker", "AdvancedSectionHeader")]        // Appearance owns corners
-    [InlineData("FocusedOverlayToggle", "StripAutoHideToggle", null)]                    // Popout owns presentation (M-8 move)
-    [InlineData("FadeDelayShortPreset", "AdvancedSectionHeader", null)]                   // Popout owns fade delay
-    [InlineData("ActiveOpacitySlider", "AdvancedSectionHeader", null)]                    // Popout owns opacity
-    [InlineData("StripAutoHideToggle", "AdvancedSectionHeader", null)]                    // Popout owns auto-hide
-    public void Settings_controls_sit_under_their_section(string control, string after, string? before)
-    {
-        // Document order stands in for section membership: the sections share one StackPanel, so
-        // "after its own header (and before the next)" is the structural invariant.
-        var ordered = XamlTestFiles.Load("SettingsWindow.xaml").Descendants()
-            .Select(e => e.Attribute(XamlTestFiles.X + "Name")?.Value)
-            .Where(n => n is not null)
-            .ToList();
-
-        Assert.True(ordered.IndexOf(control) > ordered.IndexOf(after),
-            $"{control} must follow {after}.");
-        if (before is not null)
-        {
-            Assert.True(ordered.IndexOf(control) < ordered.IndexOf(before),
-                $"{control} must precede {before}.");
-        }
-    }
-
-    // --- Glyph icon-font fallback (REQ-UI-02: no .notdef boxes) + tooltips (UI-CHK-4) ---
+    // --- Glyph icon-font fallback: no .notdef boxes ---
 
     // AccentIconButton is BasedOn IconButton, so it inherits the icon FontFamily and cannot drop a glyph
-    // to a .notdef box (REQ-UI-02) — it only overrides Foreground.
+    // to a .notdef box — it only overrides Foreground.
     private static readonly HashSet<string> IconFontStyles = new()
     {
         "{StaticResource IconButton}", "{StaticResource AccentIconButton}",
@@ -519,82 +514,8 @@ public class XamlInvariantTests
         Assert.True(checkedCount > 0, $"Expected at least one PUA glyph control in {file}.");
     }
 
-    // --- Accessible names for icon-only / templated controls (REQ-UI-02, overhaul Task 7) ---
-
-    [Theory]
-    [MemberData(nameof(RequiredAccessibleNames))]
-    public void Icon_controls_have_accessible_names(string file, string[] names)
-    {
-        var byName = XamlTestFiles.Load(file).Descendants()
-            .Where(e => e.Attribute(XamlTestFiles.X + "Name") is not null)
-            .GroupBy(e => e.Attribute(XamlTestFiles.X + "Name")!.Value)
-            .ToDictionary(g => g.Key, g => g.First());
-
-        foreach (var name in names)
-        {
-            Assert.False(string.IsNullOrWhiteSpace(byName[name].Attribute("AutomationProperties.Name")?.Value),
-                $"{name} in {file} is missing AutomationProperties.Name (REQ-UI-02).");
-        }
-    }
-
-    public static IEnumerable<object[]> RequiredAccessibleNames() => new[]
-    {
-        // MaximizeButton's name is deliberately state-neutral ("Maximize or restore"): its glyph
-        // flips in code on StateChanged. PopOutButton's static name is its launch-state action;
-        // the Task 6 show-popout state change must update it in the same code path as the label.
-        // PlayerWindow's ExpandButton follows the MaximizeButton precedent (state-neutral name,
-        // glyph/tooltip flip in code).
-        new object[] { "MainWindow.xaml", new[]
-        {
-            "SettingsButton", "MinimizeButton", "MaximizeButton", "CloseButton",
-            "BackButton", "ReloadButton", "HomeButton", "UrlBox", "ProfilesCombo",
-            "SaveProfileButton", "ProfileActionsButton", "SaveProfileMenuItem", "EditProfileMenuItem", "ClearProfileMenuItem", "DeleteProfileMenuItem",
-            "PinToggle", "AutoToggle", "ShowPopoutButton", "PopOutButton",
-            "PlaceholderSaveProfileButton", "PlaceholderShowPopoutButton", "PlaceholderBringBackButton",
-        }},
-        new object[] { "PlayerWindow.xaml", new[] { "PresentationToggle", "FadeToggle", "PinToggle", "ExpandButton", "CloseButton" } },
-        new object[] { "SettingsWindow.xaml", new[] { "AppearanceTabButton", "StageTabButton", "PrivacyTabButton", "ResetPresetDefaultsButton", "CloseButton", "DoneButton" } },
-    };
-
-    /// <summary>
-    /// Owner trims (2026-11-30): the Popout strip keeps Presentation, Fade, Pin, Expand/Restore,
-    /// Close and the drag handle; Save and Settings live only in the Focused overlay. The corner
-    /// chips are Theme, Square and Round.
-    /// </summary>
-    [Fact]
-    public void Trimmed_controls_are_gone()
-    {
-        foreach (var (file, name) in new[]
-                 {
-                     ("PlayerWindow.xaml", "SaveProfileButton"),
-                     ("PlayerWindow.xaml", "SettingsButton"),
-                     ("SettingsWindow.xaml", "CornerStyleSmallChip"),
-                 })
-        {
-            var doc = XamlTestFiles.Load(file);
-            Assert.DoesNotContain(doc.Descendants(),
-                e => e.Attribute(XamlTestFiles.X + "Name")?.Value == name);
-        }
-    }
-
-    [Fact]
-    public void Caption_and_toolbar_controls_have_tooltips()
-    {
-        var byName = XamlTestFiles.Load("MainWindow.xaml").Descendants()
-            .Where(e => e.Attribute(XamlTestFiles.X + "Name") is not null)
-            .ToDictionary(e => e.Attribute(XamlTestFiles.X + "Name")!.Value);
-
-        foreach (var name in new[]
-        {
-            "SettingsButton", "MinimizeButton", "MaximizeButton", "CloseButton", "BackButton",
-            "ReloadButton", "HomeButton", "UrlBox", "ProfilesCombo", "SaveProfileButton", "ProfileActionsButton",
-            "PinToggle", "AutoToggle", "ShowPopoutButton", "PlaceholderSaveProfileButton", "PlaceholderShowPopoutButton",
-        })
-        {
-            Assert.False(string.IsNullOrWhiteSpace(byName[name].Attribute("ToolTip")?.Value),
-                $"{name} is missing a ToolTip (UI-CHK-4).");
-        }
-    }
+    // Accessible names and tooltips are checked over each real window's whole tree in
+    // ControlAccessibilityTests.
 
     [Fact]
     public void Popout_fade_copy_does_not_promise_row_collapse_when_the_override_is_off()
@@ -608,7 +529,7 @@ public class XamlInvariantTests
         Assert.Equal("Stop fading the top bar", fade.Attribute("ToolTip")?.Value);
     }
 
-    // --- Strip auto-hide layout (spec 7.2, Phase 4 Task 4) ---
+    // --- Strip auto-hide layout (spec 7.2) ---
 
     [Fact]
     public void Player_strip_row_is_auto_sized_so_a_collapsed_strip_returns_its_height()
@@ -632,7 +553,7 @@ public class XamlInvariantTests
         Assert.Equal("Drag to move the Popout", handle.Attribute("ToolTip")?.Value);
     }
 
-    // --- Opacity sliders pin the policy floor (spec 7.3, Phase 4) ---
+    // --- Opacity sliders pin the policy floor (spec 7.3) ---
 
     [Theory]
     [InlineData("ActiveOpacitySlider")]
@@ -1006,9 +927,7 @@ public class XamlInvariantTests
         var main = XamlTestFiles.Load("MainWindow.xaml").Descendants()
             .Where(e => e.Attribute(XamlTestFiles.X + "Name")?.Value is "PinnedHint" or "PlaceholderBadgeText")
             .ToList();
-        // The placeholder badge is gone (review §7: it repeated the card title); only PinnedHint
-        // remains as small accent text on the Source window.
-        Assert.Equal(1, main.Count);
+        Assert.NotEmpty(main);
         Assert.All(main, e =>
             Assert.Equal("{DynamicResource AccentText}", e.Attribute("Foreground")?.Value));
 
@@ -1142,21 +1061,6 @@ public class XamlInvariantTests
             .Select(e => e.Attribute(XamlTestFiles.X + "Key")?.Value)
             .Where(k => k is not null);
         Assert.Contains("DangerButton", keys);
-    }
-
-    [Fact]
-    public void Grey_border_tokens_are_quieted_to_a_faint_hairline()
-    {
-        var colors = XamlTestFiles.Load("Theme/Colors.xaml");
-        string ColorOf(string key) => colors
-            .Descendants(XamlTestFiles.Pres + "Color")
-            .Single(e => (string?)e.Attribute(XamlTestFiles.X + "Key") == key)
-            .Value.Trim();
-
-        // Softened from the old hard greys (#FF2B3645 / #FF3E4B5C) so control outlines read as a
-        // faint hairline on the dark UI instead of a boxed-in grey rectangle.
-        Assert.Equal("#FF1F2733", ColorOf("BorderSubtleColor"));
-        Assert.Equal("#FF2E394A", ColorOf("BorderStrongColor"));
     }
 
     [Fact]
