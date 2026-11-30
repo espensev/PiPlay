@@ -473,7 +473,7 @@ public partial class MainWindow : Window
     {
         if (_pendingProfileTarget is not { } target || _profileNavigationId != navigationId) return false;
         bool OwnsRequest() => ReferenceEquals(target, _pendingProfileTarget) && _profileNavigationId == navigationId;
-        bool Current() => OwnsRequest() && !_mainWindowClosing && !_clearingBrowserData &&
+        bool Current() => OwnsRequest() && IsSourceWindowCurrent &&
             PopoutTargetResolver.MatchesAddress(target, source());
         try
         {
@@ -530,7 +530,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_clearingBrowserData || _mainWindowClosing)
+        if (!IsSourceWindowCurrent)
         {
             if (ReferenceEquals(_pendingReturnReplay, state)) _pendingReturnReplay = null;
             CompleteReturnTransition();
@@ -590,7 +590,7 @@ public partial class MainWindow : Window
          string.Equals(target.VideoId, expected, StringComparison.Ordinal));
 
     private bool IsPendingReturnReplayCurrent(PlayerReturnState state) =>
-        ReferenceEquals(_pendingReturnReplay, state) && !_clearingBrowserData && !_mainWindowClosing;
+        ReferenceEquals(_pendingReturnReplay, state) && IsSourceWindowCurrent;
 
     private async Task ApplyReturnedPlaybackStateAsync(CoreWebView2 core, PlayerReturnState state)
     {
@@ -1083,13 +1083,11 @@ public partial class MainWindow : Window
 
     private bool SourceCommandsAvailable =>
         !_sourceNavigationSuspended && !_returnInProgress && !_popoutInProgress &&
-        !_clearingBrowserData && !_mainWindowClosing &&
-        RuntimeErrorPanel.Visibility != Visibility.Visible;
+        IsSourceWindowCurrent && RuntimeErrorPanel.Visibility != Visibility.Visible;
 
     private bool ProfileCommandsAvailable =>
         !_returnInProgress && !_popoutInProgress &&
-        !_clearingBrowserData && !_mainWindowClosing &&
-        RuntimeErrorPanel.Visibility != Visibility.Visible;
+        IsSourceWindowCurrent && RuntimeErrorPanel.Visibility != Visibility.Visible;
 
     /// <summary>Hidden Source content cannot keep accepting navigation, while Profiles stay usable.</summary>
     private void UpdateSourceCommandAvailability()
@@ -2029,7 +2027,7 @@ public partial class MainWindow : Window
 
     private bool CanStartVideoPopout =>
         _browserReady && !_popoutInProgress && !_returnInProgress && _player is null &&
-        !_clearingBrowserData && !_mainWindowClosing;
+        IsSourceWindowCurrent;
 
     private async Task StartVideoPopoutAsync(YouTubeTarget? resolvedTarget = null)
     {
@@ -2087,7 +2085,7 @@ public partial class MainWindow : Window
                 var playlist = target;
                 var item = await PopoutTargetResolver.ReadFirstPlaylistTargetAsync(playlist,
                     () => YouTubeDomBridge.ReadFirstPlaylistItemUrlAsync(core),
-                    () => !_mainWindowClosing && !_clearingBrowserData &&
+                    () => IsSourceWindowCurrent &&
                         PopoutTargetResolver.CapturedTargetStillMatchesSource(playlist, core.Source));
                 ThrowIfPopoutLaunchOvertaken(core);
                 if (item is null) return;
@@ -2205,8 +2203,14 @@ public partial class MainWindow : Window
     /// while Settings, Close, and the dispatcher stay live; Clear browser data, shutdown, or a
     /// replaced/crashed Source core during that window must end the launch.
     /// </summary>
+    /// <summary>
+    /// Lifecycle guard shared by every Source-side await: false once the window begins closing or
+    /// browser data is being cleared — either one ends all outstanding Source work.
+    /// </summary>
+    private bool IsSourceWindowCurrent => !_clearingBrowserData && !_mainWindowClosing;
+
     private bool IsPopoutLaunchCurrent(CoreWebView2? launchCore) =>
-        !_clearingBrowserData && !_mainWindowClosing && ReferenceEquals(TryGetSourceCore(), launchCore);
+        IsSourceWindowCurrent && ReferenceEquals(TryGetSourceCore(), launchCore);
 
     /// <summary>Route an overtaken launch into the rollback path (spec 13.5).</summary>
     private void ThrowIfPopoutLaunchOvertaken(CoreWebView2? launchCore)
@@ -2347,7 +2351,7 @@ public partial class MainWindow : Window
         };
         PopOutButton.IsEnabled = state switch
         {
-            PopoutActionState.Open => !_popoutInProgress && !_clearingBrowserData && !_mainWindowClosing,
+            PopoutActionState.Open => !_popoutInProgress && IsSourceWindowCurrent,
             PopoutActionState.Returning => false,
             _ => CanStartVideoPopout,
         };
@@ -2460,7 +2464,7 @@ public partial class MainWindow : Window
     private async void SourceSuppressionTimer_Tick(object? sender, EventArgs e)
     {
         if (_sourceSuppressionTickInProgress) return;
-        if (_player is null || _clearingBrowserData || _mainWindowClosing) return;
+        if (_player is null || !IsSourceWindowCurrent) return;
         var core = Browser.CoreWebView2;
         if (core is null) return;
 
@@ -2580,7 +2584,7 @@ public partial class MainWindow : Window
                 state.Volume, state.Muted, state.PlaybackRate,
                 _sourceVolumeAtPopout, _sourceMutedAtPopout, _sourcePlaybackRateAtPopout);
             await YouTubeDomBridge.ApplyPlaybackSettingsAsync(core, volume, muted, rate);
-            if (_clearingBrowserData || _mainWindowClosing) return;
+            if (!IsSourceWindowCurrent) return;
         }
 
         switch (action)

@@ -494,7 +494,7 @@ public partial class PlayerWindow : Window
     {
         if (_profilePlaylist is not { } playlist) return;
         var generation = _navigationGeneration;
-        bool Current() => !_closing && generation == _navigationGeneration &&
+        bool Current() => IsNavigationCurrent(generation) &&
             ReferenceEquals(playlist, _profilePlaylist) && PopoutTargetResolver.MatchesAddress(playlist, source());
         var item = await PopoutTargetResolver.ReadFirstPlaylistTargetAsync(playlist, readFirstItem, Current);
         if (!Current()) return;
@@ -515,9 +515,15 @@ public partial class PlayerWindow : Window
         return _navigationGeneration;
     }
 
+    /// <summary>
+    /// Lifecycle guard for navigation awaits: false once the window is closing or a newer
+    /// navigation has superseded the one that captured <paramref name="generation"/>.
+    /// </summary>
+    private bool IsNavigationCurrent(int generation) => !_closing && generation == _navigationGeneration;
+
     private bool CompleteNavigation(int generation, bool succeeded)
     {
-        if (_closing || generation != _navigationGeneration) return false;
+        if (!IsNavigationCurrent(generation)) return false;
 
         _navCompleted = succeeded;
         if (!succeeded)
@@ -559,7 +565,7 @@ public partial class PlayerWindow : Window
         var generation = _navigationGeneration;
         Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
         {
-            if (!_closing && _focusedOverlayReady && generation == _navigationGeneration)
+            if (IsNavigationCurrent(generation) && _focusedOverlayReady)
                 HandleWindowAction(action);
         }));
     }
@@ -571,7 +577,7 @@ public partial class PlayerWindow : Window
         var generation = _navigationGeneration;
         Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
         {
-            if (generation == _navigationGeneration) ApplyFocusedSurfaceActive(active);
+            if (IsNavigationCurrent(generation)) ApplyFocusedSurfaceActive(active);
         }));
     }
 
@@ -801,7 +807,7 @@ public partial class PlayerWindow : Window
         if (Player.CoreWebView2 is not { } core) return;
         var generation = _navigationGeneration;
         var state = await YouTubeDomBridge.ReadPlayerStateAsync(core);
-        if (!_closing && generation == _navigationGeneration && state is not null)
+        if (IsNavigationCurrent(generation) && state is not null)
             ApplyReturnPlaybackState(state, core.Source);
     }
 
@@ -828,7 +834,7 @@ public partial class PlayerWindow : Window
     }
 
     private bool IsSyncPollCurrent(int generation) =>
-        !_closing && _navCompleted && generation == _navigationGeneration;
+        IsNavigationCurrent(generation) && _navCompleted;
 
     private void EndSyncPoll() => _syncTickInProgress = false;
 
