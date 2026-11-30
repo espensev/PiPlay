@@ -303,8 +303,6 @@ public class ReleaseScriptPolicyTests
             @"docs\DECISIONS.md",
             // Linked from the spec; without them those links dangle inside the archive.
             @"docs\Theme_Preset_Differences.md",
-            @"docs\UI_Profile_and_Borderless_Review.md",
-            @"docs\Test_Suite_Audit_and_Remediation_Plan.md",
             @"docs\AGENTS.md",
         };
 

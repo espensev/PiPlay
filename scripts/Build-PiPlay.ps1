@@ -76,8 +76,6 @@ $PublishExtras = @(
     "docs\PiPlay_Product_Engineering_Spec.md",
     "docs\DECISIONS.md",
     "docs\Theme_Preset_Differences.md",
-    "docs\UI_Profile_and_Borderless_Review.md",
-    "docs\Test_Suite_Audit_and_Remediation_Plan.md",
     "docs\AGENTS.md"
 )
 

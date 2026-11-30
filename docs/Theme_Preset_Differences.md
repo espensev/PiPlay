@@ -14,7 +14,7 @@ Source: `ThemeCatalog.cs`, `ThemeColors.cs`, `ThemeResourceApplier.cs`, `Contras
 | DWM corners | Default | SmallRound | Round |
 | Density / elevation | compact / none | normal / subtle | airy / soft |
 
-Theme changes do not select playback presentation/mode, placement, Pin, profile, browser data, or input transparency.
+Theme changes do not select playback presentation, placement, Pin, profile, browser data, or input transparency.
 
 ## Palette
 
@@ -32,7 +32,7 @@ Theme changes do not select playback presentation/mode, placement, Pin, profile,
 
 Radii are `(popout frame; button, icon, input; panel, popup; swatch, scrollbar, tooltip)` in DIP. The popout-frame radius feeds the native window region in code; the rest are `Radius*` resource keys:
 
-| | Sharp | Minimal | Soft Glass |
+| | Sharp Dark | Minimal | Soft Glass |
 |---|---:|---:|---:|
 | Radii | `2; 3,3,3; 2,4; 4,3,4` | `12; 8,8,8; 10,10; 8,5,8` | `22; 12,12,12; 16,16; 12,6,10` |
 | Control / icon / scrollbar | `30 / 30 / 8` | `34 / 32 / 10` | `38 / 36 / 10` |
@@ -44,14 +44,14 @@ Radii are `(popout frame; button, icon, input; panel, popup; swatch, scrollbar, 
 
 Inner elevation is Sharp `none`; Minimal popup/panel `8 / 1 / 0.22` and `6 / 1 / 0.16`; Soft Glass `16 / 2 / 0.34` and `12 / 2 / 0.26` (blur / depth / opacity). `ElevationPopup` is consumed by ComboBox, ContextMenu, and ToolTip popups (`Theme/ControlStyles.xaml`); `ElevationPanel` is consumed by non-airspace panels (`SettingsWindow.xaml`, `MainWindow.xaml`).
 
-Corner override `theme` follows the preset; `square` is zero radii plus `Square`; `round` uses Soft Glass radii plus `Round`; legacy `soft` normalizes to `round`, and legacy `small` (dropped 2026-11) normalizes to `theme`. Only a floating effective-`Round` Popout receives the `22 DIP` native region; maximize/snap clears it.
+Corner override `theme` follows the preset; `square` is zero radii plus `Square`; `round` uses Soft Glass radii plus `Round`; legacy `soft` normalizes to `round`, and a stored `small` (no longer offered) normalizes to `theme`. Only a floating effective-`Round` Popout receives the `22 DIP` native region; maximize/snap clears it.
 
 ## Accent and persistence
 
-Offered accents are crimson `#E24A5B`, cyan `#2BAED0`, steel-blue `#3F84C0`, steel `#4A8FAB`, violet `#9E84F0`, green `#2DB57F`, and amber `#D69A2E`. Any valid `#RRGGBB` may be stored exactly; presentation tokens are contrast-corrected.
+Offered accents, in catalog order, are cyan `#2BAED0`, steel-blue `#3F84C0`, steel `#4A8FAB`, violet `#9E84F0`, green `#2DB57F`, amber `#D69A2E`, and crimson `#E24A5B`. Any valid `#RRGGBB` may be stored exactly; presentation tokens are contrast-corrected.
 
-`theme.accentIntensity` is integer `0–100`, default `50`. At `0`, shared background/title reach and the Popout edge are off; primary controls remain accented, checked preset toggles use `AccentSubtle` (retaining preset `SubtleAlpha`), and profile-row identity rails use `ContrastBrushConverter` (`>= 3:1` against `SurfaceRaised`). Toolbar glyphs reach full accent at `50`; the wash continues to `100`. Derivation ceilings are `0.06` for `AccentLetterbox` toward black and `0.04` for `AppBackgroundWash` toward the preset background. `PopoutAccentEdge` is a 1 px inset edge with alpha proportional to intensity and is displayed only when `RoundedWindowRegionPolicy.ShouldShowPopoutEdgeBorder` is true (floating non-round `Standard` Popouts with visible chrome and `AccentIntensity > 0`); `PopoutHudBackground` is derived via `Mix(Black, SurfaceBase, 0.35)` for Popout top-strip HUD contrast; `PopupShadowMargin` and `PopupHorizontalOffset` align elevated vs flat popup shadow gutters across `DarkComboBox`, `DarkContextMenu`, and `ToolTip`; Settings uses `{DynamicResource AppBackground}` (`SettingsWindow.xaml`). `ThemeResourceApplier` publishes `AccentSubtle` (`AccentSubtleColor`) and does not publish `Muted` or `Glow` as resource keys.
+`theme.accentIntensity` is integer `0–100`, default `50`. At `0`, shared background/title reach and the Popout edge are off; primary controls remain accented, checked preset toggles use `AccentSubtle` (retaining preset `SubtleAlpha`), and profile-row identity rails use `ContrastBrushConverter` (`>= 3:1` against `SurfaceHover`). Toolbar glyphs reach full accent at `50`; the wash continues to `100`. Derivation ceilings are `0.06` for `AccentLetterbox` toward black and `0.04` for `AppBackgroundWash` toward the preset background. `PopoutAccentEdge` is a 1 px inset edge with alpha proportional to intensity and is displayed only when `RoundedWindowRegionPolicy.ShouldShowPopoutEdgeBorder` is true (floating non-round `Standard` Popouts with visible chrome and `AccentIntensity > 0`); `PopoutHudBackground` is `Mix(Black, SurfaceBase, 0.35)` for Popout top-strip HUD contrast (the value in `Theme/Colors.xaml` is only the pre-start placeholder); accent-button labels are picked per state fill (`OnAccent`, `OnAccentHover`, `OnAccentPressed`), destructive labels are picked against `Danger` (`OnDanger`), and accent used as small text uses `AccentText`; `PopupShadowMargin` and `PopupHorizontalOffset` align elevated vs flat popup shadow gutters across `DarkComboBox`, `DarkContextMenu`, and `ToolTip`; Settings uses `{DynamicResource AppBackground}` (`SettingsWindow.xaml`). `ThemeResourceApplier` publishes `AccentSubtle` (`AccentSubtleColor`) and does not publish `Muted` or `Glow` as resource keys.
 
-Schema `5` persists theme ID, accent, intensity, fade/corner/opacity overrides, active profile, profile accents, and presentation (upgrading schema `3` and `4` unlocks legacy `FadeEnabled = false` and `StripAutoHide = false` locks). Null overrides mean “use the preset.” Preset preview applies to open surfaces; **Done** commits, and any other dismissal restores the prior state. (`AppSettings`, `ThemeSettingsWriter`, `ThemePreferenceResolver`, `SettingsWindow`.)
+Schema `5` persists theme ID, accent, intensity, fade/corner/opacity overrides, active profile, profile accents, and presentation (upgrading schema `3` or `4` clears a stored `StripAutoHide = false`; Fade is always on from schema `5` and is no longer persisted). Null overrides mean “use the preset.” Preset preview applies to open surfaces; **Done** commits, and any other dismissal restores the prior state. (`AppSettings`, `ThemeSettingsWriter`, `ThemePreferenceResolver`, `SettingsWindow`.)
 
 The schema 3/4 upgrade also resets a manually disabled strip auto-hide setting. Selecting that setting again on schema 5 preserves it. The legacy player mirror fields (`pinAccent`, `fadeIdleDelayMs`, the opacities, `stripAutoHide`) are read once from the raw file during the no-theme-block seed and dropped on the next save; unknown keys in an old file are dropped the same way.

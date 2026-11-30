@@ -17,7 +17,7 @@ Actual behavior is the source and tests named beside each contract. Architecture
 
 ## 5. Visual and interaction identity
 
-Source controls: navigation, URL/search, profiles, Save Profile, Pin, Auto, Settings, transfer, Show Popout. Popout controls: Presentation (`Standard ↔ Focused`), Fade, Pin, Expand/Restore, Close, move handle; Save Profile and Settings stay available in the Focused overlay. Every opened popup, menu, dropdown, item container, and tooltip uses the dark theme; every icon-only control has an accessible name. (`MainWindow.xaml`, `PlayerWindow.xaml`, `ControlStyles.xaml`, UI tests.)
+Source controls: navigation, URL/search, profiles, Save as profile, Pin, Auto, Settings, Pop out video, Show Popout. Popout controls: Presentation (`Standard ↔ Focused`), Fade, Pin, Expand/Restore, Close, move handle; Save Profile and Settings stay available in the Focused overlay. Every opened popup, menu, dropdown, item container, and tooltip uses the dark theme; every icon-only control has an accessible name. (`MainWindow.xaml`, `PlayerWindow.xaml`, `ControlStyles.xaml`, UI tests.)
 
 ## 6. Auto, Fade, and Pin
 
@@ -122,7 +122,7 @@ Capture Source state and target, acknowledge mute+pause, hide Source WebView, sh
 
 ### 13.3 Source Placeholder
 
-While active, disable Source navigation and URL commands; profile switching/saving, **Save Profile** in the Live Stage Monitor card, Auto-off, and both recovery actions remain available. **Show Popout** and **Bring video back** remain separate. The card displays the current Popout title as tracks advance. Selecting a browse-only profile during playback shows a reminder to bring video back first. Must not leave WebView content bleeding through. (`MainWindow.xaml.cs`, XAML tests.)
+While active, disable Source navigation and URL commands; profile switching/saving, **Save as profile** in the Live Stage Monitor card, Auto-off, and both recovery actions remain available. **Show Popout** and **Bring video back** remain separate. The card displays the current Popout title as tracks advance. Selecting a browse-only profile during playback shows a reminder to bring video back first. Must not leave WebView content bleeding through. (`MainWindow.xaml.cs`, XAML tests.)
 
 ### 13.4 Race gate
 
@@ -156,7 +156,7 @@ An unhandled dispatcher exception is logged and recovered from behind at most on
 
 ### 16.1 Size and DPI
 
-Keep `UseLayoutRounding=False` and `AllowsTransparency=False` on top-level windows. (`PlaybackModePolicy`, XAML tests.)
+Keep `UseLayoutRounding=False` and `AllowsTransparency=False` on top-level windows. (`MainWindow.xaml`, `PlayerWindow.xaml`, XAML tests.)
 
 ### 16.2 Dragging
 
@@ -176,15 +176,15 @@ Popout Expand (maximize) covers exactly its monitor, taskbar included, with no w
 
 ## 17. Profiles and appearance ownership
 
-Profiles contain a name, URL, optional presentation/accent/Pin values, and placement. Non-null profile fields override global values; unset fields inherit. Quick-saving a new profile auto-seeds a distinct curated accent (`ProfileAccentService.PickDistinctProfileAccent`), active profiles can be cleared to return to global settings, and Popout launches apply matching profile `Topmost` and `Bounds` overrides (`ProfileService.ResolveLaunchOverrides`). Duplicate names ask whether to replace the profile, URLs validate, and broken values fail gracefully. The Save Profile actions (toolbar star, menu item, Source card) are disabled with a tooltip reason while the current page — or, with a Popout open, the Popout's address — is not a savable video, playlist or channel page.  A profile's pin applies to Popout launches only; the main window keeps its own Pin regardless of the active profile. Quick-save captures Pin and placement from the live Popout when one is open; without one a new profile leaves both unset and an overwrite keeps its own saved values. (`ProfileService`, `ProfileAccentService`, `ProfileServiceTests`, `ProfileAccentServiceTests`.)
+Profiles contain a name, URL, optional presentation/accent/Pin values, and placement. Non-null profile fields override global values; unset fields inherit. Quick-saving a new profile auto-seeds a distinct curated accent (`ProfileAccentService.PickDistinctProfileAccent`), active profiles can be cleared to return to global settings, and Popout launches apply matching profile `Topmost` and `Bounds` overrides (`ProfileService.ResolveLaunchOverrides`). Duplicate names ask whether to replace the profile, URLs validate, and broken values fail gracefully. The Save as profile actions (toolbar star, menu item, Source card) are disabled with a tooltip reason while the current page — or, with a Popout open, the Popout's address — is not a savable video, playlist or channel page.  A profile's pin applies to Popout launches only; the main window keeps its own Pin regardless of the active profile. Quick-save captures Pin and placement from the live Popout when one is open; without one a new profile leaves both unset and an overwrite keeps its own saved values. (`ProfileService`, `ProfileAccentService`, `ProfileServiceTests`, `ProfileAccentServiceTests`.)
 
 ## 18. Logging
 
-Queue `4096` entries, batches `64 KiB`, failed-batch retention `512 KiB`, rotation near `1,000,000` bytes, files `logs\piplay.log` and one `.1` backup under the data root. Never log cookies, authorization headers, credential-bearing URLs, secrets, or unsanitized search text. (`LoggingService`, `LoggingServiceTests`, `AppPaths`.)
+Queue `4096` entries, batches `64 KiB`, failed-batch retention `512 KiB`, rotation near `1,000,000` bytes, files `logs\piplay.log` and one `.1` backup under the data root. Never log cookies, authorization headers, credential-bearing URLs, secrets, or unsanitized search text. (`Log`, `LoggingServiceTests`, `AppPaths`.)
 
 ## 19. Security and privacy
 
-No telemetry, analytics, crash upload, or credential collection (`PrivacyService`, `LoggingService`). Under the ADR-0007 data root:
+No telemetry, analytics, crash upload, or credential collection (`PrivacyService`, `Log`). Under the ADR-0007 data root:
 
 | Data | Location | Contents |
 |---|---|---|
@@ -196,7 +196,7 @@ No telemetry, analytics, crash upload, or credential collection (`PrivacyService
 
 ## 20. Accessibility and usability
 
-Every icon-only control has an accessible name and keyboard focus. Pin/transfer names state the next action. `Ctrl+L` (`ModifierKeys.Control` only, never `AltGr+L`) and `F6` (`ModifierKeys.None`) focus the Source URL while Source commands are available; `Escape` inside `UrlBox` reverts unsubmitted edits and returns focus to the browser. Accent contrast is gated: toolbar glyphs keep 3:1 on the title tint at every accent intensity, accent and destructive button labels are picked per state fill at 4.5:1, and accent used as small text uses a derived text-safe token at 4.5:1. (`MainWindow.xaml`, `PlayerWindow.xaml`, `MainWindow.xaml.cs`, UI tests.)
+Every icon-only control has an accessible name and keyboard focus. Pin and Pop out video names state the next action. `Ctrl+L` (`ModifierKeys.Control` only, never `AltGr+L`) and `F6` (`ModifierKeys.None`) focus the Source URL while Source commands are available; `Escape` inside `UrlBox` reverts unsubmitted edits and returns focus to the browser. Accent contrast is gated: toolbar glyphs keep 3:1 on the title tint at every accent intensity, accent and destructive button labels are picked per state fill at 4.5:1, and accent used as small text uses a derived text-safe token at 4.5:1. (`MainWindow.xaml`, `PlayerWindow.xaml`, `MainWindow.xaml.cs`, UI tests.)
 
 ## 21. Packaging and release
 
@@ -222,7 +222,7 @@ Alternate main-window layouts, chrome-only/video-opaque transparency, curve-foll
 
 ## 24. Unresolved work
 
-- **Q-1 live audio proof:** Source suppression reasserts every `1 s` (`MainWindow.xaml.cs`). Tests and visual smoke cannot certify no brief acoustic overlap during ads, autoplay-next, SPA rerenders, or `start_radio=1`. On Stable v0.13.2 b39 a plain-video pop-out and return produced no overlap by ear; those other paths remain unobserved.
+- **Q-1 live audio proof:** Source suppression reasserts every `1 s` (`MainWindow.xaml.cs`). Tests and visual smoke cannot certify no brief acoustic overlap during ads, autoplay-next, SPA rerenders, or `start_radio=1`. Those paths are unobserved by ear.
 - **Runtime-scheme policy:** `NavigationPolicy.IsAllowed` permits top-level `about:`, `data:`, and `blob:` on both surfaces (`NavigationPolicyTests`). No recorded product need for top-level `data:`.
 - Exact playlist queue position is not part of `PlayerReturnState`; return preserves video/list IDs, not an index contract.
 
