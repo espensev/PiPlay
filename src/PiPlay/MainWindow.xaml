@@ -291,8 +291,8 @@
                       AutomationProperties.Name="Bring video back" />
             </StackPanel>
             <!-- Non-blocking fallback note (Q-6): e.g. the mix/radio "popped out the current video
-                 only" reason, previously log-only. Lives on the SOURCE side by design - the popout
-                 ErrorBar is compact-error semantics and must not diverge the popout captures. -->
+                 only" reason, previously log-only. Lives on the SOURCE side by design - it must not
+                 diverge the popout captures. -->
             <TextBlock x:Name="PlaceholderNoteText" FontSize="12" Margin="0,14,0,0" MaxWidth="420"
                        TextWrapping="Wrap" TextAlignment="Center" Visibility="Collapsed"
                        Foreground="{StaticResource AccentAmber}" HorizontalAlignment="Center" />

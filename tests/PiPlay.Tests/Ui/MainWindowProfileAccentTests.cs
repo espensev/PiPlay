@@ -72,7 +72,7 @@ public class MainWindowProfileAccentTests : IDisposable
             // Drive the exact post-dialog contract without showing a modal window. The dialog carries
             // the effective/profile accent even when only another Appearance control was touched.
             w.ApplyPlayerPreferences(
-                "minimal", "#A78BFA", 2500, false, true,
+                "minimal", "#A78BFA", 2500, true,
                 null, null, null, "round", 75);
 
             Assert.Equal("#00D4FF", settings.Theme.AccentColor);

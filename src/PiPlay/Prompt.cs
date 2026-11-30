@@ -146,49 +146,8 @@ internal static class Prompt
     }
 
     /// <summary>
-    /// Build the profile playback-mode picker (spec 10, Phase 3 / spec 17 edit path): a dark combo
-    /// offering "Use global default", "Normal page", and — only while the Compact player is enabled
-    /// (<see cref="PlaybackModePolicy.CompactPlayerEnabled"/>) — "Compact player". Internal and returns
-    /// a getter so a WPF test can round-trip the selection without showing the modal editor. The getter
-    /// yields the durable <see cref="Models.Profile.Mode"/> token (null / "normal" / "compact"); an
-    /// unknown incoming value is normalized to "use global". While Compact is dormant the dead option is
-    /// hidden (so the picker never offers a mode the popout launcher would ignore) and a stored
-    /// "compact"/"embed" profile falls back to "Use global default".
-    /// </summary>
-    internal static (FrameworkElement Element, Func<string?> SelectedMode) BuildModePicker(string? current)
-    {
-        var normalized = PlaybackModePolicy.NormalizeProfileMode(current);
-
-        ComboBoxItem Item(string text, string? mode) => new() { Content = text, Tag = mode };
-        var useGlobal = Item("Use global default", null);
-        var normal = Item("Normal page", PlaybackModePolicy.ProfileModeNormal);
-
-        var combo = new ComboBox { Style = Style("DarkComboBox"), Margin = new Thickness(0, 0, 0, 12) };
-        combo.Items.Add(useGlobal);
-        combo.Items.Add(normal);
-
-        // Compact is dormant (PlaybackModePolicy.CompactPlayerEnabled): hide the dead option. Built via
-        // a conditional expression rather than `if (const)` so the flag flips cleanly when it is ever
-        // re-enabled, without an unreachable-code warning while it is false.
-        ComboBoxItem? compact = PlaybackModePolicy.CompactPlayerEnabled
-            ? Item("Compact player", PlaybackModePolicy.ProfileModeCompact)
-            : null;
-        if (compact is not null) combo.Items.Add(compact);
-
-        combo.SelectedItem = normalized switch
-        {
-            PlaybackModePolicy.ProfileModeNormal => normal,
-            PlaybackModePolicy.ProfileModeCompact when compact is not null => compact,
-            _ => useGlobal,
-        };
-
-        return (combo, () => (combo.SelectedItem as ComboBoxItem)?.Tag as string);
-    }
-
-    /// <summary>
-    /// Build the per-profile Popout presentation picker. It is deliberately separate from
-    /// <see cref="BuildModePicker"/> because Focused is a watch-page presentation, not Compact
-    /// playback. The getter returns the durable profile token (null / "standard" / "focused").
+    /// Build the per-profile Popout presentation picker. The getter returns the durable profile
+    /// token (null / "standard" / "focused").
     /// </summary>
     internal static (FrameworkElement Element, Func<string?> SelectedPresentation)
         BuildPresentationPicker(string? current)
@@ -318,8 +277,8 @@ internal static class Prompt
     /// Themed Name + URL + Popout overrides profile editor (spec 17, Phase 2 edit path).
     /// Scrollable with a fixed footer so it fits comfortably at 125–150% DPI.
     /// </summary>
-    public static (string Name, string Url, string? Mode, string? Presentation, string? AccentColor, bool? Topmost, PlacementData? Bounds)? EditProfile(
-        Window owner, string name, string url, string? mode, string? accentColor = null,
+    public static (string Name, string Url, string? Presentation, string? AccentColor, bool? Topmost, PlacementData? Bounds)? EditProfile(
+        Window owner, string name, string url, string? accentColor = null,
         string? fallbackAccentColor = null, Action<string>? accentPreview = null,
         string? presentation = null, bool? topmost = null,
         PlacementData? currentBounds = null, PlacementData? capturableBounds = null)
@@ -345,19 +304,6 @@ internal static class Prompt
         var urlBox = new TextBox { Text = url, Style = Style("DarkTextBox"), Margin = new Thickness(0, 0, 0, 12) };
         AutomationProperties.SetName(urlBox, "Profile URL");
         body.Children.Add(urlBox);
-
-        var (modePicker, selectedMode) = BuildModePicker(mode);
-        var showModePicker = PlaybackModePolicy.CompactPlayerEnabled;
-        if (showModePicker)
-        {
-            body.Children.Add(new TextBlock
-            {
-                Text = "Playback mode",
-                Foreground = Brush("TextSecondary"),
-                Margin = new Thickness(0, 0, 0, 4),
-            });
-            body.Children.Add(modePicker);
-        }
 
         body.Children.Add(new TextBlock
         {
@@ -493,7 +439,7 @@ internal static class Prompt
         };
         UpdateAccentSaveState();
 
-        (string Name, string Url, string? Mode, string? Presentation, string? AccentColor, bool? Topmost, PlacementData? Bounds)? result = null;
+        (string Name, string Url, string? Presentation, string? AccentColor, bool? Topmost, PlacementData? Bounds)? result = null;
         ok.Click += (_, _) =>
         {
             var trimmedName = nameBox.Text.Trim();
@@ -519,7 +465,7 @@ internal static class Prompt
                 return;
             }
 
-            result = (trimmedName, normalizedUrl, selectedMode(), selectedPresentation(), editedAccent, selectedTopmost(), editedBounds);
+            result = (trimmedName, normalizedUrl, selectedPresentation(), editedAccent, selectedTopmost(), editedBounds);
             win.DialogResult = true;
         };
         nameBox.Loaded += (_, _) => { nameBox.Focus(); nameBox.SelectAll(); };

@@ -33,7 +33,6 @@
       <!-- Auto, not a fixed 44: strip auto-hide collapses the strip element, and the row must
            give the height back so the video actually fills the window (spec 7.2). -->
       <RowDefinition Height="Auto" />
-      <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
 
@@ -101,39 +100,12 @@
       </Grid>
     </Border>
 
-    <!-- Compact error bar (spec 10.3 / Q-6, Stage 4): shown when the compact shell reports an
-         IFrame API error, fails to load, or times out. A separate row, not an overlay — WPF can't
-         render over the WebView2 HwndHost (airspace), and the bar leaves YouTube's own in-player
-         error message visible (Q-5). Collapsed in normal mode and whenever there is no error. -->
-    <Border x:Name="ErrorBar" Grid.Row="1" Background="{DynamicResource SurfaceRaised}"
-            Padding="10,6" Visibility="Collapsed">
-      <Grid>
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="*" />
-          <ColumnDefinition Width="Auto" />
-          <ColumnDefinition Width="Auto" />
-        </Grid.ColumnDefinitions>
-
-        <TextBlock x:Name="ErrorText" Grid.Column="0" VerticalAlignment="Center" TextWrapping="Wrap"
-                   FontSize="12" Foreground="{DynamicResource TextPrimary}" />
-
-        <Button x:Name="FallbackButton" Grid.Column="1" Style="{StaticResource AccentButton}"
-                Margin="10,0,0,0" Content="Open normal page" Click="FallbackButton_Click"
-                ToolTip="Reopen this video as the normal YouTube page"
-                AutomationProperties.Name="Open normal page" />
-        <Button x:Name="ErrorDismissButton" Grid.Column="2" Style="{StaticResource CloseIconButton}"
-                Width="30" Height="30" Margin="6,0,0,0" Content="&#xE711;"
-                Click="ErrorDismissButton_Click" ToolTip="Dismiss this message"
-                AutomationProperties.Name="Dismiss player error" />
-      </Grid>
-    </Border>
-
     <!-- Resize inset band (REQ-WINDOW-02, overhaul Task 1): the WebView2 child HWND swallows
          WM_NCHITTEST, so the top-level window must own the edge pixels for the resize subclass to
          see them. Left/right/bottom margin == BorderlessResizeHitTestPolicy.ResizeBorderDip (the
          top band is the WPF ChromeStrip). Maximized goes full-bleed: resize zones are inert there
          and the band would only letterbox the video. XamlInvariantTests pins both values. -->
-    <wv2:WebView2 x:Name="Player" Grid.Row="2">
+    <wv2:WebView2 x:Name="Player" Grid.Row="1">
       <wv2:WebView2.Style>
         <Style TargetType="{x:Type wv2:WebView2}">
           <Setter Property="Margin" Value="12,0,12,12" />

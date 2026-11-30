@@ -33,7 +33,6 @@ public partial class SettingsWindow : Window
     /// styles swap the whole radius + native-corner profile.</summary>
     internal string CornerStyle { get; private set; }
     internal int FadeIdleDelayMs { get; private set; }
-    internal bool CompactMode { get; private set; }
 
     /// <summary>Whether new Popout Players use the optional media-first Focused presentation.</summary>
     internal bool FocusedPresentation { get; private set; }
@@ -95,7 +94,6 @@ public partial class SettingsWindow : Window
         string? themeId = ThemeCatalog.DefaultThemeId,
         string? accentColor = ThemeCatalog.DefaultAccentColor,
         int fadeIdleDelayMs = PlayerAppearancePolicy.DefaultFadeIdleDelayMs,
-        bool compactMode = false,
         double? activeOpacityOverride = null,
         double? idleOpacityOverride = null,
         bool? stripAutoHideOverride = null,
@@ -128,7 +126,6 @@ public partial class SettingsWindow : Window
 
         CornerStyle = ThemeCatalog.NormalizeCornerStyle(cornerStyle);
         FadeIdleDelayMs = PlayerAppearancePolicy.NormalizeFadeIdleDelayMs(fadeIdleDelayMs);
-        CompactMode = compactMode;
         FocusedPresentation = focusedPresentation;
         FocusedOverlayToggle.IsChecked = FocusedPresentation;
         StripAutoHideOverride = stripAutoHideOverride;

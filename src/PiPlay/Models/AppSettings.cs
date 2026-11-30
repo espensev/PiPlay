@@ -49,18 +49,10 @@ public sealed class PlayerSettings
     public bool Topmost { get; set; } = true;
 
     /// <summary>
-    /// Global default playback mode for new popouts (spec 10.2, Phase 3). <c>false</c> = Normal page
-    /// mode (the default and fallback); <c>true</c> = Compact embedded mode. A per-profile
-    /// <see cref="Profile.Mode"/> overrides this per launch (REQ-PROFILE-01). Off by default; a
-    /// missing value deserializes to false, so every existing settings.json keeps Normal mode.
-    /// </summary>
-    public bool CompactMode { get; set; }
-
-    /// <summary>
     /// Global presentation default for new Popout Players. <c>false</c> keeps the Standard watch
-    /// page; <c>true</c> opts into the no-crop Focused player surface and overlay controls. This is
-    /// independent from <see cref="CompactMode"/> and is off when absent from older settings files.
-    /// A profile's <see cref="Profile.Presentation"/> can override it per launch (REQ-PROFILE-01).
+    /// page; <c>true</c> opts into the no-crop Focused player surface and overlay controls. It is
+    /// off when absent from older settings files. A profile's
+    /// <see cref="Profile.Presentation"/> can override it per launch (REQ-PROFILE-01).
     /// </summary>
     public bool FocusedPresentation { get; set; }
 

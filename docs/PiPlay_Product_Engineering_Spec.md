@@ -62,7 +62,7 @@ No media download/re-hosting, ad blocking, restriction bypass, multiple Popouts,
 - **REQ-APP-01:** one instance per channel/session. A second launch activates the existing instance and hands off a supported YouTube target where applicable; it never contends for the same WebView2 root. The running instance applies each hand-off at most once and acknowledges it. A hand-off its UI thread has not started within the dispatch bound is withdrawn and never applied later; a sender still unacknowledged after one same-request retry reports that PiPlay did not respond. (ADR-0009, `SingleInstanceHandoffPolicy`, `SingleInstanceHandoffTests`.)
 - **REQ-APP-02:** exact `--help`, `-h`, and `/?` startup arguments show native executable usage and exit successfully before logging, single-instance election or handoff, settings, WebView2, or window creation. Help wins over every other argument and creates no persistent application state. Outside help, the first argument accepted by `YouTubeUrlHelper.TryParse` is handed to normal startup verbatim; unsupported arguments are ignored.
 
-## 10. Playback modes and presentation
+## 10. Playback and presentation
 
 ### 10.1 Normal page mode
 
@@ -70,11 +70,11 @@ Default: real YouTube watch page. Valid `PL...` and `RD...` list IDs remain in N
 
 ### 10.2 Compact mode
 
-Dormant: `PlaybackModePolicy.CompactPlayerEnabled` is `false`. Compact minimum `480 x 270` DIP; Normal `320 x 180` DIP. Compact builders omit auto-generated `RD...` lists. (`PlaybackModePolicy`, `PlaybackModePolicyTests`.)
+Compact playback was removed on 2026-11-30; every Popout is a Normal watch page (ADR-0010).
 
 ### 10.3 Local Compact shell
 
-Served from `https://piplay.local/player.html`. Isolated from Source navigation. Shell failure falls back to Normal without creating another player. (`PlayerShell*`, `WebViewEnvironmentService`, `PlayerShellAssetTests`.) A shell web message is accepted only when its source origin — scheme, host, and port — is exactly the shell origin; any other source is dropped before the payload is parsed and is logged once per bridge with the origin redacted. (`PlayerShellProtocol.IsTrustedShellSource`, `PlayerShellBridge`, `PlayerShellProtocolTests`.)
+Compact playback was removed on 2026-11-30; every Popout is a Normal watch page (ADR-0010).
 
 ### 10.4 Standard and Focused
 
@@ -96,11 +96,11 @@ Owns Popout chrome/playback, Pin/Fade/appearance, placement, state polling, and 
 
 ### 12.3 WebViewEnvironmentService
 
-Owns one environment, data folder, missing-runtime recovery, and virtual-host mapping.
+Owns one environment, data folder, and missing-runtime recovery.
 
 ### 12.4 YouTubeUrlHelper
 
-Parses supported YouTube video/share/Shorts/embed/watch-playlist URLs and builds normalized watch or shell targets. Valid list IDs are retained; malformed IDs produce a non-blocking fallback reason. (`YouTubeUrlHelperTests`.) `StartupArgumentPolicy` uses the same parser for command-line launch arguments; it accepts the first supported target verbatim and otherwise starts without one. (`StartupArgumentPolicyTests`.)
+Parses supported YouTube video/share/Shorts/embed/watch-playlist URLs and builds normalized watch targets. Valid list IDs are retained; malformed IDs produce a non-blocking fallback reason. (`YouTubeUrlHelperTests`.) `StartupArgumentPolicy` uses the same parser for command-line launch arguments; it accepts the first supported target verbatim and otherwise starts without one. (`StartupArgumentPolicyTests`.)
 
 ### 12.5 YouTubeDomBridge and host protocols
 
@@ -218,7 +218,7 @@ Listen for duplicate audio through Popout launch/return (Q-1). Exercise one real
 
 ## 23. Deferred scope
 
-Compact revival (also needs shell timeout/timestamp behavior, RD-list policy, and deployed acceptance), alternate main-window layouts, chrome-only/video-opaque transparency, curve-following outer border/shadow styling, tray mode, optional global hotkeys, and import/export.
+Alternate main-window layouts, chrome-only/video-opaque transparency, curve-following outer border/shadow styling, tray mode, optional global hotkeys, and import/export. (Compact playback was removed on 2026-11-30; see ADR-0010 for the restore point.)
 
 ## 24. Unresolved work
 

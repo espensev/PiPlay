@@ -16,10 +16,10 @@ public enum PopoutNewWindowAction
 /// Pure new-window decision for the Popout Player. WebView2's NewWindowRequested exposes no
 /// window-open disposition, so a left-click on a target=_blank recommendation and an explicit
 /// "open in new window" are indistinguishable — the only workable gate is the target's URL shape.
-/// A parsed YouTube target WITH a video id stays in the player (compact recommendations keep
+/// A parsed YouTube target WITH a video id stays in the player (recommendations keep
 /// playing in PiPlay); anything else — channels, search, playlist-only pages, non-YouTube — goes
 /// external. Deliberately TryParse-with-VideoId rather than <see cref="NavigationPolicy.IsAllowed"/>:
-/// the allowlist admits whole-site YouTube URLs that the compact shell cannot host.
+/// the allowlist admits whole-site YouTube URLs that cannot play as a plain watch target.
 /// </summary>
 public static class PopoutNavigationPolicy
 {

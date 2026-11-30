@@ -31,15 +31,6 @@ public partial class PlayerWindow : Window
     private readonly DispatcherTimer _syncTimer;
     private readonly PlayerReturnState _returnState = new();
 
-    // Expand/restore (overhaul Task 4): true only while a compact fullscreen ELEMENT (the shell's
-    // YouTube fullscreen button) caused the expansion, so exiting element fullscreen restores the
-    // window without un-expanding one the user expanded deliberately.
-    private bool _maximizedForFullScreenElement;
-
-    // Mutable: the compact fallback (spec 10.3 / Q-6) flips the window to normal-mode behavior in
-    // place, so the mode-dependent seams (timestamp source, minimum size) follow the live surface.
-    private PlaybackMode _mode;
-
     // Controls fade (spec 7.1): idle/hover state machine over the chrome strip only.
     private readonly DispatcherTimer _idleTimer;
     private bool _fadeEnabled;
@@ -88,17 +79,12 @@ public partial class PlayerWindow : Window
     private bool _nudgePlayOnInitialPause;
     private bool _finalReturnPlaybackCaptured;
 
-    // Compact (shell) mode only: the host side of the IFrame-API bridge (spec 10.3), the one-shot
-    // "the IFrame API never came up" watchdog, and the one-way fallback latch.
-    private PlayerShellBridge? _shellBridge;
     private PlayerSurfaceDragBridge? _surfaceDragBridge;
     private PlayerFirstSurfaceBridge? _playerFirstSurfaceBridge;
     private bool _surfaceDragQueued;
     private bool _surfaceDragAvailable;
     private bool _focusedOverlayReady;
     private bool _focusedSurfaceActive;
-    private readonly DispatcherTimer _shellReadyTimer;
-    private bool _fellBack;
 
     private PopoutPresentation _presentation;
 
@@ -123,6 +109,10 @@ public partial class PlayerWindow : Window
     private YouTubeTarget? _profilePlaylist;
     private Task? _focusedBridgeSetup;
 
+    // Normal watch-page minimum (spec 10.1 / 16.1); the XAML MinWidth/MinHeight seeds match.
+    internal const int NormalMinWidth = 320;
+    internal const int NormalMinHeight = 180;
+
     internal TimeSpan FadeIdleDelayForTests => _idleTimer.Interval;
     internal TimeSpan PointerLeaveDelayForTests => _pointerLeaveTimer.Interval;
 
@@ -136,7 +126,6 @@ public partial class PlayerWindow : Window
         bool fadeEnabled,
         string? accentColor = ThemeCatalog.DefaultAccentColor,
         int fadeIdleDelayMs = PlayerAppearancePolicy.DefaultFadeIdleDelayMs,
-        PlaybackMode mode = PlaybackMode.Normal,
         YouTubeTarget? fallbackTarget = null,
         double constantWindowOpacity = WindowOpacityPolicy.Default,
         double idleWindowOpacity = WindowOpacityPolicy.Default,
@@ -152,21 +141,18 @@ public partial class PlayerWindow : Window
 
         _environment = environment;
         _currentUrl = url;
-        _mode = mode;
         _presentation = presentation;
         _nudgePlayOnInitialPause = nudgePlayOnInitialPause;
         _currentTarget = fallbackTarget;
         _returnState.VideoId = fallbackTarget?.VideoId;   // the launch video until navigation says otherwise
         _returnState.PlaylistId = fallbackTarget?.PlaylistId;
 
-        // Mode-specific minimum (spec 10.2 / 16.1): compact embed mode needs a larger floor than the
-        // 320x180 normal minimum so the embedded player controls stay usable. MinWidth/MinHeight set
-        // the floor and clamp the launch size up (the Math.Max below). A saved sub-minimum placement
-        // is raised to the same floor via PlacementMath.EnsureMinSize (the saved bounds are physical
-        // pixels; EnsureMinSize converts the DIP minimum with the saved DPI scale), so a window
-        // restored across modes never opens below the mode minimum.
-        var minWidth = PlaybackModePolicy.MinWidthFor(mode);
-        var minHeight = PlaybackModePolicy.MinHeightFor(mode);
+        // Minimum (spec 10.1 / 16.1): MinWidth/MinHeight set the floor and clamp the launch size
+        // up (the Math.Max below). A saved sub-minimum placement is raised to the same floor via
+        // PlacementMath.EnsureMinSize (the saved bounds are physical pixels; EnsureMinSize converts
+        // the DIP minimum with the saved DPI scale), so a restored window never opens unusably small.
+        var minWidth = NormalMinWidth;
+        var minHeight = NormalMinHeight;
         MinWidth = minWidth;
         MinHeight = minHeight;
         // ForNextLaunch on the way IN as well as on capture (Task 4): a popout never LAUNCHES
@@ -189,12 +175,6 @@ public partial class PlayerWindow : Window
 
         _syncTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _syncTimer.Tick += SyncTimer_Tick;
-
-        // Compact only: if the shell never sends ANY bridge message (ready/state/error) within the
-        // policy window, the IFrame API is dead (blocked script, offline) — surface the error bar
-        // (spec 10.3 / Q-6). Any inbound message stops it.
-        _shellReadyTimer = new DispatcherTimer { Interval = PlayerShellErrorPolicy.ReadyTimeout };
-        _shellReadyTimer.Tick += ShellReadyTimer_Tick;
 
         _constantWindowOpacity = WindowOpacityPolicy.Normalize(constantWindowOpacity);
         _idleWindowOpacity = WindowOpacityPolicy.Normalize(idleWindowOpacity);
@@ -274,24 +254,6 @@ public partial class PlayerWindow : Window
             core.SourceChanged += Core_SourceChanged;
             core.DocumentTitleChanged += (_, _) => UpdateStageTitleFromCore(core);
             core.ProcessFailed += (_, e) => HandlePlayerProcessFailed(e.ProcessFailedKind);
-            // Secondary expand route (overhaul Task 4): the compact shell's YouTube fullscreen
-            // button raises a fullscreen ELEMENT that today fills only the WebView bounds the
-            // player already fills — honor it as window expansion. The handler gates on the LIVE
-            // mode, so the normal watch page gains no new fullscreen invariant.
-            core.ContainsFullScreenElementChanged += (_, _) =>
-                ApplyFullScreenElementState(core.ContainsFullScreenElement);
-
-            if (_mode == PlaybackMode.Compact)
-            {
-                // Compact mode hosts the local shell (spec 10.3): map its virtual host before
-                // navigating, then let the shell bridge (IFrame API state) drive the return timestamp.
-                WebViewEnvironmentService.MapShellVirtualHost(core);
-                _shellBridge = new PlayerShellBridge(core);
-                _shellBridge.Ready += ShellBridge_Ready;
-                _shellBridge.StateReceived += ShellBridge_StateReceived;
-                _shellBridge.ErrorReceived += ShellBridge_ErrorReceived;
-                _shellBridge.RequestReceived += ShellBridge_RequestReceived;
-            }
 
             // Register document-created scripts before Navigate. Each setup fails independently to
             // the native strip/ordinary watch page so a selector or WebView feature failure cannot
@@ -324,8 +286,7 @@ public partial class PlayerWindow : Window
             // navigate from work that no longer owns this window's initialization generation.
             if (!IsPlayerInitializationCurrent(initializationGeneration)) return;
             core.Navigate(_currentUrl);
-            if (_mode == PlaybackMode.Compact) _shellReadyTimer.Start();
-            Log.Info($"Popout Player initialized (mode={_mode}, presentation={_presentation}).");
+            Log.Info($"Popout Player initialized (presentation={_presentation}).");
         }
         catch (Exception ex)
         {
@@ -370,7 +331,7 @@ public partial class PlayerWindow : Window
     internal bool TryRetargetForNewWindow(string uri)
     {
         if (PopoutNavigationPolicy.DecideNewWindow(
-                uri, out var target, allowPlaylistPages: _mode == PlaybackMode.Normal) != PopoutNewWindowAction.RetargetInPlace)
+                uri, out var target, allowPlaylistPages: true) != PopoutNewWindowAction.RetargetInPlace)
             return false;
         RetargetTo(target!);
         return true;
@@ -448,8 +409,8 @@ public partial class PlayerWindow : Window
         if (!fadeEnabled) SetFadeEnabled(false);
         if (bounds is not null && new System.Windows.Interop.WindowInteropHelper(this).Handle != IntPtr.Zero)
         {
-            var minWidth = PlaybackModePolicy.MinWidthFor(_mode);
-            var minHeight = PlaybackModePolicy.MinHeightFor(_mode);
+            var minWidth = NormalMinWidth;
+            var minHeight = NormalMinHeight;
             var safeBounds = PlacementMath.EnsureMinSize(PlacementMath.ForNextLaunch(bounds)!, minWidth, minHeight);
             WindowPlacementService.Restore(this, safeBounds);
             ApplyCornerModeToHwnd(forceRegionRefresh: true, applyDwmAttributes: false);
@@ -459,11 +420,9 @@ public partial class PlayerWindow : Window
     }
 
     /// <summary>
-    /// Move this player to a new target in place, in its CURRENT mode (compact shell rebuild or
-    /// normal watch URL). All launch-time state that the navigation invalidates follows: the
-    /// fallback target (the error bar must reopen the NEW video), the return video id, the
-    /// timestamp (unknown until the new page/shell reports), the one-shot play nudge, and the
-    /// compact ready-watchdog (a dead NEW shell must still surface the error bar).
+    /// Move this player to a new target in place, on the normal watch page. All launch-time state
+    /// that the navigation invalidates follows: the return video id, the timestamp (unknown until
+    /// the new page reports), and the one-shot play nudge.
     /// </summary>
     private void RetargetTo(YouTubeTarget target, bool profileSelection = false)
     {
@@ -480,32 +439,15 @@ public partial class PlayerWindow : Window
         _finalReturnPlaybackCaptured = false;
         _navCompleted = false;
         _syncTimer.Stop();
-        // The navigation tears down any fullscreen element with no exit event reaching a handler
-        // that still believes the OLD page's element is up — drop the latch, keep the window state
-        // (yanking the window around mid-retarget would be worse than staying expanded).
-        _maximizedForFullScreenElement = false;
-        _currentUrl = PlaybackModePolicy.BuildPopoutUrl(
-            _mode, target, target.StartSeconds, WebViewEnvironmentService.ShellPlayerUrl);
+        _currentUrl = YouTubeUrlHelper.BuildWatchUrl(target, target.StartSeconds);
 
-        if (_mode == PlaybackMode.Compact)
-        {
-            HideShellError();
-            // Re-arm the watchdog. A final state message from the dying old shell can stop it in
-            // the brief window before the navigation commits — accepted residual: the failed-load
-            // path in Core_NavigationCompleted still covers a shell that never comes up at all.
-            _shellReadyTimer.Stop();
-            _shellReadyTimer.Start();
-        }
-
-        Log.Info($"Popout retarget ({_mode}): {Log.RedactUrl(_currentUrl)}");
+        Log.Info($"Popout retarget: {Log.RedactUrl(_currentUrl)}");
         Player.CoreWebView2?.Navigate(_currentUrl);
     }
 
     /// <summary>
     /// Track the CURRENT video for return (REQ-RETURN-01): YouTube SPA navigations and
-    /// autoplay-advance never raise NavigationStarting, but Source follows them. The compact
-    /// shell's piplay.local URL fails the YouTube host check, so this is naturally
-    /// normal-page-only — compact tracking comes from shell state messages instead.
+    /// autoplay-advance never raise NavigationStarting, but Source follows them.
     /// </summary>
     private void Core_SourceChanged(object? sender, CoreWebView2SourceChangedEventArgs e)
     {
@@ -545,14 +487,6 @@ public partial class PlayerWindow : Window
         {
             await StartRetargetedPlaylistAsync(() => core.Source,
                 () => YouTubeDomBridge.ReadFirstPlaylistItemUrlAsync(core));
-        }
-
-        // A compact shell that failed to load outright can never message the host — surface the
-        // error bar now instead of waiting out the watchdog (spec 10.3 / Q-6, Stage 4).
-        if (_mode == PlaybackMode.Compact && !e.IsSuccess)
-        {
-            _shellReadyTimer.Stop();
-            ShowShellError(PlayerShellErrorPolicy.ShellLoadFailedMessage);
         }
     }
 
@@ -598,16 +532,15 @@ public partial class PlayerWindow : Window
             UpdateStageTitleFromCore(core);
         }
 
-        // Normal mode polls the YouTube page DOM for the timestamp; compact mode reads it from the
-        // shell bridge (IFrame API). A failed navigation never starts either source.
-        if (PlaybackModePolicy.UsesDomSyncTimer(_mode) && !_syncTimer.IsEnabled) _syncTimer.Start();
+        // The YouTube page DOM is the timestamp source. A failed navigation never starts it.
+        if (!_syncTimer.IsEnabled) _syncTimer.Start();
         return true;
     }
 
     private void ResetPlaybackSamplingForNavigation()
     {
         _navCompleted = false;
-        if (PlaybackModePolicy.UsesDomSyncTimer(_mode)) _syncTimer.Stop();
+        _syncTimer.Stop();
         ResetReturnMediaStateForNewTarget();
     }
 
@@ -618,47 +551,6 @@ public partial class PlayerWindow : Window
         _returnState.Volume = null;
         _returnState.Muted = null;
         _returnState.PlaybackRate = null;
-    }
-
-    // --- Compact shell bridge + error/fallback path (spec 10.3 / Q-6, Stage 4) ---
-
-    private void ShellBridge_Ready(object? sender, EventArgs e) => _shellReadyTimer.Stop();
-
-    private void ShellBridge_StateReceived(object? sender, InboundShellMessage state)
-    {
-        if (_mode != PlaybackMode.Compact) return;
-        _shellReadyTimer.Stop();
-        // Compact mode's source of truth for the return timestamp is the IFrame API, not the DOM.
-        _returnState.LastKnownSeconds = state.CurrentTime;
-        // Compact shell protocol does not currently report paused/volume/mute/rate; normal mode
-        // captures those from the DOM bridge.
-        // Protocol v3: the shell reports the CURRENT video (playlist auto-advance and in-iframe
-        // clicks are invisible to the host). PlayerShellProtocol.Parse already rejected malformed
-        // ids at the wire (the parse IS the trust boundary), so a non-empty value here is a
-        // well-formed id; absent/invalid keeps the last-known id.
-        if (!string.IsNullOrEmpty(state.VideoId)) _returnState.VideoId = state.VideoId;
-        // A playing state proves recovery (e.g. a playlist auto-advanced past a dead entry) —
-        // clear a showing error so the bar can't outlive the problem it reported.
-        if (PlayerShellErrorPolicy.ShouldAutoDismiss(state.PlayerState)) HideShellError();
-    }
-
-    private void ShellBridge_ErrorReceived(object? sender, InboundShellMessage message)
-    {
-        if (_mode != PlaybackMode.Compact) return;
-        _shellReadyTimer.Stop();
-        ShowShellError(PlayerShellErrorPolicy.Describe(message.ErrorCode));
-    }
-
-    /// <summary>
-    /// Map an allowlisted shell window-action request (spec 12.5 / docs/YouTube_Compliance.md) onto the EXISTING
-    /// native handlers — the shell can ask for exactly what the chrome strip already does, never
-    /// more. Off-allowlist actions were already dropped at the parse layer (they arrive as
-    /// Unknown, which the bridge never surfaces), so this switch is the second of two gates.
-    /// </summary>
-    private void ShellBridge_RequestReceived(object? sender, InboundShellMessage message)
-    {
-        if (_mode != PlaybackMode.Compact) return;
-        HandleWindowAction(message.Action);
     }
 
     private void PlayerFirstSurfaceBridge_ActionRequested(object? sender, string action)
@@ -787,7 +679,7 @@ public partial class PlayerWindow : Window
     {
         switch (action)
         {
-            case PlayerShellProtocol.ActionClose:
+            case PlayerFirstSurfaceProtocol.ActionClose:
                 // Deferred: Close() disposes the WebView2 in PlayerWindow_Closed, and this handler
                 // runs inside CoreWebView2.WebMessageReceived — disposing the control inside its
                 // own event callback is a documented WebView2 reentrancy hazard.
@@ -796,11 +688,11 @@ public partial class PlayerWindow : Window
                     if (!_closing) Close();
                 });
                 break;
-            case PlayerShellProtocol.ActionPinToggle:
+            case PlayerFirstSurfaceProtocol.ActionPinToggle:
                 // The Checked/Unchecked handler owns the action now; the assignment drives it.
                 PinToggle.IsChecked = PinToggle.IsChecked != true;
                 break;
-            case PlayerShellProtocol.ActionFullscreenToggle:
+            case PlayerFirstSurfaceProtocol.ActionFullscreenToggle:
                 ToggleExpandedState();
                 break;
             case PlayerFirstSurfaceProtocol.ActionSettings:
@@ -826,75 +718,8 @@ public partial class PlayerWindow : Window
         }
     }
 
-    private void ShellReadyTimer_Tick(object? sender, EventArgs e)
-    {
-        _shellReadyTimer.Stop();
-        if (_mode != PlaybackMode.Compact) return;
-        ShowShellError(PlayerShellErrorPolicy.ReadyTimeoutMessage);
-    }
-
-    private void ShowShellError(string message)
-    {
-        ErrorText.Text = message;
-        ErrorBar.Visibility = Visibility.Visible;
-        // Redacted target only (spec 17): never the full query string.
-        Log.Info($"Compact player error shown (\"{message}\") for {Log.RedactUrl(_currentUrl)}; " +
-                 "normal-page fallback offered.");
-    }
-
-    private void HideShellError()
-    {
-        if (ErrorBar.Visibility == Visibility.Collapsed) return;
-        ErrorBar.Visibility = Visibility.Collapsed;
-    }
-
-    private void FallbackButton_Click(object sender, RoutedEventArgs e) => FallBackToNormalPage();
-
-    private void ErrorDismissButton_Click(object sender, RoutedEventArgs e) => HideShellError();
-
-    /// <summary>
-    /// The error bar's fallback action (Q-6): re-navigate this same window to the normal watch
-    /// page for the same target at the best-known timestamp. In-place — closing instead would fire
-    /// the return lifecycle (source resume / auto re-popout). From here the window IS a
-    /// normal-mode player: the DOM sync timer becomes the one timestamp source, the shell bridge
-    /// is disposed, and the minimum relaxes to the normal floor. One-way by design; saved mode
-    /// preferences are untouched.
-    /// </summary>
-    private void FallBackToNormalPage()
-    {
-        if (_fellBack || _currentTarget is null || Player.CoreWebView2 is null) return;
-        _fellBack = true;
-
-        _shellReadyTimer.Stop();
-        try { _shellBridge?.Dispose(); } catch { /* ignore */ }
-        _shellBridge = null;
-
-        _mode = PlaybackMode.Normal;
-        MinWidth = PlaybackModePolicy.MinWidthFor(PlaybackMode.Normal);
-        MinHeight = PlaybackModePolicy.MinHeightFor(PlaybackMode.Normal);
-        // The mode gate makes further fullscreen-element events no-ops, so a latch set by the dying
-        // shell could never clear — drop it (window state stays; the expand button is the exit).
-        _maximizedForFullScreenElement = false;
-        HideShellError();
-
-        // A zero timestamp here means the shell never actually played (the usual fallback cause,
-        // e.g. embedding disabled), so treat it as unknown and let BuildWatchUrl fall through to
-        // the target's launch StartSeconds rather than restarting the video at 0:00.
-        var seconds = _returnState.LastKnownSeconds is > 0 ? _returnState.LastKnownSeconds : null;
-        _currentUrl = YouTubeUrlHelper.BuildWatchUrl(_currentTarget, seconds);
-        Log.Info($"Compact fallback: reopening in normal page mode: {Log.RedactUrl(_currentUrl)}");
-        Player.CoreWebView2.Navigate(_currentUrl);
-    }
-
-    // Test seams (WPF lane): drive the error/fallback path without a live WebView2 or shell.
-    internal void HandleShellStateForTests(InboundShellMessage state) => ShellBridge_StateReceived(this, state);
-    internal void HandleShellErrorForTests(InboundShellMessage message) => ShellBridge_ErrorReceived(this, message);
-    internal void HandleShellLoadFailureForTests() => ShowShellError(PlayerShellErrorPolicy.ShellLoadFailedMessage);
-    internal void RequestFallbackForTests() => FallBackToNormalPage();
-    internal void HandleShellRequestForTests(InboundShellMessage message) => ShellBridge_RequestReceived(this, message);
+    // Test seams (WPF lane).
     internal void HandleFocusedActionForTests(string action) => HandleWindowAction(action);
-    internal bool IsErrorBarVisibleForTests => ErrorBar.Visibility == Visibility.Visible;
-    internal string ErrorTextForTests => ErrorText.Text;
 
     // Retarget / return-state seams (overhaul Task 3, WPF lane).
     internal string CurrentUrlForTests => _currentUrl;
@@ -973,7 +798,7 @@ public partial class PlayerWindow : Window
 
     private async Task CaptureCurrentPlaybackStateAsync()
     {
-        if (!PlaybackModePolicy.UsesDomSyncTimer(_mode) || Player.CoreWebView2 is not { } core) return;
+        if (Player.CoreWebView2 is not { } core) return;
         var generation = _navigationGeneration;
         var state = await YouTubeDomBridge.ReadPlayerStateAsync(core);
         if (!_closing && generation == _navigationGeneration && state is not null)
@@ -1062,15 +887,13 @@ public partial class PlayerWindow : Window
     private void ExpandButton_Click(object sender, RoutedEventArgs e) => ToggleExpandedState();
 
     /// <summary>
-    /// The ONE expand path (Q-2): the native strip button and the shell's fullscreenToggle request
-    /// land here. Maximize semantics are the decided full-monitor cover (owner decision 2026-06-10):
-    /// BorderlessWindowHelper.EnableFullMonitorMaximize pins the maximized rect to the monitor, never
-    /// the work area, and keeps it free of a window region. A user toggle clears the fullscreen-element
-    /// latch: from here on the expansion is theirs, and an element exit must not undo it.
+    /// The ONE expand path (Q-2): the native strip button and the Focused overlay's
+    /// fullscreenToggle request land here. Maximize semantics are the decided full-monitor cover
+    /// (owner decision 2026-06-10): BorderlessWindowHelper.EnableFullMonitorMaximize pins the
+    /// maximized rect to the monitor, never the work area, and keeps it free of a window region.
     /// </summary>
     private void ToggleExpandedState()
     {
-        _maximizedForFullScreenElement = false;
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
         HandleWindowStateChanged();
         // Any expand path counts as activity (adopted from the parallel b35c0dd landing): an
@@ -1080,14 +903,11 @@ public partial class PlayerWindow : Window
     }
 
     /// <summary>
-    /// Runs on every StateChanged: any exit from Maximized — ours, or an OS path our toggles never
-    /// see (Win+Down, aero snap) — invalidates the element-caused latch, because the expansion it
-    /// described no longer exists. Without this, a stale latch survives an OS restore and the
-    /// state machine lies until the next element event (review finding 2026-06-10).
+    /// Runs on every StateChanged, including OS paths our toggles never see (Win+Down, aero snap),
+    /// so the affordance always matches the live window state (review finding 2026-06-10).
     /// </summary>
     private void HandleWindowStateChanged()
     {
-        if (WindowState != WindowState.Maximized) _maximizedForFullScreenElement = false;
         UpdateExpandAffordance();
         UpdatePopoutEdgeBorder();
         UpdatePlayerResizeInset();
@@ -1104,34 +924,6 @@ public partial class PlayerWindow : Window
         ExpandButton.ToolTip = maximized ? "Restore popout" : "Expand popout";
     }
 
-    /// <summary>
-    /// Secondary expand route (spec settled decision 14): a compact fullscreen ELEMENT (the
-    /// shell's YouTube fullscreen button) expands the window; exiting restores it ONLY if the
-    /// element caused the expansion. Gated on the LIVE mode — the compact→normal fallback flips
-    /// <see cref="_mode"/> in place, and the normal watch page must not gain a fullscreen
-    /// invariant (Popout Standard / Fullview Faded stay one path).
-    /// </summary>
-    private void ApplyFullScreenElementState(bool containsFullScreenElement)
-    {
-        if (_mode != PlaybackMode.Compact) return;
-        if (containsFullScreenElement)
-        {
-            if (WindowState == WindowState.Maximized) return;   // already the user's posture
-            _maximizedForFullScreenElement = true;
-            WindowState = WindowState.Maximized;
-            HandleWindowStateChanged();
-            OnUserActivity();   // reveal the strip in the new state (see ToggleExpandedState)
-        }
-        else if (_maximizedForFullScreenElement)
-        {
-            _maximizedForFullScreenElement = false;
-            if (WindowState != WindowState.Maximized) return;   // user already restored it
-            WindowState = WindowState.Normal;
-            HandleWindowStateChanged();
-            OnUserActivity();
-        }
-    }
-
     /// <summary>Esc restores an expanded popout (Task 4 reversibility). Only reachable while WPF
     /// owns focus — keys pressed inside the WebView2 child stay in the browser.</summary>
     protected override void OnPreviewKeyDown(KeyEventArgs e)
@@ -1143,20 +935,17 @@ public partial class PlayerWindow : Window
     private bool TryRestoreFromEscape()
     {
         if (WindowState != WindowState.Maximized) return false;
-        _maximizedForFullScreenElement = false;
         WindowState = WindowState.Normal;
         HandleWindowStateChanged();
         OnUserActivity();
         return true;
     }
 
-    // Expand/restore seams (WPF lane): KeyEventArgs needs a PresentationSource and fullscreen
-    // element events need a live CoreWebView2, neither of which exists for an unshown window —
-    // and unshown windows receive no StateChanged, so the OS path is driven directly.
-    internal void ApplyFullScreenElementStateForTests(bool contains) => ApplyFullScreenElementState(contains);
+    // Expand/restore seams (WPF lane): KeyEventArgs needs a PresentationSource, which does not
+    // exist for an unshown window — and unshown windows receive no StateChanged, so the OS path
+    // is driven directly.
     internal bool HandleEscapeForTests() => TryRestoreFromEscape();
     internal void HandleWindowStateChangedForTests() => HandleWindowStateChanged();
-    internal bool IsMaximizedForFullScreenElementForTests => _maximizedForFullScreenElement;
     internal string ExpandGlyphForTests => (string)ExpandButton.Content;
     internal string ExpandToolTipForTests => (string)ExpandButton.ToolTip;
 
@@ -1788,7 +1577,6 @@ public partial class PlayerWindow : Window
         _syncTimer.Stop();
         _idleTimer.Stop();
         _pointerLeaveTimer.Stop();
-        _shellReadyTimer.Stop();
         _opacityHoverPoll.Stop();
         _returnState.Topmost = Topmost;
         _returnState.FadeEnabled = _fadeEnabled;
@@ -1802,7 +1590,6 @@ public partial class PlayerWindow : Window
         _closed = true;
         try { _surfaceDragBridge?.Dispose(); } catch { /* ignore */ }
         try { _playerFirstSurfaceBridge?.Dispose(); } catch { /* ignore */ }
-        try { _shellBridge?.Dispose(); } catch { /* ignore */ }
         try { Player.Dispose(); } catch { /* ignore */ }
 
         PlayerClosed?.Invoke(this, _returnState);

@@ -42,7 +42,6 @@ public static class ProfileService
     {
         Name = name,
         Url = url,
-        Mode = existing?.Mode,
         Presentation = existing?.Presentation,
         AccentColor = existing is not null
             ? existing.AccentColor
