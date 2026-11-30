@@ -257,7 +257,9 @@ public sealed class SettingsService
                 ? AccentColorForLegacyAccent(pinAccent.GetString()) : ThemeCatalog.DefaultAccentColor,
             FadeDelayPreset = player.TryGetProperty("fadeIdleDelayMs", out var delayMs)
                 ? FadeDelayPresetForMilliseconds(delayMs.GetInt32()) : ThemeCatalog.DefaultFadeDelayPreset,
-            StripAutoHide = player.TryGetProperty("stripAutoHide", out var strip) && strip.GetBoolean(),
+            // The legacy model initialized this to true, so a file written before the key existed
+            // keeps auto-hide on.
+            StripAutoHide = !player.TryGetProperty("stripAutoHide", out var strip) || strip.GetBoolean(),
             ActiveWindowOpacity = player.TryGetProperty("constantWindowOpacity", out var constant)
                 ? WindowOpacityPolicy.Normalize(constant.GetDouble()) : WindowOpacityPolicy.Default,
             IdleWindowOpacity = player.TryGetProperty("idleWindowOpacity", out var idle)

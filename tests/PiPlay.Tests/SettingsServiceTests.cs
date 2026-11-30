@@ -154,6 +154,20 @@ public class SettingsServiceTests : IDisposable
     }
 
     [Fact]
+    public void Legacy_file_written_before_stripAutoHide_existed_keeps_auto_hide_on()
+    {
+        // The legacy model initialized StripAutoHide to true and the old seed carried that
+        // through. A file saved before the key existed must still come up with auto-hide on.
+        File.WriteAllText(_path,
+            "{\"schemaVersion\":2,\"player\":{\"pinAccent\":\"cyan\",\"fadeIdleDelayMs\":1200}}");
+
+        var loaded = new SettingsService(_path).Load();
+
+        Assert.True(loaded.Theme.StripAutoHide);
+        AssertEffective(loaded, "#2BAED0", 1200, 1.0, 1.0, stripAutoHide: true);
+    }
+
+    [Fact]
     public void Theme_settings_override_legacy_fields_when_present()
     {
         File.WriteAllText(_path,

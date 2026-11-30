@@ -50,6 +50,4 @@ public static class PopoutPresentationPolicy
             ProfilePresentationFocused => PopoutPresentation.Focused,
             _ => globalFocused ? PopoutPresentation.Focused : PopoutPresentation.Standard,
         };
-
-    // ResolveProfileOverride (review L-42) was removed: it had no production caller.
 }
