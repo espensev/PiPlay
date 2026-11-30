@@ -336,6 +336,37 @@ public class SettingsWindowAppearanceTests : IDisposable
         Assert.Equal(ThemeCatalog.DefaultCornerStyle, w.CornerStyle);
     });
 
+    // Which tab owns which setting is an owner decision (three tabs: Appearance, Popout, Privacy).
+    // Pinned by containment in the tab's own panel, so moving a control is a deliberate edit here.
+    [Theory]
+    [InlineData("ThemeSharpDarkPreset", "AppearanceSectionPanel")]
+    [InlineData("ThemeMinimalPreset", "AppearanceSectionPanel")]
+    [InlineData("ThemeSoftGlassPreset", "AppearanceSectionPanel")]
+    [InlineData("AccentPicker", "AppearanceSectionPanel")]
+    [InlineData("AccentIntensitySlider", "AppearanceSectionPanel")]
+    [InlineData("CornerStyleThemeChip", "AppearanceSectionPanel")]
+    [InlineData("CornerStyleSquareChip", "AppearanceSectionPanel")]
+    [InlineData("CornerStyleRoundChip", "AppearanceSectionPanel")]
+    [InlineData("FadeDelayShortPreset", "AdvancedSectionPanel")]
+    [InlineData("FadeDelayNormalPreset", "AdvancedSectionPanel")]
+    [InlineData("FadeDelayLongPreset", "AdvancedSectionPanel")]
+    [InlineData("StripAutoHideToggle", "AdvancedSectionPanel")]
+    [InlineData("FocusedOverlayToggle", "AdvancedSectionPanel")]
+    [InlineData("ActiveOpacitySlider", "AdvancedSectionPanel")]
+    [InlineData("IdleOpacitySlider", "AdvancedSectionPanel")]
+    [InlineData("ResetAppStateButton", "PrivacySectionPanel")]
+    [InlineData("ClearBrowserDataButton", "PrivacySectionPanel")]
+    public void Settings_controls_live_on_the_tab_that_owns_them(string controlName, string panelName) =>
+        StaTestThread.Invoke(() =>
+    {
+        var w = new SettingsWindow(isBrowserReady: true);
+        var control = w.FindName(controlName) as FrameworkElement;
+        Assert.True(control is not null, $"no control named '{controlName}' on the Settings window.");
+        var scroll = (FrameworkElement)w.FindName("SettingsScroll")!;
+
+        Assert.Equal(panelName, SectionOf(control, scroll)?.Name);
+    });
+
     // A control outside every section panel would be on screen under each tab yet belong to none,
     // so the tab that owns it cannot say what it is for.
     private static void AssertEveryControlBelongsToASection(SettingsWindow w)
