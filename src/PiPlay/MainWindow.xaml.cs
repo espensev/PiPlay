@@ -436,7 +436,7 @@ public partial class MainWindow : Window
         ClearStalePendingReturnReplay(e.Uri);
 
         if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) &&
-            NavigationPolicy.IsAllowed(uri, NavigationSurface.Source))
+            NavigationPolicy.IsAllowed(uri))
         {
             if (e.IsRedirected && _profileNavigationId == e.NavigationId && _pendingProfileTarget?.IsPlaylistOnly == true &&
                 YouTubeUrlHelper.TryParse(e.Uri, out var redirected) && redirected.PlaylistId == _pendingProfileTarget.PlaylistId)
@@ -623,7 +623,7 @@ public partial class MainWindow : Window
     {
         e.Handled = true;
         if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) &&
-            NavigationPolicy.IsAllowed(uri, NavigationSurface.Source))
+            NavigationPolicy.IsAllowed(uri))
         {
             // Keep allowed targets (YouTube / Google sign-in) inside the Source Window.
             Browser.CoreWebView2.Navigate(e.Uri);

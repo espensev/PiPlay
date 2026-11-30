@@ -307,7 +307,7 @@ public partial class PlayerWindow : Window
     private void Core_NavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
         if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) &&
-            NavigationPolicy.IsAllowed(uri, NavigationSurface.Player))
+            NavigationPolicy.IsAllowed(uri))
         {
             _activeNavigationId = e.NavigationId;
             BeginNavigation();
