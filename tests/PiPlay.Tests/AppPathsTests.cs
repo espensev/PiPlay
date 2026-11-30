@@ -54,7 +54,9 @@ public class AppPathsTests
     public void ResolveRoot_stable_channel_is_portable_beside_the_exe()
     {
         // A deployed stable copy keeps its data self-contained next to the exe (isolated from dev).
-        var root = AppPaths.ResolveRoot(null, PiPlayChannel.Stable, @"E:\Dev_test_implemenations\PiPlay", @"C:\local");
-        Assert.Equal(Path.Combine(@"E:\Dev_test_implemenations\PiPlay", "PiPlayData"), root);
+        // Any folder works here, so the sample names no real machine.
+        const string exeDir = @"X:\Apps\PiPlay";
+        var root = AppPaths.ResolveRoot(null, PiPlayChannel.Stable, exeDir, @"C:\local");
+        Assert.Equal(Path.Combine(exeDir, "PiPlayData"), root);
     }
 }

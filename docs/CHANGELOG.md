@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Overwriting a profile by saving onto its name keeps its place in the list instead of moving it to the end.
+- Building PiPlay with no arguments now performs a plain build: it leaves the version stamps alone, stops no running copy, and prints the stage, configuration, stamp handling, process handling and output folders before doing anything. Publishing and releasing remain explicit stages.
 - A profile's Pin now applies to the video Popout only; the Source Window keeps its own Pin no matter which profile is active.
 - Saving a profile without an open Popout no longer copies the global Popout Pin and placement into it: new profiles leave both unset, and overwriting keeps what the profile already had.
 - Editing the address of the active profile now takes effect in the Source Window right away, and selecting a profile without its own saved placement no longer moves an open Popout.
