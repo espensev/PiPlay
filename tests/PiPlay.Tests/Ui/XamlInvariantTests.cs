@@ -127,7 +127,7 @@ public class XamlInvariantTests
         }},
         new object[] { "PlayerWindow.xaml", new[]
         {
-            "ChromeStrip", "PopoutTitleText", "SaveProfileButton", "PresentationToggle", "SettingsButton", "FadeToggle", "PinToggle", "ExpandButton", "CloseButton", "Player",
+            "ChromeStrip", "PopoutTitleText", "PresentationToggle", "FadeToggle", "PinToggle", "ExpandButton", "CloseButton", "Player",
         }},
         new object[] { "SettingsWindow.xaml", new[]
         {
@@ -138,7 +138,7 @@ public class XamlInvariantTests
             "ClearBrowserDataButton", "ClearDescriptionText", "CloseButton",
             "ThemeSharpDarkPreset", "ThemeMinimalPreset", "ThemeSoftGlassPreset",
             "AccentTargetText", "AccentPicker",
-            "CornerStyleThemeChip", "CornerStyleSquareChip", "CornerStyleSmallChip",
+            "CornerStyleThemeChip", "CornerStyleSquareChip",
             "CornerStyleRoundChip",
             "FocusedOverlayToggle",
             "FadeDelayShortPreset", "FadeDelayNormalPreset", "FadeDelayLongPreset",
@@ -552,9 +552,30 @@ public class XamlInvariantTests
             "PinToggle", "AutoToggle", "ShowPopoutButton", "PopOutButton",
             "PlaceholderSaveProfileButton", "PlaceholderShowPopoutButton", "PlaceholderBringBackButton",
         }},
-        new object[] { "PlayerWindow.xaml", new[] { "SaveProfileButton", "PresentationToggle", "SettingsButton", "FadeToggle", "PinToggle", "ExpandButton", "CloseButton" } },
+        new object[] { "PlayerWindow.xaml", new[] { "PresentationToggle", "FadeToggle", "PinToggle", "ExpandButton", "CloseButton" } },
         new object[] { "SettingsWindow.xaml", new[] { "AppearanceTabButton", "StageTabButton", "PrivacyTabButton", "ResetPresetDefaultsButton", "CloseButton", "DoneButton" } },
     };
+
+    /// <summary>
+    /// Owner trims (2026-11-30): the Popout strip keeps Presentation, Fade, Pin, Expand/Restore,
+    /// Close and the drag handle; Save and Settings live only in the Focused overlay. The corner
+    /// chips are Theme, Square and Round.
+    /// </summary>
+    [Fact]
+    public void Trimmed_controls_are_gone()
+    {
+        foreach (var (file, name) in new[]
+                 {
+                     ("PlayerWindow.xaml", "SaveProfileButton"),
+                     ("PlayerWindow.xaml", "SettingsButton"),
+                     ("SettingsWindow.xaml", "CornerStyleSmallChip"),
+                 })
+        {
+            var doc = XamlTestFiles.Load(file);
+            Assert.DoesNotContain(doc.Descendants(),
+                e => e.Attribute(XamlTestFiles.X + "Name")?.Value == name);
+        }
+    }
 
     [Fact]
     public void Caption_and_toolbar_controls_have_tooltips()
@@ -573,19 +594,6 @@ public class XamlInvariantTests
             Assert.False(string.IsNullOrWhiteSpace(byName[name].Attribute("ToolTip")?.Value),
                 $"{name} is missing a ToolTip (UI-CHK-4).");
         }
-    }
-
-    [Fact]
-    public void Popout_settings_affordance_reuses_the_shared_settings_contract()
-    {
-        var settings = XamlTestFiles.Load("PlayerWindow.xaml").Descendants()
-            .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "SettingsButton");
-
-        Assert.Equal("{StaticResource IconButton}", settings.Attribute("Style")?.Value);
-        Assert.Equal("\uE713", settings.Attribute("Content")?.Value);
-        Assert.Equal("Settings", settings.Attribute("ToolTip")?.Value);
-        Assert.Equal("Settings", settings.Attribute("AutomationProperties.Name")?.Value);
-        Assert.Equal("SettingsButton_Click", settings.Attribute("Click")?.Value);
     }
 
     [Fact]
@@ -1089,7 +1097,7 @@ public class XamlInvariantTests
 
         // Corner-style chip Tags are the catalog corner style keys (docs/Theme_Preset_Differences.md).
         var cornerTags = NamesWhere(n => n.StartsWith("CornerStyle")).Select(Tag).ToHashSet();
-        Assert.Equal(new[] { "theme", "square", "small", "round" }.ToHashSet(), cornerTags!);
+        Assert.Equal(new[] { "theme", "square", "round" }.ToHashSet(), cornerTags!);
     }
 
     [Fact]
@@ -1104,7 +1112,7 @@ public class XamlInvariantTests
         {
             "ThemeSharpDarkPreset", "ThemeMinimalPreset", "ThemeSoftGlassPreset",
             "AccentPicker",
-            "CornerStyleThemeChip", "CornerStyleSquareChip", "CornerStyleSmallChip",
+            "CornerStyleThemeChip", "CornerStyleSquareChip",
             "CornerStyleRoundChip",
             "FocusedOverlayToggle",
             "FadeDelayShortPreset", "FadeDelayNormalPreset", "FadeDelayLongPreset",

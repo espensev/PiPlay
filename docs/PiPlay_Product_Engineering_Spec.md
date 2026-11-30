@@ -17,7 +17,7 @@ Actual behavior is the source and tests named beside each contract. Architecture
 
 ## 5. Visual and interaction identity
 
-Source controls: navigation, URL/search, profiles, Save Profile, Pin, Auto, Settings, transfer, Show Popout. Popout controls: Save Profile, Presentation (`Standard ↔ Focused`), Settings, Fade, Pin, Expand/Restore, Close, move handle. Every opened popup, menu, dropdown, item container, and tooltip uses the dark theme; every icon-only control has an accessible name. (`MainWindow.xaml`, `PlayerWindow.xaml`, `ControlStyles.xaml`, UI tests.)
+Source controls: navigation, URL/search, profiles, Save Profile, Pin, Auto, Settings, transfer, Show Popout. Popout controls: Presentation (`Standard ↔ Focused`), Fade, Pin, Expand/Restore, Close, move handle; Save Profile and Settings stay available in the Focused overlay. Every opened popup, menu, dropdown, item container, and tooltip uses the dark theme; every icon-only control has an accessible name. (`MainWindow.xaml`, `PlayerWindow.xaml`, `ControlStyles.xaml`, UI tests.)
 
 ## 6. Auto, Fade, and Pin
 

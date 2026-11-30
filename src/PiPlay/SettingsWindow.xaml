@@ -254,10 +254,6 @@
                         MinWidth="60" Content="Square" Tag="square" Checked="CornerStyle_Checked"
                         ToolTip="Square corners everywhere"
                         AutomationProperties.Name="Square corners" />
-          <ToggleButton x:Name="CornerStyleSmallChip" Style="{StaticResource PresetToggle}"
-                        MinWidth="60" Content="Small" Tag="small" Checked="CornerStyle_Checked"
-                        ToolTip="Small, sharp corner rounding"
-                        AutomationProperties.Name="Small corners" />
           <ToggleButton x:Name="CornerStyleRoundChip" Style="{StaticResource PresetToggle}"
                         MinWidth="60" Content="Round" Tag="round" Checked="CornerStyle_Checked"
                         ToolTip="Large, round overlay-style corners"
