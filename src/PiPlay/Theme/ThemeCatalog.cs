@@ -186,6 +186,10 @@ public static class ThemeCatalog
         PopupBlurRadius: 16, PopupShadowDepth: 2, PopupOpacity: 0.34,
         PanelBlurRadius: 12, PanelShadowDepth: 2, PanelOpacity: 0.26);
 
+    // SurfaceHover sits in a narrow window set by two gates in ThemeCatalogTests: it must stand out
+    // from SurfaceBase (at least 1.5:1), and every offered accent must stay at least 3:1 on it, where
+    // steel-blue binds. Soft Glass has almost no room left on either side, so lighten it only together
+    // with those tests.
     private static readonly ThemePreset[] PresetsValue =
     [
         new(
@@ -200,7 +204,7 @@ public static class ThemeCatalog
             // with cool slate borders. The Colors.xaml seeds mirror these values.
             Palette: new(
                 AppBackground: "#050609", SurfaceBase: "#0B0E12",
-                SurfaceRaised: "#12161D", SurfaceHover: "#1B212C",
+                SurfaceRaised: "#12161D", SurfaceHover: "#2D3447",
                 BorderSubtle: "#1F2733", BorderStrong: "#2E394A",
                 TextPrimary: "#F4F7FA", TextSecondary: "#9AA2AD",
                 Danger: "#E45D75"),
@@ -224,7 +228,7 @@ public static class ThemeCatalog
             // Warm espresso/obsidian palette with borderless resting surfaces (docs/Theme_Preset_Differences.md).
             Palette: new(
                 AppBackground: "#120E0B", SurfaceBase: "#1B1510",
-                SurfaceRaised: "#231C15", SurfaceHover: "#2E241C",
+                SurfaceRaised: "#231C15", SurfaceHover: "#41342A",
                 BorderSubtle: "#231C15", BorderStrong: "#3E3226",
                 TextPrimary: "#F5EFE6", TextSecondary: "#B5A895",
                 Danger: "#E8564C"),
@@ -249,7 +253,7 @@ public static class ThemeCatalog
             // (docs/Theme_Preset_Differences.md).
             Palette: new(
                 AppBackground: "#070C14", SurfaceBase: "#0E1726",
-                SurfaceRaised: "#162338", SurfaceHover: "#243652",
+                SurfaceRaised: "#162338", SurfaceHover: "#283751",
                 BorderSubtle: "#18263C", BorderStrong: "#263B59",
                 TextPrimary: "#F2F6FC", TextSecondary: "#94A6C0",
                 Danger: "#E45D75"),
