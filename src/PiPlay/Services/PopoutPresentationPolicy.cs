@@ -11,9 +11,8 @@ public enum PopoutPresentation
 }
 
 /// <summary>
-/// Pure resolution of the Popout Player presentation. This is intentionally independent from
-/// <see cref="PlaybackMode"/>: both Standard and Focused presentation keep Normal watch-page
-/// playback, while the dormant Compact mode remains a separate playback architecture.
+/// Pure resolution of the Popout Player presentation. Both Standard and Focused presentation
+/// keep Normal watch-page playback; they differ only in chrome and layout.
 /// </summary>
 public static class PopoutPresentationPolicy
 {

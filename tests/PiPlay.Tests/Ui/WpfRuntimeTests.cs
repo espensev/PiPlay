@@ -1439,14 +1439,14 @@ public class WpfRuntimeTests : IDisposable
         Assert.NotNull(url.Template.FindName("PART_ContentHost", url));
     });
 
-    // --- Compact player mode (Phase 3, Stage 1): mode-specific minimums + settings/profile UI ---
+    // --- Player window minimum size ---
 
     [Fact]
     public void PlayerWindow_uses_normal_minimum_size_by_default() => StaTestThread.Invoke(() =>
     {
-        var w = NewPlayer();   // no mode argument -> PlaybackMode.Normal
-        Assert.Equal(PlaybackModePolicy.NormalMinWidth, w.MinWidth);
-        Assert.Equal(PlaybackModePolicy.NormalMinHeight, w.MinHeight);
+        var w = NewPlayer();
+        Assert.Equal(PlayerWindow.NormalMinWidth, w.MinWidth);
+        Assert.Equal(PlayerWindow.NormalMinHeight, w.MinHeight);
     });
 
     /// <summary>
@@ -1515,94 +1515,6 @@ public class WpfRuntimeTests : IDisposable
         {
             w.RevertPreviewedAccentForTests();   // restore the App accent (avoid cross-test pollution)
         }
-    });
-
-    [Fact]
-    public void PlayerWindow_uses_compact_minimum_and_clamps_launch_size_up() => StaTestThread.Invoke(() =>
-    {
-        // Launch below the compact floor: MinWidth/MinHeight must be the compact minimum and the
-        // resolved launch size must clamp up to it (spec 10.2: no 320x180 for embed mode).
-        var w = new PlayerWindow(
-            environment: null!,
-            url: "https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1",
-            topmost: false,
-            placement: null,
-            defaultWidth: 320,
-            defaultHeight: 180,
-            fadeEnabled: true,
-            mode: PlaybackMode.Compact);
-
-        Assert.Equal(PlaybackModePolicy.CompactMinWidth, w.MinWidth);
-        Assert.Equal(PlaybackModePolicy.CompactMinHeight, w.MinHeight);
-        Assert.True(w.Width >= PlaybackModePolicy.CompactMinWidth, $"Width {w.Width} below compact floor.");
-        Assert.True(w.Height >= PlaybackModePolicy.CompactMinHeight, $"Height {w.Height} below compact floor.");
-    });
-
-    // --- Compact error bar + normal-page fallback (Phase 3, Stage 4: spec 10.3 / Q-6) ---
-
-    private static PlayerWindow NewCompactPlayer() =>
-        new(environment: null!, url: "https://piplay.local/player.html?v=dQw4w9WgXcQ",
-            topmost: false, placement: null, defaultWidth: 960, defaultHeight: 540,
-            fadeEnabled: true, mode: PlaybackMode.Compact,
-            fallbackTarget: new YouTubeTarget { VideoId = "dQw4w9WgXcQ" });
-
-    [Fact]
-    public void Shell_error_shows_the_bar_with_the_policy_message() => StaTestThread.Invoke(() =>
-    {
-        var w = NewCompactPlayer();
-        Assert.False(w.IsErrorBarVisibleForTests);
-        w.HandleShellErrorForTests(new InboundShellMessage(ShellMessageKind.Error, ErrorCode: "101"));
-
-        Assert.True(w.IsErrorBarVisibleForTests);
-        Assert.Equal(PlayerShellErrorPolicy.Describe("101"), w.ErrorTextForTests);
-    });
-
-    [Fact]
-    public void Shell_load_failure_shows_the_bar_with_the_load_message() => StaTestThread.Invoke(() =>
-    {
-        var w = NewCompactPlayer();
-        w.HandleShellLoadFailureForTests();
-
-        Assert.True(w.IsErrorBarVisibleForTests);
-        Assert.Equal(PlayerShellErrorPolicy.ShellLoadFailedMessage, w.ErrorTextForTests);
-    });
-
-    [Fact]
-    public void Playing_state_auto_dismisses_the_error_bar_but_others_do_not() => StaTestThread.Invoke(() =>
-    {
-        var w = NewCompactPlayer();
-        w.HandleShellErrorForTests(new InboundShellMessage(ShellMessageKind.Error, ErrorCode: "100"));
-
-        // Buffering does not prove recovery; the bar stays.
-        w.HandleShellStateForTests(new InboundShellMessage(ShellMessageKind.State, CurrentTime: 0, PlayerState: 3));
-        Assert.True(w.IsErrorBarVisibleForTests);
-
-        // A playing state does (e.g. a playlist auto-advanced past the dead entry).
-        w.HandleShellStateForTests(new InboundShellMessage(
-            ShellMessageKind.State, CurrentTime: 7, PlayerState: PlayerShellErrorPolicy.StatePlaying));
-        Assert.False(w.IsErrorBarVisibleForTests);
-    });
-
-    [Fact]
-    public void Shell_errors_are_ignored_in_normal_mode() => StaTestThread.Invoke(() =>
-    {
-        var w = NewPlayer();   // normal mode: no shell, so an error can't surface the compact bar
-        w.HandleShellErrorForTests(new InboundShellMessage(ShellMessageKind.Error, ErrorCode: "101"));
-        Assert.False(w.IsErrorBarVisibleForTests);
-    });
-
-    [Fact]
-    public void Fallback_without_a_live_webview_is_a_guarded_no_op() => StaTestThread.Invoke(() =>
-    {
-        // The window is never shown, so CoreWebView2 was never created: the fallback must refuse
-        // safely (no navigation target) and leave the error state and compact floor untouched.
-        var w = NewCompactPlayer();
-        w.HandleShellErrorForTests(new InboundShellMessage(ShellMessageKind.Error, ErrorCode: "150"));
-
-        var ex = Record.Exception(w.RequestFallbackForTests);
-        Assert.Null(ex);
-        Assert.True(w.IsErrorBarVisibleForTests);
-        Assert.Equal(PlaybackModePolicy.CompactMinWidth, w.MinWidth);
     });
 
     [Fact]
@@ -1962,62 +1874,19 @@ public class WpfRuntimeTests : IDisposable
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr SetWindowLongPtrW(IntPtr hwnd, int index, IntPtr newValue);
 
-    // --- Shell request channel + strip auto-hide (spec 7.2 / 10.3, Phase 4 Task 4) ---
+    // --- Strip auto-hide (spec 7.2, Phase 4 Task 4) ---
 
-    private static PlayerWindow NewCompactAutoHidePlayer() =>
-        new(environment: null!, url: "https://piplay.local/player.html?v=dQw4w9WgXcQ",
+    private static PlayerWindow NewTargetPlayer() =>
+        new(environment: null!, url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
             topmost: false, placement: null, defaultWidth: 960, defaultHeight: 540,
-            fadeEnabled: true, mode: PlaybackMode.Compact,
+            fadeEnabled: true,
+            fallbackTarget: new YouTubeTarget { VideoId = "dQw4w9WgXcQ" });
+
+    private static PlayerWindow NewAutoHidePlayer() =>
+        new(environment: null!, url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            topmost: false, placement: null, defaultWidth: 960, defaultHeight: 540,
+            fadeEnabled: true,
             fallbackTarget: new YouTubeTarget { VideoId = "dQw4w9WgXcQ" }, stripAutoHide: true);
-
-    private static InboundShellMessage Request(string action) =>
-        new(ShellMessageKind.Request, Action: action);
-
-    [Fact]
-    public void Shell_close_request_closes_the_player() => StaTestThread.Invoke(() =>
-    {
-        var w = NewCompactPlayer();
-        var closed = false;
-        w.PlayerClosed += (_, _) => closed = true;
-
-        w.HandleShellRequestForTests(Request(PlayerShellProtocol.ActionClose));
-        // Close is deferred out of the WebMessageReceived callback (WebView2 reentrancy guard);
-        // a Background-priority nested invoke drains the queued Normal-priority Close first.
-        Assert.False(closed);
-        w.Dispatcher.Invoke(static () => { }, DispatcherPriority.Background);
-
-        Assert.True(closed);
-    });
-
-    [Fact]
-    public void Shell_pin_request_toggles_topmost_and_the_strip_toggle() => StaTestThread.Invoke(() =>
-    {
-        var w = NewCompactPlayer();
-        Assert.False(w.Topmost);
-
-        w.HandleShellRequestForTests(Request(PlayerShellProtocol.ActionPinToggle));
-        Assert.True(w.Topmost);
-        Assert.True(((ToggleButton)w.FindName("PinToggle")!).IsChecked);   // native toggle stays in sync
-
-        w.HandleShellRequestForTests(Request(PlayerShellProtocol.ActionPinToggle));
-        Assert.False(w.Topmost);
-        Assert.False(((ToggleButton)w.FindName("PinToggle")!).IsChecked);
-    });
-
-    [Fact]
-    public void Shell_fullscreen_request_toggles_maximized() => StaTestThread.Invoke(() =>
-    {
-        var w = NewCompactPlayer();
-        Assert.Equal(WindowState.Normal, w.WindowState);
-
-        w.HandleShellRequestForTests(Request(PlayerShellProtocol.ActionFullscreenToggle));
-        Assert.Equal(WindowState.Maximized, w.WindowState);
-        Assert.Equal(GlyphRestore, w.ExpandGlyphForTests);
-
-        w.HandleShellRequestForTests(Request(PlayerShellProtocol.ActionFullscreenToggle));
-        Assert.Equal(WindowState.Normal, w.WindowState);
-        Assert.Equal(GlyphMaximize, w.ExpandGlyphForTests);
-    });
 
     [Fact]
     public void Focused_settings_request_keeps_settings_reachable_from_the_popout() => StaTestThread.Invoke(() =>
@@ -2045,7 +1914,7 @@ public class WpfRuntimeTests : IDisposable
     public void Expand_button_toggles_maximized_in_normal_mode_and_keeps_the_affordance_honest() =>
         StaTestThread.Invoke(() =>
         {
-            // Normal mode deliberately: the native button must serve BOTH playback modes.
+            // Normal mode deliberately: the native button must serve BOTH presentations.
             var w = NewPlayer();
             Assert.Equal(GlyphMaximize, w.ExpandGlyphForTests);
             Assert.Equal("Expand popout", w.ExpandToolTipForTests);
@@ -2062,48 +1931,12 @@ public class WpfRuntimeTests : IDisposable
         });
 
     [Fact]
-    public void Fullscreen_element_expands_compact_and_exit_restores() => StaTestThread.Invoke(() =>
-    {
-        var w = NewCompactPlayer();
-
-        w.ApplyFullScreenElementStateForTests(contains: true);
-        Assert.Equal(WindowState.Maximized, w.WindowState);
-        Assert.Equal(GlyphRestore, w.ExpandGlyphForTests);
-
-        w.ApplyFullScreenElementStateForTests(contains: false);
-        Assert.Equal(WindowState.Normal, w.WindowState);
-        Assert.Equal(GlyphMaximize, w.ExpandGlyphForTests);
-    });
-
-    [Fact]
-    public void Fullscreen_element_is_ignored_in_normal_mode() => StaTestThread.Invoke(() =>
-    {
-        // The gate is the LIVE mode (Popout Standard / Fullview Faded must not gain a new
-        // fullscreen invariant) — same gate the compact→normal fallback relies on.
-        var w = NewPlayer();
-        w.ApplyFullScreenElementStateForTests(contains: true);
-        Assert.Equal(WindowState.Normal, w.WindowState);
-    });
-
-    [Fact]
-    public void Fullscreen_element_exit_keeps_a_user_expanded_window() => StaTestThread.Invoke(() =>
-    {
-        var w = NewCompactPlayer();
-        ClickExpand(w);   // the user's own posture, not the element's
-        Assert.Equal(WindowState.Maximized, w.WindowState);
-
-        w.ApplyFullScreenElementStateForTests(contains: true);
-        w.ApplyFullScreenElementStateForTests(contains: false);
-        Assert.Equal(WindowState.Maximized, w.WindowState);
-    });
-
-    [Fact]
     public void Expand_toggle_reveals_a_collapsed_strip_so_restore_stays_reachable() => StaTestThread.Invoke(() =>
     {
         // Adopted from the parallel b35c0dd landing: any expand path counts as activity, so an
         // auto-hidden strip un-collapses and the restore affordance is reachable in the new state
         // without waiting for the top-edge reveal (Task 4 reversibility).
-        var w = NewCompactAutoHidePlayer();
+        var w = NewAutoHidePlayer();
         w.HideControlsForTests();
         w.CompleteHideFadeForTests();
         Assert.True(w.IsChromeStripCollapsedForTests);
@@ -2112,24 +1945,6 @@ public class WpfRuntimeTests : IDisposable
         Assert.Equal(WindowState.Maximized, w.WindowState);
         Assert.False(w.IsChromeStripCollapsedForTests);
         Assert.True(w.IsChromeStripHitTestVisibleForTests);
-    });
-
-    [Fact]
-    public void Os_restore_clears_the_fullscreen_element_latch() => StaTestThread.Invoke(() =>
-    {
-        var w = NewCompactPlayer();
-        w.ApplyFullScreenElementStateForTests(contains: true);
-        Assert.True(w.IsMaximizedForFullScreenElementForTests);
-
-        // The OS path our toggles never see (Win+Down, aero snap): the state changes, then
-        // StateChanged runs the sync — the expansion the latch described no longer exists.
-        w.WindowState = WindowState.Normal;
-        w.HandleWindowStateChangedForTests();
-        Assert.False(w.IsMaximizedForFullScreenElementForTests);
-
-        // The element's later exit must not disturb the state the user chose via the OS.
-        w.ApplyFullScreenElementStateForTests(contains: false);
-        Assert.Equal(WindowState.Normal, w.WindowState);
     });
 
     [Fact]
@@ -2161,49 +1976,9 @@ public class WpfRuntimeTests : IDisposable
     // --- In-place retarget + video-aware return state (overhaul Task 3) ---
 
     [Fact]
-    public void Shell_state_updates_the_return_video_and_timestamp() => StaTestThread.Invoke(() =>
-    {
-        var w = NewCompactPlayer();
-        Assert.Equal("dQw4w9WgXcQ", w.ReturnVideoIdForTests);
-
-        // Hostile shell video ids never replace the return target, while the timestamp still lands.
-        w.HandleShellStateForTests(PlayerShellProtocol.Parse(
-            "{\"v\":3,\"type\":\"state\",\"currentTime\":5,\"playerState\":1,\"videoId\":\"abc&evil=1//\"}"));
-        Assert.Equal("dQw4w9WgXcQ", w.ReturnVideoIdForTests);
-        Assert.Equal(5, w.ReturnSecondsForTests);
-
-        w.HandleShellStateForTests(new InboundShellMessage(
-            ShellMessageKind.State, CurrentTime: 42, PlayerState: 1, VideoId: "autoAdvVid1"));
-
-        Assert.Equal("autoAdvVid1", w.ReturnVideoIdForTests);   // playlist auto-advance tracked
-        Assert.Equal(42, w.ReturnSecondsForTests);
-
-        // A state message WITHOUT a videoId (pre-v3 shape) keeps the last-known id.
-        w.HandleShellStateForTests(new InboundShellMessage(ShellMessageKind.State, CurrentTime: 50));
-        Assert.Equal("autoAdvVid1", w.ReturnVideoIdForTests);
-        Assert.Equal(50, w.ReturnSecondsForTests);
-    });
-
-    [Fact]
-    public void Compact_retarget_rebuilds_the_shell_url_and_resets_launch_state() => StaTestThread.Invoke(() =>
-    {
-        var w = NewCompactPlayer();
-        w.HandleShellStateForTests(new InboundShellMessage(ShellMessageKind.State, CurrentTime: 42, PlayerState: 1));
-
-        Assert.True(w.TryRetargetForNewWindow("https://www.youtube.com/watch?v=recVideo001&t=30s"));
-
-        Assert.Contains("piplay.local/player.html", w.CurrentUrlForTests);   // same mode: shell rebuild
-        Assert.Contains("v=recVideo001", w.CurrentUrlForTests);
-        Assert.Contains("start=30", w.CurrentUrlForTests);
-        Assert.Equal("recVideo001", w.ReturnVideoIdForTests);
-        Assert.Equal("recVideo001", w.CurrentFallbackVideoIdForTests);   // error-bar fallback follows
-        Assert.Null(w.ReturnSecondsForTests);   // unknown until the NEW shell reports
-    });
-
-    [Fact]
     public void Non_playable_new_window_targets_are_not_retargeted() => StaTestThread.Invoke(() =>
     {
-        var w = NewCompactPlayer();
+        var w = NewTargetPlayer();
         var urlBefore = w.CurrentUrlForTests;
 
         Assert.False(w.TryRetargetForNewWindow("https://www.youtube.com/@SomeChannel"));
@@ -2485,19 +2260,9 @@ public class WpfRuntimeTests : IDisposable
     });
 
     [Fact]
-    public void Shell_requests_are_ignored_in_normal_mode() => StaTestThread.Invoke(() =>
-    {
-        // The shell only exists in compact mode; after the fallback flips the window to normal
-        // mode, a late request must be inert (the bridge is disposed, but the guard is belt-and-braces).
-        var w = NewPlayer();
-        w.HandleShellRequestForTests(Request(PlayerShellProtocol.ActionPinToggle));
-        Assert.False(w.Topmost);
-    });
-
-    [Fact]
     public void Strip_auto_hide_collapses_after_the_fade_and_activity_restores_it() => StaTestThread.Invoke(() =>
     {
-        var w = NewCompactAutoHidePlayer();
+        var w = NewAutoHidePlayer();
         Assert.True(w.StripAutoHideForTests);
         Assert.False(w.IsChromeStripCollapsedForTests);   // visible on construction
 
@@ -2514,7 +2279,7 @@ public class WpfRuntimeTests : IDisposable
     [Fact]
     public void Strip_does_not_collapse_when_auto_hide_is_off() => StaTestThread.Invoke(() =>
     {
-        var w = NewCompactPlayer();   // fade on, auto-hide off: Stage 4 behavior byte-for-byte
+        var w = NewTargetPlayer();   // fade on, auto-hide off: Stage 4 behavior byte-for-byte
         w.HideControlsForTests();
         w.CompleteHideFadeForTests();
 
@@ -2527,7 +2292,7 @@ public class WpfRuntimeTests : IDisposable
     {
         // Activity lands between the hide decision and the fade's completion: the late completion
         // callback must not knock down a strip the user just got back.
-        var w = NewCompactAutoHidePlayer();
+        var w = NewAutoHidePlayer();
         w.HideControlsForTests();
         w.OnUserActivityForTests();
         w.CompleteHideFadeForTests();   // the stale callback fires after the reveal
@@ -2542,7 +2307,7 @@ public class WpfRuntimeTests : IDisposable
         // Review 2026-11-29 §4 row A4: the auto-hide collapse yanked the strip (and its hit-testing)
         // out from under keyboard focus, so tabbing into the bar made it vanish mid-keystroke. Both
         // the hide decision and the fade completion must respect Keyboard.FocusedElement.
-        var w = NewCompactAutoHidePlayer();
+        var w = NewAutoHidePlayer();
         try
         {
             w.Show();
@@ -2576,7 +2341,7 @@ public class WpfRuntimeTests : IDisposable
     [Fact]
     public void Turning_auto_hide_off_restores_a_collapsed_strip() => StaTestThread.Invoke(() =>
     {
-        var w = NewCompactAutoHidePlayer();
+        var w = NewAutoHidePlayer();
         w.HideControlsForTests();
         w.CompleteHideFadeForTests();
         Assert.True(w.IsChromeStripCollapsedForTests);   // precondition: collapsed
@@ -2594,7 +2359,7 @@ public class WpfRuntimeTests : IDisposable
         // At 1.0/1.0 opacity defaults the probe used to never run; the auto-hiding strip needs it
         // for the top-edge reveal (WPF sees no mouse over the WebView2 child). Fade off removes
         // the only idleness source, so the probe must stop with it.
-        var w = NewCompactAutoHidePlayer();
+        var w = NewAutoHidePlayer();
         _ = new WindowInteropHelper(w).EnsureHandle();   // SourceInitialized applies opacity + probe
         Assert.True(w.IsOpacityHoverPollRunningForTests);
 
@@ -2625,27 +2390,6 @@ public class WpfRuntimeTests : IDisposable
         toggle.IsChecked = true;
         Assert.True(w.StripAutoHide);
         Assert.True(w.AppearanceChanged);
-    });
-
-    [Fact]
-    public void Profile_mode_picker_hides_dormant_compact_and_round_trips_the_token() => StaTestThread.Invoke(() =>
-    {
-        // Compact is dormant (PlaybackModePolicy.CompactPlayerEnabled == false): the picker hides the
-        // dead "Compact player" option, so a stored compact/embed profile falls back to "Use global".
-        Assert.False(PlaybackModePolicy.CompactPlayerEnabled);
-
-        Assert.Equal("normal", Prompt.BuildModePicker("normal").SelectedMode());
-        Assert.Null(Prompt.BuildModePicker(null).SelectedMode());
-        Assert.Null(Prompt.BuildModePicker("bogus").SelectedMode());     // unknown -> global
-        Assert.Null(Prompt.BuildModePicker("compact").SelectedMode());   // dead option hidden -> global
-        Assert.Null(Prompt.BuildModePicker("embed").SelectedMode());     // legacy alias likewise
-
-        // Only "Use global default" + "Normal page" are offered; the getter reflects the selection.
-        var (element, selectedMode) = Prompt.BuildModePicker(null);
-        var combo = (ComboBox)element;
-        Assert.Equal(2, combo.Items.Count);
-        combo.SelectedIndex = 1;   // "Normal page"
-        Assert.Equal("normal", selectedMode());
     });
 
     [Fact]

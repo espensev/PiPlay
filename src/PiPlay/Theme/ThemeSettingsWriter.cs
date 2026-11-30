@@ -14,7 +14,7 @@ namespace PiPlay.Theme;
 public static class ThemeSettingsWriter
 {
     public static void Apply(AppSettings settings, string themeId, string accentColor, int fadeIdleDelayMs,
-        bool compactMode, double? activeOpacityOverride, double? idleOpacityOverride,
+        double? activeOpacityOverride, double? idleOpacityOverride,
         bool? stripAutoHideOverride, string cornerStyle, int? accentIntensity = null)
     {
         var previousPreset = ThemeCatalog.PresetFor(settings.Theme.ThemeId);
@@ -40,8 +40,6 @@ public static class ThemeSettingsWriter
             settings.Theme.AccentIntensity = ThemeCatalog.NormalizeAccentIntensity(intensity);
         settings.Player.FadeIdleDelayMs = PlayerAppearancePolicy.NormalizeFadeIdleDelayMs(fadeIdleDelayMs);
         settings.Theme.FadeDelayPreset = ThemeCatalog.FadeDelayPresetForMilliseconds(settings.Player.FadeIdleDelayMs);
-        // Global compact-mode default takes effect on the NEXT popout; an open player keeps its mode.
-        settings.Player.CompactMode = compactMode;
         settings.Theme.CornerStyle = ThemeCatalog.NormalizeCornerStyle(cornerStyle);
         // Same repair rule as settings-load (WindowOpacityPolicy.NormalizeOptional): an invalid
         // explicit override becomes null = "follow the preset", never a synthetic 1.0 override.

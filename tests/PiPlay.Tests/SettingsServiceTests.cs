@@ -41,7 +41,6 @@ public class SettingsServiceTests : IDisposable
         Assert.Equal(1200, settings.Player.FadeIdleDelayMs);
         Assert.Equal(1.0, settings.Player.IdleWindowOpacity);
         Assert.Equal(1.0, settings.Player.ConstantWindowOpacity);
-        Assert.False(settings.Player.CompactMode);
         Assert.False(settings.Player.FocusedPresentation);
         Assert.True(settings.Player.StripAutoHide);
         Assert.Equal(ThemeCatalog.DefaultThemeId, settings.Theme.ThemeId);
@@ -69,7 +68,6 @@ public class SettingsServiceTests : IDisposable
         settings.Player.FadeIdleDelayMs = 2200;
         settings.Player.IdleWindowOpacity = 0.62;
         settings.Player.ConstantWindowOpacity = 0.85;
-        settings.Player.CompactMode = true;
         settings.Player.FocusedPresentation = true;
         settings.Player.StripAutoHide = true;
         settings.Profiles.Add(new Profile
@@ -91,7 +89,6 @@ public class SettingsServiceTests : IDisposable
         Assert.Equal(2200, loaded.Player.FadeIdleDelayMs);
         Assert.Equal(0.62, loaded.Player.IdleWindowOpacity);
         Assert.Equal(0.85, loaded.Player.ConstantWindowOpacity);
-        Assert.True(loaded.Player.CompactMode);
         Assert.True(loaded.Player.FocusedPresentation);
         Assert.True(loaded.Player.StripAutoHide);
         Assert.Single(loaded.Profiles);
@@ -354,10 +351,10 @@ public class SettingsServiceTests : IDisposable
         File.WriteAllText(_path,
             "{\"activeProfileName\":\"Ghost\",\"profiles\":[" +
             "{\"name\":\"   \",\"url\":\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\"}," +
-            "{\"name\":\"Legacy\",\"url\":\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\",\"mode\":\"embed\",\"presentation\":\" STANDARD \",\"accentColor\":\"not-a-color\"}," +
-            "{\"name\":\"Bogus\",\"url\":\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\",\"mode\":\"hologram\",\"presentation\":\"compact\"}," +
-            "{\"name\":\"Keep\",\"url\":\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\",\"mode\":\"compact\",\"presentation\":\"Focused\",\"accentColor\":\"#787878\"}," +
-            "{\"name\":\"Blank\",\"url\":\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\",\"mode\":\"\",\"presentation\":\"\"}]}");
+            "{\"name\":\"Legacy\",\"url\":\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\",\"presentation\":\" STANDARD \",\"accentColor\":\"not-a-color\"}," +
+            "{\"name\":\"Bogus\",\"url\":\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\",\"presentation\":\"cinema\"}," +
+            "{\"name\":\"Keep\",\"url\":\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\",\"presentation\":\"Focused\",\"accentColor\":\"#787878\"}," +
+            "{\"name\":\"Blank\",\"url\":\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\",\"presentation\":\"\"}]}");
         var svc = new SettingsService(_path);
 
         var loaded = svc.Load();
@@ -367,21 +364,17 @@ public class SettingsServiceTests : IDisposable
         Assert.DoesNotContain(loaded.Profiles, p => string.IsNullOrWhiteSpace(p.Name));
 
         var legacy = loaded.Profiles.Single(p => p.Name == "Legacy");
-        Assert.Equal("compact", legacy.Mode);
         Assert.Equal("standard", legacy.Presentation);
         Assert.Null(legacy.AccentColor);
 
         var bogus = loaded.Profiles.Single(p => p.Name == "Bogus");
-        Assert.Null(bogus.Mode);
         Assert.Null(bogus.Presentation);
 
         var keep = loaded.Profiles.Single(p => p.Name == "Keep");
-        Assert.Equal("compact", keep.Mode);
         Assert.Equal("focused", keep.Presentation);
         Assert.Equal("#787878", keep.AccentColor);
 
         var blank = loaded.Profiles.Single(p => p.Name == "Blank");
-        Assert.Null(blank.Mode);
         Assert.Null(blank.Presentation);
     }
 

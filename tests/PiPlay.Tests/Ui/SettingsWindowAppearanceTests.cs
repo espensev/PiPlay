@@ -191,16 +191,10 @@ public class SettingsWindowAppearanceTests : IDisposable
     });
 
     [Fact]
-    public void SettingsWindow_no_longer_offers_the_embed_compact_toggle() => StaTestThread.Invoke(() =>
+    public void SettingsWindow_offers_no_playback_mode_toggle() => StaTestThread.Invoke(() =>
     {
         var w = new SettingsWindow(isBrowserReady: true);
-        Assert.Null(w.FindName("CompactModeToggle"));
-        Assert.Null(w.FindName("CompactModeHintText"));
-        Assert.False(w.CompactMode);
-
-        var on = new SettingsWindow(isBrowserReady: true, compactMode: true);
-        Assert.True(on.CompactMode);
-        Assert.False(on.AppearanceChanged);
+        Assert.Null(w.FindName("PlaybackModeToggle"));
     });
 
     [Fact]

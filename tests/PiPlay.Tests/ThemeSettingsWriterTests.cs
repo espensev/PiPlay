@@ -18,7 +18,7 @@ public class ThemeSettingsWriterTests
         // it that way — the P2 regression was materializing these nulls as explicit overrides.
         var settings = new AppSettings { Theme = new ThemeSettings { ThemeId = "soft-glass" } };
 
-        ThemeSettingsWriter.Apply(settings, "soft-glass", "#FFC857", 2500, compactMode: false,
+        ThemeSettingsWriter.Apply(settings, "soft-glass", "#FFC857", 2500,
             activeOpacityOverride: null, idleOpacityOverride: null, stripAutoHideOverride: null,
             cornerStyle: "theme");
 
@@ -41,13 +41,13 @@ public class ThemeSettingsWriterTests
     {
         var settings = new AppSettings();
 
-        ThemeSettingsWriter.Apply(settings, "sharp-dark", "#00D4FF", 1500, compactMode: false,
+        ThemeSettingsWriter.Apply(settings, "sharp-dark", "#00D4FF", 1500,
             activeOpacityOverride: null, idleOpacityOverride: null, stripAutoHideOverride: null,
             cornerStyle: "theme", accentIntensity: 0);
 
         Assert.Equal(0, settings.Theme.AccentIntensity);   // 0 is a real choice, not "unset"
 
-        ThemeSettingsWriter.Apply(settings, "sharp-dark", "#00D4FF", 1500, compactMode: false,
+        ThemeSettingsWriter.Apply(settings, "sharp-dark", "#00D4FF", 1500,
             activeOpacityOverride: null, idleOpacityOverride: null, stripAutoHideOverride: null,
             cornerStyle: "theme", accentIntensity: 4000);
 
@@ -73,7 +73,7 @@ public class ThemeSettingsWriterTests
         };
 
         // The wheel was untouched: this is the broad AppearanceChanged path caused by another control.
-        ThemeSettingsWriter.Apply(settings, "sharp-dark", "#A78BFA", 2500, compactMode: false,
+        ThemeSettingsWriter.Apply(settings, "sharp-dark", "#A78BFA", 2500,
             activeOpacityOverride: null, idleOpacityOverride: null, stripAutoHideOverride: null,
             cornerStyle: "round", accentIntensity: 75);
 
@@ -81,7 +81,7 @@ public class ThemeSettingsWriterTests
         Assert.Equal("#A78BFA", settings.Profiles.Single().AccentColor);
 
         // If the wheel is changed, the same Settings -> Done contract edits only the named profile.
-        ThemeSettingsWriter.Apply(settings, "sharp-dark", "#38D996", 2500, compactMode: false,
+        ThemeSettingsWriter.Apply(settings, "sharp-dark", "#38D996", 2500,
             activeOpacityOverride: null, idleOpacityOverride: null, stripAutoHideOverride: null,
             cornerStyle: "round", accentIntensity: 75);
 
@@ -113,7 +113,7 @@ public class ThemeSettingsWriterTests
         };
 
         ThemeSettingsWriter.Apply(settings, "soft-glass", settings.Profiles.Single().AccentColor!,
-            2500, compactMode: false, activeOpacityOverride: null, idleOpacityOverride: null,
+            2500, activeOpacityOverride: null, idleOpacityOverride: null,
             stripAutoHideOverride: null, cornerStyle: "theme");
 
         Assert.Equal(ThemeCatalog.PresetFor("soft-glass").DefaultAccentColor, settings.Theme.AccentColor);
@@ -131,7 +131,7 @@ public class ThemeSettingsWriterTests
     {
         var settings = new AppSettings { Theme = new ThemeSettings { AccentIntensity = 0 } };
 
-        ThemeSettingsWriter.Apply(settings, "minimal", "#38D996", 700, compactMode: false,
+        ThemeSettingsWriter.Apply(settings, "minimal", "#38D996", 700,
             activeOpacityOverride: null, idleOpacityOverride: null, stripAutoHideOverride: null,
             cornerStyle: "theme");   // a preset switch: says nothing about the dial
 
@@ -143,7 +143,7 @@ public class ThemeSettingsWriterTests
     {
         var settings = new AppSettings();
 
-        ThemeSettingsWriter.Apply(settings, "sharp-dark", "#00D4FF", 700, compactMode: true,
+        ThemeSettingsWriter.Apply(settings, "sharp-dark", "#00D4FF", 700,
             activeOpacityOverride: 0.8, idleOpacityOverride: 5.0, stripAutoHideOverride: false,
             cornerStyle: "round");
 
@@ -155,7 +155,6 @@ public class ThemeSettingsWriterTests
         Assert.Equal("round", settings.Theme.CornerStyle);
         Assert.Equal(700, settings.Player.FadeIdleDelayMs);
         Assert.Equal("short", settings.Theme.FadeDelayPreset);
-        Assert.True(settings.Player.CompactMode);
         Assert.Equal(0.8, settings.Player.ConstantWindowOpacity);
         // The idle mirror carries the EFFECTIVE value: sharp-dark's idle default.
         Assert.Equal(ThemeCatalog.PresetFor("sharp-dark").DefaultIdleWindowOpacity, settings.Player.IdleWindowOpacity);
@@ -167,7 +166,7 @@ public class ThemeSettingsWriterTests
     {
         var settings = new AppSettings();
 
-        ThemeSettingsWriter.Apply(settings, "HOLOGRAM", "a78bfa", 1200, compactMode: false,
+        ThemeSettingsWriter.Apply(settings, "HOLOGRAM", "a78bfa", 1200,
             activeOpacityOverride: null, idleOpacityOverride: null, stripAutoHideOverride: null,
             cornerStyle: "dodecagon");
 

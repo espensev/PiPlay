@@ -49,12 +49,12 @@ public class PlacementMathTests
         Assert.Equal(new RectI(2880, 540, 3840, 1080), c);
     }
 
-    // --- EnsureMinSize: raise a saved sub-minimum placement up to the mode floor (compact 480x270) ---
+    // --- EnsureMinSize: raise a saved sub-minimum placement up to the floor ---
 
     [Fact]
     public void EnsureMinSize_raises_a_sub_minimum_placement_to_the_floor()
     {
-        // A normal-mode 320x180 placement reopened in compact mode (480x270) must clamp up
+        // A 320x180 placement reopened against a 480x270 floor must clamp up
         // while preserving position, monitor, and maximized metadata.
         var saved = new PlacementData
         {

@@ -14,7 +14,7 @@ public class PopoutPresentationPolicyTests
     [InlineData("focused", "focused")]
     [InlineData("Focused", "focused")]
     [InlineData("overlay", null)]
-    [InlineData("compact", null)]
+    [InlineData("cinema", null)]
     public void NormalizeProfilePresentation_maps_to_the_closed_durable_vocabulary(
         string? input, string? expected)
     {

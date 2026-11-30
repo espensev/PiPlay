@@ -33,7 +33,7 @@ public class PopoutNavigationPolicyTests
     }
 
     // Everything without a concrete video id goes external: whole-site YouTube pages cannot be
-    // hosted by the compact shell, and non-YouTube must never replace the player (REQ-NAV-02).
+    // played as a plain watch target, and non-YouTube must never replace the player (REQ-NAV-02).
     [Theory]
     [InlineData("https://www.youtube.com/@SomeChannel")]
     [InlineData("https://www.youtube.com/results?search_query=test")]
