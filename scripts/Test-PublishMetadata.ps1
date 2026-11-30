@@ -30,10 +30,8 @@ function Assert-HasProperties {
 function Get-BuildInfoPath {
     param([Parameter(Mandatory = $true)][string]$DirectoryPath)
 
-    foreach ($name in @('build-info.json', 'BUILDINFO.json')) {
-        $candidate = Join-Path $DirectoryPath $name
-        if (Test-Path -LiteralPath $candidate) { return $candidate }
-    }
+    $candidate = Join-Path $DirectoryPath 'build-info.json'
+    if (Test-Path -LiteralPath $candidate) { return $candidate }
 
     return $null
 }

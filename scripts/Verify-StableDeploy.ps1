@@ -7,7 +7,7 @@
   Verifies the deployed PiPlay Stable copy (from -DeployRoot or PIPLAY_STABLE_ROOT) against
   its own shipped manifest AND against this repo:
 
-    1. build-info.json is present and the legacy BUILDINFO.json (if any) is identical;
+    1. build-info.json is present;
     2. .piplay.publish.marker agrees with build-info.json (version/build/label/commit);
     3. every artifact listed in the manifest re-hashes clean (SHA256 + size) - post-copy integrity;
     4. the deployed PiPlay.exe FileVersion and ProductVersion match the manifest;
@@ -87,25 +87,12 @@ Write-Host "Deploy root : $DeployRoot"
 Write-Host "Repo root   : $repoRoot"
 Write-Host ""
 
-# 1. Manifest presence + legacy duplicate agreement.
+# 1. Manifest presence.
 if (-not (Test-Path -LiteralPath $DeployRoot)) { throw "Deploy root not found: $DeployRoot" }
 $buildInfoPath = Join-Path $DeployRoot "build-info.json"
-if (-not (Test-Path -LiteralPath $buildInfoPath)) {
-    $buildInfoPath = Join-Path $DeployRoot "BUILDINFO.json"
-    if (-not (Test-Path -LiteralPath $buildInfoPath)) { throw "No build-info.json/BUILDINFO.json in $DeployRoot." }
-}
+if (-not (Test-Path -LiteralPath $buildInfoPath)) { throw "No build-info.json in $DeployRoot." }
 $buildInfo = Get-Content -LiteralPath $buildInfoPath -Raw | ConvertFrom-Json
 Write-Ok "Manifest found: $buildInfoPath"
-
-$legacyPath = Join-Path $DeployRoot "BUILDINFO.json"
-$primaryPath = Join-Path $DeployRoot "build-info.json"
-if ((Test-Path -LiteralPath $primaryPath) -and (Test-Path -LiteralPath $legacyPath)) {
-    if ((Get-Sha256Hex $primaryPath) -eq (Get-Sha256Hex $legacyPath)) {
-        Write-Ok "build-info.json and legacy BUILDINFO.json are identical."
-    } else {
-        Write-Fail "build-info.json and BUILDINFO.json differ - metadata drift."
-    }
-}
 
 # 2. Marker agreement.
 $markerPath = Join-Path $DeployRoot ".piplay.publish.marker"

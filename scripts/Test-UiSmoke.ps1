@@ -24,7 +24,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 if (-not (Test-Path $ExePath)) {
-    throw "PiPlay.exe not found at '$ExePath'. Build a publish first: .\Build-PiPlay.ps1 -Stage Publish"
+    throw "PiPlay.exe not found at '$ExePath'. Build a publish first: .\Build-PiPlay.ps1 -Stage Publish -NoVersionBump -NoBuildNumberBump"
 }
 New-Item -ItemType Directory -Force -Path $EvidenceDir | Out-Null
 
