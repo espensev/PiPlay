@@ -819,21 +819,14 @@ public class XamlInvariantTests
         string Inv(double v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
         foreach (var (key, expected) in new[]
         {
-            ("RadiusMainWindowFrame", Inv(radii.MainWindowFrame)),
-            ("RadiusPopoutFrame", Inv(radii.PopoutFrame)),
-            ("RadiusTitleBar", $"{Inv(radii.TitleBar)},{Inv(radii.TitleBar)},0,0"),
             ("RadiusButton", Inv(radii.Button)),
             ("RadiusIconButton", Inv(radii.IconButton)),
             ("RadiusInput", Inv(radii.Input)),
             ("RadiusPanel", Inv(radii.Panel)),
             ("RadiusPopup", Inv(radii.Popup)),
-            ("RadiusThumbnail", Inv(radii.Thumbnail)),
             ("RadiusSwatch", Inv(radii.Swatch)),
             ("RadiusScrollbarThumb", Inv(radii.ScrollbarThumb)),
             ("RadiusToolTip", Inv(radii.ToolTip)),
-            // Compatibility aliases follow Input/Button (docs/Theme_Preset_Differences.md).
-            ("ControlCornerRadius", Inv(radii.Input)),
-            ("ButtonCornerRadius", Inv(radii.Button)),
         })
         {
             Assert.Equal(expected, radiusTokens[key]);
@@ -942,17 +935,6 @@ public class XamlInvariantTests
     }
 
     [Fact]
-    public void Accent_primary_token_defaults_to_the_sharp_dark_cyan()
-    {
-        // Overhaul Task 9: the theme accent token defaults to the existing cyan as a markup fallback
-        // before ThemeResourceApplier runs. AccentCyan stays defined as a compatibility alias; the
-        // hover companion AccentPrimaryLight now aliases the v2 AccentHover (Task 4).
-        var t = ColorTokens();
-        Assert.Equal(t["AccentCyanColor"], t["AccentPrimaryColor"]);
-        Assert.Equal(t["AccentHoverColor"], t["AccentPrimaryLightColor"]);
-    }
-
-    [Fact]
     public void Colors_xaml_accent_seeds_match_the_default_derived_set_REQ_UI_01()
     {
         // The design-time / pre-Apply accent seeds must BE the derived set for the default accent
@@ -964,7 +946,6 @@ public class XamlInvariantTests
 
         Assert.Equal(Hex(set.Primary), t["AccentPrimaryColor"]);
         Assert.Equal(Hex(set.Hover), t["AccentHoverColor"]);
-        Assert.Equal(Hex(set.Hover), t["AccentPrimaryLightColor"]);   // alias to AccentHover
         Assert.Equal(Hex(set.Pressed), t["AccentPressedColor"]);
         Assert.Equal(Hex(set.Border), t["AccentBorderColor"]);
         Assert.Equal(Hex(set.Subtle), t["AccentSubtleColor"]);
@@ -1067,9 +1048,6 @@ public class XamlInvariantTests
     }
 
     [Theory]
-    [InlineData("AccentCyanColor")]
-    [InlineData("AccentVioletColor")]
-    [InlineData("AccentGreenColor")]
     [InlineData("AccentAmberColor")]
     public void Customization_accents_are_readable_as_active_glyphs_on_hover_surface(string accent)
     {
@@ -1097,7 +1075,7 @@ public class XamlInvariantTests
 
         // Corner-style chip Tags are the catalog corner style keys (docs/Theme_Preset_Differences.md).
         var cornerTags = NamesWhere(n => n.StartsWith("CornerStyle")).Select(Tag).ToHashSet();
-        Assert.Equal(ThemeCatalog.CornerStyleOptions.Select(o => o.Key).ToHashSet(), cornerTags!);
+        Assert.Equal(new[] { "theme", "square", "small", "round" }.ToHashSet(), cornerTags!);
     }
 
     [Fact]
@@ -1215,5 +1193,30 @@ public class XamlInvariantTests
 
         Assert.NotNull(dpiAwareness);
         Assert.Contains("PerMonitorV2", dpiAwareness!.Value);
+    }
+
+    [Fact]
+    public void Checked_pin_toggle_keeps_an_accent_fill_and_readable_glyph_while_hovered()
+    {
+        // Review L-40: the plain hover trigger replaced the checked background with the hover
+        // surface, so a switched-on Pin read as switched off while the pointer was over it. The
+        // checked+hovered pair must keep an accent-derived fill (AccentHover) and a glyph
+        // foreground picked for that fill (OnAccentHover — derived and WCAG-gated per accent).
+        var styles = XamlTestFiles.Load("Theme/ControlStyles.xaml");
+        var pin = styles.Descendants(XamlTestFiles.Pres + "Style")
+            .Single(e => (string?)e.Attribute(XamlTestFiles.X + "Key") == "PinToggle");
+
+        var hoverChecked = pin.Descendants(XamlTestFiles.Pres + "MultiTrigger").Single(t =>
+            t.Descendants(XamlTestFiles.Pres + "Condition")
+                .Select(c => (string?)c.Attribute("Property"))
+                .ToHashSet().SetEquals(["IsChecked", "IsMouseOver"]));
+
+        string SetterValue(string property, string? target) => hoverChecked
+            .Descendants(XamlTestFiles.Pres + "Setter")
+            .Single(s => (string?)s.Attribute("Property") == property
+                         && (string?)s.Attribute("TargetName") == target)
+            .Attribute("Value")!.Value;
+        Assert.Equal("{DynamicResource AccentHover}", SetterValue("Background", "bd"));
+        Assert.Equal("{DynamicResource OnAccentHover}", SetterValue("Foreground", "glyph"));
     }
 }

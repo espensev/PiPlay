@@ -517,8 +517,17 @@ internal static class Program
         list.Add(("M08-main-sharp-runtime-error", () => MainShot("M08-main-sharp-runtime-error", prepare: w =>
         {
             // The one private member the tool reaches by reflection: the recovery panel's only writer.
-            typeof(MainWindow).GetMethod("ShowRuntimeError", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(w,
-                new object[] { "PiPlay could not start its browser (0x80004005). Retry, or reinstall the WebView2 Runtime.", false });
+            // Type.Missing with OptionalParamBinding fills its optional parameters, so a later optional
+            // addition cannot break this shot again (a title parameter did).
+            typeof(MainWindow).GetMethod("ShowRuntimeError", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(
+                w, BindingFlags.InvokeMethod | BindingFlags.OptionalParamBinding, null,
+                new object[]
+                {
+                    "PiPlay could not start its browser (0x80004005). Retry, or reinstall the WebView2 Runtime.",
+                    false,
+                    Type.Missing,
+                },
+                CultureInfo.InvariantCulture);
         })));
         list.Add(("M09-main-minimal-default", () => MainShot("M09-main-minimal-default", Settings(themeId: "minimal"))));
         list.Add(("M10-main-softglass-default", () => MainShot("M10-main-softglass-default", Settings(themeId: "soft-glass"))));

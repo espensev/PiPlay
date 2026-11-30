@@ -1,6 +1,6 @@
 namespace PiPlay.Services;
 
-public sealed record FadeDelayOption(string Key, string DisplayName, int Milliseconds);
+public sealed record FadeDelayOption(string Key, int Milliseconds);
 
 /// <summary>Allowed Popout Player appearance settings and safe defaults.</summary>
 public static class PlayerAppearancePolicy
@@ -12,9 +12,9 @@ public static class PlayerAppearancePolicy
 
     private static readonly FadeDelayOption[] FadeDelayOptionsValue =
     [
-        new("short", "Short", 700),
-        new("normal", "Normal", DefaultFadeIdleDelayMs),
-        new("long", "Long", 2200),
+        new("short", 700),
+        new("normal", DefaultFadeIdleDelayMs),
+        new("long", 2200),
     ];
 
     public static IReadOnlyList<FadeDelayOption> FadeDelayOptions => FadeDelayOptionsValue;
