@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.16.1 — 2026-11-30 (build 45)
+
 - A pinned Source window keeps the app icon and the full profile name at narrow window widths. The "• Pinned" hint now steps away first when the header gets tight; the pin button still shows the pinned state.
 
 ## 0.16.0 — 2026-11-30 (build 44)
