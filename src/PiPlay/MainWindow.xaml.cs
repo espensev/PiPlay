@@ -156,6 +156,11 @@ public partial class MainWindow : Window
         BorderlessWindowHelper.EnableExpandedResizeZones(this);
 
         _settings = initialSettings ?? _settingsService.Load();
+        // A saved placement decides where the window starts. The XAML's CenterScreen start follows
+        // the display the cursor is on, and Windows resolves the saved placement against that same
+        // display at the first show; see RestorePlacementAfterShow (spec 16.4).
+        if (_settings.MainWindow.Placement is { Width: > 0, Height: > 0 })
+            WindowStartupLocation = WindowStartupLocation.Manual;
         _accentPreviewTimer = new System.Windows.Threading.DispatcherTimer(
             System.Windows.Threading.DispatcherPriority.Background)
         {
@@ -197,6 +202,16 @@ public partial class MainWindow : Window
         UpdatePopoutActionState();
         ApplySourceToolbarLayout(Width);
     }
+
+    /// <summary>
+    /// Call right after the first Show. The placement restored from SourceInitialized is given to a
+    /// window that has never been shown, and Windows resolves such a position against the display the
+    /// user is on at that moment, not the saved display. On a multi-display desktop that returned the
+    /// window a display width away most times the user was elsewhere (spec 16.4).
+    /// </summary>
+    internal void RestorePlacementAfterShow() =>
+        WindowPlacementService.Reassert(this, NormalizeSourcePlacementForRestore(
+            _settings.MainWindow.Placement, MinWidth, MinHeight));
 
     private static PlacementData? NormalizeSourcePlacementForRestore(
         PlacementData? placement,
