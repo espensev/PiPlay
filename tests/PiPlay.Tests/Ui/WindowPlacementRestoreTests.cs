@@ -41,6 +41,9 @@ public class WindowPlacementRestoreTests
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
 
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hwnd);
+
     private const uint MONITOR_DEFAULTTOPRIMARY = 1;
 
     /// <summary>
@@ -52,23 +55,36 @@ public class WindowPlacementRestoreTests
     {
         var primary = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
         Assert.True(GetMonitorInfoW(MonitorFromPoint(new Point(0, 0), MONITOR_DEFAULTTOPRIMARY), ref primary));
+        // A new window's scale, from a throwaway window; the CI runner's display is 1024 x 768 at 100%.
+        var probe = new System.Windows.Window();
+        var scale = GetDpiForWindow(new WindowInteropHelper(probe).EnsureHandle()) / 96.0;
+        probe.Close();
+
+        // A saved placement that fits this display: never smaller than the Source window's minimum
+        // (760 x 480 DIP), never larger than the work area.
+        var workWidth = primary.Work.Right - primary.Work.Left;
+        var workHeight = primary.Work.Bottom - primary.Work.Top;
+        int width = (int)Math.Max(Math.Ceiling(760 * scale), Math.Min(1241, workWidth - 200));
+        int height = (int)Math.Max(Math.Ceiling(480 * scale), Math.Min(881, workHeight - 200));
+        int x = primary.Work.Left + Math.Max(0, Math.Min(682, (workWidth - width) / 2));
+        int y = primary.Work.Top + Math.Max(0, Math.Min(1050, (workHeight - height) / 2));
 
         var settings = new AppSettings();
         var saved = settings.MainWindow.Placement = new PlacementData
         {
-            X = primary.Work.Left + 682,
-            Y = primary.Work.Top + 1050,
-            Width = 1241,
-            Height = 881,
+            X = x,
+            Y = y,
+            Width = width,
+            Height = height,
             MonitorDeviceName = primary.Device,
             MonitorWorkArea = new RectData
             {
                 X = primary.Work.Left,
                 Y = primary.Work.Top,
-                Width = primary.Work.Right - primary.Work.Left,
-                Height = primary.Work.Bottom - primary.Work.Top,
+                Width = workWidth,
+                Height = workHeight,
             },
-            DpiScale = 1.5,
+            DpiScale = scale,
         };
 
         // The app's own start: the constructor wires the restore into SourceInitialized, Show comes
