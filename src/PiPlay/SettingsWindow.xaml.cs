@@ -239,10 +239,9 @@ public partial class SettingsWindow : Window
         if (_seedingToggles) return;
         var previousPreset = ThemeCatalog.PresetFor(ThemeId);
         var clickedPresetId = ThemeCatalog.NormalizeThemeId(((FrameworkElement)sender).Tag as string);
-        // M-9: a re-click of the already-selected card must not discard the user's overrides.
+        // A re-click of the already-selected card must not discard the user's overrides.
         if (string.Equals(clickedPresetId, ThemeId, StringComparison.OrdinalIgnoreCase)) return;
         ThemeId = clickedPresetId;
-        ThemeId = ThemeCatalog.NormalizeThemeId(((FrameworkElement)sender).Tag as string);
         // An explicit preset selection adopts the preset's defaults (docs/Theme_Preset_Differences.md) — fade
         // delay, top-bar auto-hide, opacity levels, and theme-owned corners. The controls below
         // can then fine-tune each one; manual changes after this click are overrides. A GLOBAL accent
@@ -251,26 +250,37 @@ public partial class SettingsWindow : Window
         var preset = ThemeCatalog.PresetFor(ThemeId);
         if (_accentFollowsThemePreset)
             AccentColor = ThemeCatalog.AccentForThemeSwitch(AccentColor, previousPreset, preset);
+        ApplyPresetDefaultsToControls();
+    }
+
+    /// <summary>
+    /// Writes the selected preset's defaults into the appearance controls and clears the stored
+    /// overrides, so behavior returns to "follow the preset" and later manual changes register as
+    /// overrides again. The seeding guards wrap the programmatic control updates so they cannot
+    /// re-create overrides or re-fire the preview events; the explicit preview invoke still shows
+    /// the preset's translucency before close.
+    /// </summary>
+    private void ApplyPresetDefaultsToControls()
+    {
+        var preset = ThemeCatalog.PresetFor(ThemeId);
         CornerStyle = ThemeCatalog.DefaultCornerStyle;
         FadeDelayPreset = preset.DefaultFadeDelayPreset;
-        // Behavior returns to "follow the preset" (code review P2): the overrides reset to null
-        // and the controls DISPLAY the new preset's defaults. The seeding guard wraps the slider
-        // moves so the programmatic update cannot re-create overrides; the explicit preview
-        // invoke still shows the preset's translucency before close.
         StripAutoHideOverride = null;
         ActiveOpacityOverride = null;
         IdleOpacityOverride = null;
+        _seedingAccentPicker = true;
         AccentPicker.SelectedColor = AccentColor;
+        _seedingAccentPicker = false;
         SeedToggleChecked(StripAutoHideToggle, StripAutoHide);
         _seedingOpacitySliders = true;
         ActiveOpacitySlider.Value = DisplayPercent(EffectiveActiveOpacity);
         IdleOpacitySlider.Value = DisplayPercent(IdleWindowOpacity);
         _seedingOpacitySliders = false;
         UpdateOpacityValueTexts();
-        OpacityPreviewChanged?.Invoke(EffectiveActiveOpacity, IdleWindowOpacity);
         AppearanceChanged = true;
         ApplyAppearanceSelections();
         ApplyOwnCornerMode();
+        OpacityPreviewChanged?.Invoke(EffectiveActiveOpacity, IdleWindowOpacity);
         ThemePreviewChanged?.Invoke();
     }
 
@@ -319,31 +329,11 @@ public partial class SettingsWindow : Window
         if (_accentFollowsThemePreset)
             AccentColor = ThemeCatalog.NormalizeAccentColor(preset.DefaultAccentColor);
         AccentIntensity = ThemeCatalog.DefaultAccentIntensity;
-        CornerStyle = ThemeCatalog.DefaultCornerStyle;
-        FadeDelayPreset = preset.DefaultFadeDelayPreset;
-        StripAutoHideOverride = null;
-        ActiveOpacityOverride = null;
-        IdleOpacityOverride = null;
-
-        _seedingAccentPicker = true;
-        AccentPicker.SelectedColor = AccentColor;
-        _seedingAccentPicker = false;
         _seedingAccentIntensity = true;
         AccentIntensitySlider.Value = AccentIntensity;
         _seedingAccentIntensity = false;
         UpdateAccentIntensityValueText();
-        SeedToggleChecked(StripAutoHideToggle, StripAutoHide);
-        _seedingOpacitySliders = true;
-        ActiveOpacitySlider.Value = DisplayPercent(EffectiveActiveOpacity);
-        IdleOpacitySlider.Value = DisplayPercent(IdleWindowOpacity);
-        _seedingOpacitySliders = false;
-        UpdateOpacityValueTexts();
-
-        AppearanceChanged = true;
-        ApplyAppearanceSelections();
-        ApplyOwnCornerMode();
-        OpacityPreviewChanged?.Invoke(EffectiveActiveOpacity, IdleWindowOpacity);
-        ThemePreviewChanged?.Invoke();
+        ApplyPresetDefaultsToControls();
     }
 
     private void FocusedOverlayToggle_CheckedChanged(object sender, RoutedEventArgs e)

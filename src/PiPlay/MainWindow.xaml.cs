@@ -425,7 +425,7 @@ public partial class MainWindow : Window
     }
 
     private void DownloadRuntime_Click(object sender, RoutedEventArgs e) =>
-        OpenExternal("https://developer.microsoft.com/microsoft-edge/webview2/");
+        ExternalLinks.Open("https://developer.microsoft.com/microsoft-edge/webview2/");
 
     private async void RetryRuntime_Click(object sender, RoutedEventArgs e) => await InitializeBrowserAsync();
 
@@ -436,7 +436,7 @@ public partial class MainWindow : Window
         ClearStalePendingReturnReplay(e.Uri);
 
         if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) &&
-            NavigationPolicy.IsAllowed(uri, NavigationSurface.Source))
+            NavigationPolicy.IsAllowed(uri))
         {
             if (e.IsRedirected && _profileNavigationId == e.NavigationId && _pendingProfileTarget?.IsPlaylistOnly == true &&
                 YouTubeUrlHelper.TryParse(e.Uri, out var redirected) && redirected.PlaylistId == _pendingProfileTarget.PlaylistId)
@@ -447,7 +447,7 @@ public partial class MainWindow : Window
 
         e.Cancel = true;
         Log.Info($"Source navigation blocked, opening externally: {Log.RedactUrl(e.Uri)}");
-        OpenExternal(e.Uri);
+        ExternalLinks.Open(e.Uri);
     }
 
     private async void Core_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
@@ -473,7 +473,7 @@ public partial class MainWindow : Window
     {
         if (_pendingProfileTarget is not { } target || _profileNavigationId != navigationId) return false;
         bool OwnsRequest() => ReferenceEquals(target, _pendingProfileTarget) && _profileNavigationId == navigationId;
-        bool Current() => OwnsRequest() && !_mainWindowClosing && !_clearingBrowserData &&
+        bool Current() => OwnsRequest() && IsSourceWindowCurrent &&
             PopoutTargetResolver.MatchesAddress(target, source());
         try
         {
@@ -530,7 +530,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_clearingBrowserData || _mainWindowClosing)
+        if (!IsSourceWindowCurrent)
         {
             if (ReferenceEquals(_pendingReturnReplay, state)) _pendingReturnReplay = null;
             CompleteReturnTransition();
@@ -590,7 +590,7 @@ public partial class MainWindow : Window
          string.Equals(target.VideoId, expected, StringComparison.Ordinal));
 
     private bool IsPendingReturnReplayCurrent(PlayerReturnState state) =>
-        ReferenceEquals(_pendingReturnReplay, state) && !_clearingBrowserData && !_mainWindowClosing;
+        ReferenceEquals(_pendingReturnReplay, state) && IsSourceWindowCurrent;
 
     private async Task ApplyReturnedPlaybackStateAsync(CoreWebView2 core, PlayerReturnState state)
     {
@@ -623,7 +623,7 @@ public partial class MainWindow : Window
     {
         e.Handled = true;
         if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) &&
-            NavigationPolicy.IsAllowed(uri, NavigationSurface.Source))
+            NavigationPolicy.IsAllowed(uri))
         {
             // Keep allowed targets (YouTube / Google sign-in) inside the Source Window.
             Browser.CoreWebView2.Navigate(e.Uri);
@@ -631,7 +631,7 @@ public partial class MainWindow : Window
         else
         {
             Log.Info($"Source new-window blocked, opening externally: {Log.RedactUrl(e.Uri)}");
-            OpenExternal(e.Uri);
+            ExternalLinks.Open(e.Uri);
         }
     }
 
@@ -811,19 +811,6 @@ public partial class MainWindow : Window
         ProfileActionsMenu.IsOpen = true;
     }
 
-    private static void OpenExternal(string url)
-    {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return;
-        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return;
-        try
-        {
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            Log.Error("Failed to open an external link.", ex);
-        }
-    }
 
     // --- Pin / topmost (spec 6.3) ---
 
@@ -924,10 +911,7 @@ public partial class MainWindow : Window
     {
         // One contrast-safe presentation accent drives the Source Pin and pinned hint. The persisted
         // Theme.AccentColor remains exact; SurfaceHover is the live floor used by the shared resources.
-        var surface = Application.Current.TryFindResource("SurfaceHover") as SolidColorBrush;
-        var pinBrush = surface is null
-            ? ThemeColors.Brush(accentColor)
-            : ThemeColors.ContrastBrush(accentColor, surface.Color);
+        var pinBrush = ToggleAccent.ResolveCheckedBrush(accentColor);
         ToggleAccent.SetCheckedBrush(PinToggle, pinBrush);
         ToggleAccent.SetCheckedBrush(AutoToggle, pinBrush);
         // The hint is small accent TEXT: it wears the AA-grade AccentText token derived for this
@@ -1083,13 +1067,11 @@ public partial class MainWindow : Window
 
     private bool SourceCommandsAvailable =>
         !_sourceNavigationSuspended && !_returnInProgress && !_popoutInProgress &&
-        !_clearingBrowserData && !_mainWindowClosing &&
-        RuntimeErrorPanel.Visibility != Visibility.Visible;
+        IsSourceWindowCurrent && RuntimeErrorPanel.Visibility != Visibility.Visible;
 
     private bool ProfileCommandsAvailable =>
         !_returnInProgress && !_popoutInProgress &&
-        !_clearingBrowserData && !_mainWindowClosing &&
-        RuntimeErrorPanel.Visibility != Visibility.Visible;
+        IsSourceWindowCurrent && RuntimeErrorPanel.Visibility != Visibility.Visible;
 
     /// <summary>Hidden Source content cannot keep accepting navigation, while Profiles stay usable.</summary>
     private void UpdateSourceCommandAvailability()
@@ -1195,7 +1177,7 @@ public partial class MainWindow : Window
         {
             // With a Popout open, the button follows the Popout's address.
             if (YouTubeUrlHelper.IsSupportedProfileUrl(_player.CurrentLiveUrl, out _)) return null;
-            if (!string.IsNullOrEmpty(_player.ReturnVideoIdForTests)) return null;
+            if (!string.IsNullOrEmpty(_player.ReturnVideoId)) return null;
             return SaveProfileNotSavableHint;
         }
 
@@ -1220,12 +1202,12 @@ public partial class MainWindow : Window
             {
                 candidateUrl = _player.CurrentLiveUrl;
                 if (!YouTubeUrlHelper.IsSupportedProfileUrl(candidateUrl, out _)
-                    && !string.IsNullOrEmpty(_player.ReturnVideoIdForTests))
+                    && !string.IsNullOrEmpty(_player.ReturnVideoId))
                 {
                     candidateUrl = YouTubeUrlHelper.BuildWatchUrl(new YouTubeTarget
                     {
-                        VideoId = _player.ReturnVideoIdForTests,
-                        PlaylistId = _player.ReturnPlaylistIdForTests,
+                        VideoId = _player.ReturnVideoId,
+                        PlaylistId = _player.ReturnPlaylistId,
                     });
                 }
                 suggestedTitle = PlayerWindow.CleanStageTitle(_player.CurrentDocumentTitle);
@@ -2029,7 +2011,7 @@ public partial class MainWindow : Window
 
     private bool CanStartVideoPopout =>
         _browserReady && !_popoutInProgress && !_returnInProgress && _player is null &&
-        !_clearingBrowserData && !_mainWindowClosing;
+        IsSourceWindowCurrent;
 
     private async Task StartVideoPopoutAsync(YouTubeTarget? resolvedTarget = null)
     {
@@ -2087,7 +2069,7 @@ public partial class MainWindow : Window
                 var playlist = target;
                 var item = await PopoutTargetResolver.ReadFirstPlaylistTargetAsync(playlist,
                     () => YouTubeDomBridge.ReadFirstPlaylistItemUrlAsync(core),
-                    () => !_mainWindowClosing && !_clearingBrowserData &&
+                    () => IsSourceWindowCurrent &&
                         PopoutTargetResolver.CapturedTargetStillMatchesSource(playlist, core.Source));
                 ThrowIfPopoutLaunchOvertaken(core);
                 if (item is null) return;
@@ -2205,8 +2187,14 @@ public partial class MainWindow : Window
     /// while Settings, Close, and the dispatcher stay live; Clear browser data, shutdown, or a
     /// replaced/crashed Source core during that window must end the launch.
     /// </summary>
+    /// <summary>
+    /// Lifecycle guard shared by every Source-side await: false once the window begins closing or
+    /// browser data is being cleared — either one ends all outstanding Source work.
+    /// </summary>
+    private bool IsSourceWindowCurrent => !_clearingBrowserData && !_mainWindowClosing;
+
     private bool IsPopoutLaunchCurrent(CoreWebView2? launchCore) =>
-        !_clearingBrowserData && !_mainWindowClosing && ReferenceEquals(TryGetSourceCore(), launchCore);
+        IsSourceWindowCurrent && ReferenceEquals(TryGetSourceCore(), launchCore);
 
     /// <summary>Route an overtaken launch into the rollback path (spec 13.5).</summary>
     private void ThrowIfPopoutLaunchOvertaken(CoreWebView2? launchCore)
@@ -2347,7 +2335,7 @@ public partial class MainWindow : Window
         };
         PopOutButton.IsEnabled = state switch
         {
-            PopoutActionState.Open => !_popoutInProgress && !_clearingBrowserData && !_mainWindowClosing,
+            PopoutActionState.Open => !_popoutInProgress && IsSourceWindowCurrent,
             PopoutActionState.Returning => false,
             _ => CanStartVideoPopout,
         };
@@ -2460,7 +2448,7 @@ public partial class MainWindow : Window
     private async void SourceSuppressionTimer_Tick(object? sender, EventArgs e)
     {
         if (_sourceSuppressionTickInProgress) return;
-        if (_player is null || _clearingBrowserData || _mainWindowClosing) return;
+        if (_player is null || !IsSourceWindowCurrent) return;
         var core = Browser.CoreWebView2;
         if (core is null) return;
 
@@ -2580,7 +2568,7 @@ public partial class MainWindow : Window
                 state.Volume, state.Muted, state.PlaybackRate,
                 _sourceVolumeAtPopout, _sourceMutedAtPopout, _sourcePlaybackRateAtPopout);
             await YouTubeDomBridge.ApplyPlaybackSettingsAsync(core, volume, muted, rate);
-            if (_clearingBrowserData || _mainWindowClosing) return;
+            if (!IsSourceWindowCurrent) return;
         }
 
         switch (action)

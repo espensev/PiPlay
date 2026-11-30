@@ -1,15 +1,5 @@
 namespace PiPlay.Services;
 
-/// <summary>Which PiPlay surface a navigation decision is being made for.</summary>
-public enum NavigationSurface
-{
-    /// <summary>Main browsing window.</summary>
-    Source,
-
-    /// <summary>Popout Player - a focused media surface.</summary>
-    Player,
-}
-
 /// <summary>
 /// The shared allowlist policy from spec 15.2, used by both windows and both event handlers
 /// (NavigationStarting and NewWindowRequested) so the rules can't drift.
@@ -29,8 +19,8 @@ public static class NavigationPolicy
         "accounts", "signin", "myaccount", "consent",
     };
 
-    /// <summary>True if the URI may be navigated to inside the given PiPlay surface.</summary>
-    public static bool IsAllowed(Uri? uri, NavigationSurface surface)
+    /// <summary>True if the URI may be navigated to inside PiPlay.</summary>
+    public static bool IsAllowed(Uri? uri)
     {
         if (uri is null) return false;
 

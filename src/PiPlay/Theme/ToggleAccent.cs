@@ -25,6 +25,18 @@ public static class ToggleAccent
     public static Brush? GetCheckedBrush(DependencyObject obj) =>
         (Brush?)obj.GetValue(CheckedBrushProperty);
 
+    /// <summary>
+    /// The contrast-safe checked-state brush for an accent: corrected against the live
+    /// <c>SurfaceHover</c> floor, falling back to the exact accent when no theme is loaded.
+    /// </summary>
+    public static Brush ResolveCheckedBrush(string? accentColor)
+    {
+        var surface = Application.Current.TryFindResource("SurfaceHover") as SolidColorBrush;
+        return surface is null
+            ? ThemeColors.Brush(accentColor)
+            : ThemeColors.ContrastBrush(accentColor, surface.Color);
+    }
+
     public static void SetCheckedBrush(DependencyObject obj, Brush? value) =>
         obj.SetValue(CheckedBrushProperty, value);
 

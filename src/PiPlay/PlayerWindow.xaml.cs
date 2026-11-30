@@ -307,7 +307,7 @@ public partial class PlayerWindow : Window
     private void Core_NavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
         if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) &&
-            NavigationPolicy.IsAllowed(uri, NavigationSurface.Player))
+            NavigationPolicy.IsAllowed(uri))
         {
             _activeNavigationId = e.NavigationId;
             BeginNavigation();
@@ -317,7 +317,7 @@ public partial class PlayerWindow : Window
 
         e.Cancel = true;
         Log.Info($"Player navigation blocked, opening externally: {Log.RedactUrl(e.Uri)}");
-        OpenExternal(e.Uri);
+        ExternalLinks.Open(e.Uri);
     }
 
     private void Core_NewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
@@ -327,7 +327,7 @@ public partial class PlayerWindow : Window
         // playable YouTube target stays in THIS player (ADR-0005: never a second window); anything
         // else opens in the system browser.
         e.Handled = true;
-        if (!TryRetargetForNewWindow(e.Uri)) OpenExternal(e.Uri);
+        if (!TryRetargetForNewWindow(e.Uri)) ExternalLinks.Open(e.Uri);
     }
 
     /// <summary>Internal for the WPF test lane (CoreWebView2 event args cannot be constructed).</summary>
@@ -494,7 +494,7 @@ public partial class PlayerWindow : Window
     {
         if (_profilePlaylist is not { } playlist) return;
         var generation = _navigationGeneration;
-        bool Current() => !_closing && generation == _navigationGeneration &&
+        bool Current() => IsNavigationCurrent(generation) &&
             ReferenceEquals(playlist, _profilePlaylist) && PopoutTargetResolver.MatchesAddress(playlist, source());
         var item = await PopoutTargetResolver.ReadFirstPlaylistTargetAsync(playlist, readFirstItem, Current);
         if (!Current()) return;
@@ -515,9 +515,15 @@ public partial class PlayerWindow : Window
         return _navigationGeneration;
     }
 
+    /// <summary>
+    /// Lifecycle guard for navigation awaits: false once the window is closing or a newer
+    /// navigation has superseded the one that captured <paramref name="generation"/>.
+    /// </summary>
+    private bool IsNavigationCurrent(int generation) => !_closing && generation == _navigationGeneration;
+
     private bool CompleteNavigation(int generation, bool succeeded)
     {
-        if (_closing || generation != _navigationGeneration) return false;
+        if (!IsNavigationCurrent(generation)) return false;
 
         _navCompleted = succeeded;
         if (!succeeded)
@@ -559,7 +565,7 @@ public partial class PlayerWindow : Window
         var generation = _navigationGeneration;
         Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
         {
-            if (!_closing && _focusedOverlayReady && generation == _navigationGeneration)
+            if (IsNavigationCurrent(generation) && _focusedOverlayReady)
                 HandleWindowAction(action);
         }));
     }
@@ -571,7 +577,7 @@ public partial class PlayerWindow : Window
         var generation = _navigationGeneration;
         Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
         {
-            if (generation == _navigationGeneration) ApplyFocusedSurfaceActive(active);
+            if (IsNavigationCurrent(generation)) ApplyFocusedSurfaceActive(active);
         }));
     }
 
@@ -721,8 +727,8 @@ public partial class PlayerWindow : Window
     // Retarget / return-state seams (overhaul Task 3, WPF lane).
     internal string CurrentUrlForTests => _currentUrl;
     internal string? CurrentFallbackVideoIdForTests => _currentTarget?.VideoId;
-    internal string? ReturnVideoIdForTests => _returnState.VideoId;
-    internal string? ReturnPlaylistIdForTests => _returnState.PlaylistId;
+    internal string? ReturnVideoId => _returnState.VideoId;
+    internal string? ReturnPlaylistId => _returnState.PlaylistId;
     internal int? ReturnSecondsForTests => _returnState.LastKnownSeconds;
     internal PlacementData? LaunchPlacementForTests => _placement;
 
@@ -798,7 +804,7 @@ public partial class PlayerWindow : Window
         if (Player.CoreWebView2 is not { } core) return;
         var generation = _navigationGeneration;
         var state = await YouTubeDomBridge.ReadPlayerStateAsync(core);
-        if (!_closing && generation == _navigationGeneration && state is not null)
+        if (IsNavigationCurrent(generation) && state is not null)
             ApplyReturnPlaybackState(state, core.Source);
     }
 
@@ -825,7 +831,7 @@ public partial class PlayerWindow : Window
     }
 
     private bool IsSyncPollCurrent(int generation) =>
-        !_closing && _navCompleted && generation == _navigationGeneration;
+        IsNavigationCurrent(generation) && _navCompleted;
 
     private void EndSyncPoll() => _syncTickInProgress = false;
 
@@ -1037,7 +1043,7 @@ public partial class PlayerWindow : Window
         // One theme accent drives both Popout Pin and Popout Fade (overhaul Task 10); the brush is
         // shared (frozen) across the toggles.
         _accentColor = ThemeCatalog.NormalizeAccentColor(accentColor);
-        var accentBrush = ResolveAccentBrush(_accentColor);
+        var accentBrush = ToggleAccent.ResolveCheckedBrush(_accentColor);
         ToggleAccent.SetCheckedBrush(PinToggle, accentBrush);
         ToggleAccent.SetCheckedBrush(FadeToggle, accentBrush);
         ToggleAccent.SetCheckedBrush(PresentationToggle, accentBrush);
@@ -1048,14 +1054,6 @@ public partial class PlayerWindow : Window
         _playerFirstSurfaceBridge?.ApplyAppearance(
             _accentColor, _fadeEnabled, (int)_idleTimer.Interval.TotalMilliseconds, Topmost,
             WindowState == WindowState.Maximized);
-
-    private static Brush ResolveAccentBrush(string? accentColor)
-    {
-        var surface = Application.Current.TryFindResource("SurfaceHover") as SolidColorBrush;
-        return surface is null
-            ? ThemeColors.Brush(accentColor)
-            : ThemeColors.ContrastBrush(accentColor, surface.Color);
-    }
 
     /// <summary>True when the effective idle opacity is a step below the active level, so the
     /// window has an idle dip to ease to. Independent of <see cref="_fadeEnabled"/> (review M-4):
@@ -1587,13 +1585,5 @@ public partial class PlayerWindow : Window
         PlayerClosed?.Invoke(this, _returnState);
         Log.Info($"Popout Player closed; lastKnownSeconds=" +
                  $"{(_returnState.LastKnownSeconds?.ToString() ?? "unknown")}.");
-    }
-
-    private static void OpenExternal(string url)
-    {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return;
-        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return;
-        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
-        catch (Exception ex) { Log.Error("Failed to open an external link.", ex); }
     }
 }

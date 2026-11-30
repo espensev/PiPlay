@@ -15,8 +15,7 @@ public class NavigationPolicyTests
     [InlineData("https://www.youtube-nocookie.com/embed/abc")]
     public void Youtube_allowed_on_both_surfaces(string url)
     {
-        Assert.True(NavigationPolicy.IsAllowed(U(url), NavigationSurface.Source));
-        Assert.True(NavigationPolicy.IsAllowed(U(url), NavigationSurface.Player));
+        Assert.True(NavigationPolicy.IsAllowed(U(url)));
     }
 
     [Theory]
@@ -32,8 +31,7 @@ public class NavigationPolicyTests
     {
         // The allowlist is a guardrail, not a blocker: Google sign-in is allowed on the Source
         // Window and the Popout Player alike so a login/consent redirect never dead-ends.
-        Assert.True(NavigationPolicy.IsAllowed(U(url), NavigationSurface.Source));
-        Assert.True(NavigationPolicy.IsAllowed(U(url), NavigationSurface.Player));
+        Assert.True(NavigationPolicy.IsAllowed(U(url)));
     }
 
     [Theory]
@@ -45,8 +43,7 @@ public class NavigationPolicyTests
     [InlineData("file:///C:/test.html")]
     public void Other_sites_blocked_everywhere(string url)
     {
-        Assert.False(NavigationPolicy.IsAllowed(U(url), NavigationSurface.Source));
-        Assert.False(NavigationPolicy.IsAllowed(U(url), NavigationSurface.Player));
+        Assert.False(NavigationPolicy.IsAllowed(U(url)));
     }
 
     [Fact]
@@ -81,14 +78,13 @@ public class NavigationPolicyTests
     [InlineData("blob:https://www.youtube.com/abc")]
     public void Inapp_runtime_schemes_are_allowed(string url)
     {
-        Assert.True(NavigationPolicy.IsAllowed(U(url), NavigationSurface.Source));
-        Assert.True(NavigationPolicy.IsAllowed(U(url), NavigationSurface.Player));
+        Assert.True(NavigationPolicy.IsAllowed(U(url)));
     }
 
     [Fact]
     public void Null_uri_is_not_allowed()
     {
-        Assert.False(NavigationPolicy.IsAllowed(null, NavigationSurface.Source));
+        Assert.False(NavigationPolicy.IsAllowed(null));
     }
 
     [Theory]
@@ -96,7 +92,6 @@ public class NavigationPolicyTests
     [InlineData("https://somehost.internal/")]
     public void Other_or_lookalike_local_hosts_are_never_allowed(string url)
     {
-        Assert.False(NavigationPolicy.IsAllowed(U(url), NavigationSurface.Player));
-        Assert.False(NavigationPolicy.IsAllowed(U(url), NavigationSurface.Source));
+        Assert.False(NavigationPolicy.IsAllowed(U(url)));
     }
 }

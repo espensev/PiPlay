@@ -489,7 +489,7 @@ internal static class Prompt
     }
 
     internal static bool CanSaveProfileAccent(bool useProfileAccent, AccentColorPicker accentPicker) =>
-        !useProfileAccent || (accentPicker.IsSelectedReadable && ProfileService.ValidateAccent(accentPicker.SelectedColor));
+        !useProfileAccent || accentPicker.IsSelectedReadable;
 
     /// <summary>A validation line that lives directly under its field (review M-15): announced
     /// politely when it appears or changes so screen readers read it (review M-11).</summary>

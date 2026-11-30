@@ -145,16 +145,6 @@ public static class ProfileService
         return ProfileUpdateOutcome.Updated;
     }
 
-    /// <summary>Validate a profile URL. Broken URLs must fail gracefully, even in the MVP (spec 17).</summary>
-    public static (bool Ok, string? Error) ValidateUrl(string? url)
-    {
-        if (string.IsNullOrWhiteSpace(url))
-            return (false, "Enter a YouTube URL.");
-        if (!YouTubeUrlHelper.IsSupportedProfileUrl(url, out _))
-            return (false, "Enter a supported YouTube URL.");
-        return (true, null);
-    }
-
     public static bool ValidateAccent(string? hex) =>
         hex is null || ThemeCatalog.IsValidHex(hex);
 

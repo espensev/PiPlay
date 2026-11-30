@@ -24,7 +24,6 @@ public partial class AccentColorPicker : UserControl
     public static readonly DependencyProperty IsSelectedReadableProperty = IsSelectedReadablePropertyKey.DependencyProperty;
 
     private bool _updating;
-    private bool _suppressPreview;
     // The last color that passed validation; the recovery button restores this instead of
     // replacing the user's typed color with the global default (review L-19 / M-15).
     private string _lastValidColor = ThemeCatalog.DefaultAccentColor;
@@ -49,10 +48,8 @@ public partial class AccentColorPicker : UserControl
         HueSatDisc.MouseMove += HueSatDisc_MouseMove;
         Unloaded += (_, _) => ReleaseHueSatCapture();
 
-        _suppressPreview = true;
         SelectedColor = ThemeCatalog.DefaultAccentColor;
         RefreshFromSelectedColor(SelectedColor, recomputeHsv: true);
-        _suppressPreview = false;
     }
 
     public event Action<string>? PreviewColorChanged;
@@ -149,7 +146,7 @@ public partial class AccentColorPicker : UserControl
             _updating = false;
         }
 
-        if (readable && !_suppressPreview)
+        if (readable)
             PreviewColorChanged?.Invoke(ThemeCatalog.NormalizeAccentColor(value));
     }
 
