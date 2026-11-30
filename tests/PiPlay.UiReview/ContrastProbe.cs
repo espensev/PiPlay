@@ -10,6 +10,10 @@ internal static class ContrastProbe
     public static void Run()
     {
         var white = Colors.White;
+        var def = ThemeColors.DeriveAccentSet(
+            ThemeCatalog.DefaultAccentColor, ThemeCatalog.PresetFor(ThemeCatalog.DefaultThemeId));
+        Console.WriteLine("== default derived seeds (Colors.xaml) ==");
+        Console.WriteLine($"  OnAccentHover={Hex(def.OnAccentHover)} AccentText={Hex(def.AccentText)} OnDanger={Hex(ThemeColors.EnsureReadableForeground(ThemeColors.ParseColor(ThemeCatalog.PresetFor(ThemeCatalog.DefaultThemeId).Palette.Danger)))}");
         foreach (var preset in ThemeCatalog.Presets)
         {
             var surfaceBase = ThemeColors.ParseColor(preset.Palette.SurfaceBase);
@@ -52,7 +56,7 @@ internal static class ContrastProbe
                 var hex = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
                 var s50 = ThemeColors.DeriveAccentSet(hex, preset, 50);
                 var s100 = ThemeColors.DeriveAccentSet(hex, preset, 100);
-                var hover = ThemeColors.ContrastRatio(s50.OnAccent, s50.Hover);
+                var hover = ThemeColors.ContrastRatio(s50.OnAccentHover, s50.Hover);
                 var g50 = ThemeColors.ContrastRatio(s50.ChromeGlyph, s50.ShellTint);
                 var g100 = ThemeColors.ContrastRatio(s100.ChromeGlyph, s100.ShellTint);
                 var badge = ThemeColors.ContrastRatio(s50.Primary, Over(s50.Subtle, surfaceBase));
@@ -75,4 +79,6 @@ internal static class ContrastProbe
     }
 
     private static byte Ch(byte s, byte d, double a) => (byte)Math.Round(s * a + d * (1 - a));
+
+    private static string Hex(Color c) => $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}";
 }

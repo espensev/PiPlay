@@ -5,6 +5,9 @@
 - A profile's Pin now applies to the video Popout only; the Source Window keeps its own Pin no matter which profile is active.
 - Saving a profile without an open Popout no longer copies the global Popout Pin and placement into it: new profiles leave both unset, and overwriting keeps what the profile already had.
 - Editing the address of the active profile now takes effect in the Source Window right away, and selecting a profile without its own saved placement no longer moves an open Popout.
+- Toolbar icons stay readable on the colored title bar at every accent intensity. Hovered and pressed buttons pick a label color for their own fill, and destructive buttons use a label that is readable on their red fill.
+- Small accent text (the pinned hint, placeholder badge, selected theme chip and selected dropdown item) uses a brighter, text-safe accent.
+- A checked theme chip now shows a keyboard-focus ring distinct from its checked border, and the Popout's top bar no longer hides itself while keyboard focus is inside it.
 
 ## 0.15.1 — 2026-11-29 (build 43)
 

@@ -151,6 +151,36 @@ public static class ThemeColors
         return darkContrast >= whiteContrast ? DarkForeground : Colors.White;
     }
 
+    /// <summary>
+    /// The text-grade foreground pick (review 2026-11-29 M-10): the theme's preferred dark/white
+    /// candidate when it already clears WCAG AA 4.5:1 on <paramref name="fill"/>, otherwise the
+    /// better black/white pole. Every fill has one pole at >= ~4.58:1, so unlike
+    /// <see cref="PickReadableForeground"/> this always reaches 4.5:1 — mid-tone dead-zone fills
+    /// trade the branded near-black for pure black/white rather than shipping an unreadable label.
+    /// </summary>
+    public static Color EnsureReadableForeground(Color fill)
+    {
+        var preferred = PickReadableForeground(fill);
+        if (ContrastRatio(preferred, fill) >= 4.5) return preferred;
+
+        return ContrastRatio(Colors.Black, fill) >= ContrastRatio(Colors.White, fill)
+            ? Colors.Black
+            : Colors.White;
+    }
+
+    /// <summary>
+    /// SRGB "source over" compositing, as WPF renders an alpha brush over an opaque backdrop —
+    /// the math behind what an <c>AccentSubtle</c> chip actually looks like on its surface.
+    /// </summary>
+    public static Color CompositeOver(Color source, Color backdrop)
+    {
+        var a = source.A / 255.0;
+        return Color.FromRgb(
+            Mix(backdrop.R, source.R, a),
+            Mix(backdrop.G, source.G, a),
+            Mix(backdrop.B, source.B, a));
+    }
+
     /// <summary>The theme-v2 accent derivation profile for a theme id (spec "Suggested profiles").</summary>
     public static ThemeAccentProfile AccentProfileFor(string? themeId) =>
         ThemeCatalog.NormalizeThemeId(themeId) switch
@@ -207,15 +237,20 @@ public static class ThemeColors
         var shellTint = MixTowardContrast(surfaceBase, primary, surfaceBase, shellTarget);
 
         // Toolbar chrome glyphs: neutral text at intensity 0, the full accent by 50. Above 50 only the
-        // wash deepens. Re-run EnsureContrast on the BLEND because a midpoint between two individually
-        // legible colors is not automatically legible - without this, the toolbar could disappear.
+        // wash deepens. The glyphs sit on the title-bar gradient whose lightest point is the tint
+        // itself (the gradient start), so the 3:1 floor is checked against the TINT, not SurfaceHover —
+        // checking the wrong surface let Steel blue, Crimson and Steel fall to ~2.4:1 at full reach
+        // (review 2026-11-29 M-10). Re-run EnsureContrast on the BLEND because a midpoint between two
+        // individually legible colors is not automatically legible.
         var chromeGlyph = EnsureContrast(
-            Mix(ParseColor(preset.Palette.TextPrimary), primary, glyphReach), surfaceHover);
+            Mix(ParseColor(preset.Palette.TextPrimary), primary, glyphReach), shellTint);
 
-        var onAccent = PickReadableForeground(primary);
-        // CON-1: re-pick the foreground against the DARKER pressed fill, not reuse OnAccent — a dim
-        // accent (steel) may need to flip to white.
-        var onAccentPressed = PickReadableForeground(pressed);
+        var onAccent = EnsureReadableForeground(primary);
+        // Each button state paints its own fill, so each state gets its own AA-grade label: the
+        // hovered fill is lighter than the resting one and the resting label does not survive the
+        // trip (review 2026-11-29 M-10). CON-1 keeps the pressed flip for dim accents.
+        var onAccentHover = EnsureReadableForeground(hover);
+        var onAccentPressed = EnsureReadableForeground(pressed);
 
         // Background room tones (docs/Theme_Preset_Differences.md): the dial also reaches the letterbox framing
         // the video and the window background, as faint tints — 0 keeps them accent-free (pure
@@ -223,13 +258,23 @@ public static class ThemeColors
         var appBackground = ParseColor(preset.Palette.AppBackground);
         var letterbox = Mix(Colors.Black, primary, LetterboxMixCeiling * reach);
         var backgroundWash = Mix(appBackground, primary, BackgroundWashMixCeiling * reach);
+
+        // Text-safe accent (review 2026-11-29 M-11): AccentPrimary as SMALL text needs 4.5:1, not the
+        // 3:1 presentation floor, and it is painted on several surfaces — the title tint ("• Pinned"),
+        // the subtle-washed chip/badge backgrounds, and the raised combo item. Lift the requested
+        // accent until it clears AA on every one of them; the fill tokens above stay untouched.
+        var accentText = requested;
+        accentText = EnsureContrast(accentText, shellTint, 4.5);
+        accentText = EnsureContrast(accentText, CompositeOver(subtle, surfaceBase), 4.5);
+        accentText = EnsureContrast(accentText, CompositeOver(subtle, appBackground), 4.5);
+        accentText = EnsureContrast(accentText, surfaceRaised, 4.5);
         // The active-profile popout edge: the Border tone alpha-scaled by the dial, so 0 keeps the
         // popout chrome-free and 100 draws the full identity line.
         var popoutEdge = WithAlpha(border, (byte)Math.Round(0xFF * reach));
 
         return new DerivedAccentSet(
             primary, hover, pressed, muted, border, subtle, glow, shellTint, chromeGlyph,
-            onAccent, onAccentPressed, letterbox, backgroundWash, popoutEdge);
+            onAccent, onAccentHover, onAccentPressed, accentText, letterbox, backgroundWash, popoutEdge);
     }
 }
 
@@ -262,7 +307,12 @@ public sealed record DerivedAccentSet(
     /// <summary>Toolbar glyph color: ordinary text at accent intensity 0, the full accent from 50 up.</summary>
     Color ChromeGlyph,
     Color OnAccent,
+    /// <summary>Hovered accent-button label: picked for the lighter hover fill (review 2026-11-29 M-10).</summary>
+    Color OnAccentHover,
     Color OnAccentPressed,
+    /// <summary>Text-safe accent for small text (the "• Pinned" hint, chip/badge/combo labels): the requested
+    /// accent lifted to WCAG AA 4.5:1 on every surface it is painted on (review 2026-11-29 M-11).</summary>
+    Color AccentText,
     /// <summary>Near-black room tint framing the video (docs/Theme_Preset_Differences.md); pure black at intensity 0.</summary>
     Color Letterbox,
     /// <summary>The window background washed faintly toward the accent; the flat palette value at intensity 0.</summary>

@@ -448,5 +448,150 @@ public class ThemeColorsTests
         }
     }
 
+    // --- review 2026-11-29 (M-10 / M-11, §3.2): contrast gates for accent-as-text and state labels ---
+
+    /// <summary>
+    /// The toolbar glyphs are painted on the title-bar gradient, whose lightest point is the tint
+    /// itself (the gradient start). Checking them against SurfaceHover — a different surface — let
+    /// Steel blue, Crimson and Steel fall to 2.35–2.78:1 at full intensity. The gate is the tint.
+    /// </summary>
+    [Theory]
+    [InlineData("sharp-dark")]
+    [InlineData("minimal")]
+    [InlineData("soft-glass")]
+    public void Toolbar_glyphs_meet_3_to_1_on_the_title_tint_for_every_shipped_accent(string presetId)
+    {
+        var preset = ThemeCatalog.PresetFor(presetId);
+
+        foreach (var option in ThemeCatalog.AccentOptions)
+        {
+            for (var intensity = 0; intensity <= 100; intensity++)
+            {
+                var set = ThemeColors.DeriveAccentSet(option.HexColor, preset, intensity);
+                var ratio = ThemeColors.ContrastRatio(set.ChromeGlyph, set.ShellTint);
+                Assert.True(ratio >= 3.0,
+                    $"{presetId}/{option.DisplayName} @ intensity {intensity}: glyph on the title tint is only {ratio:F2}:1.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Each accent-button state paints its own fill, so each state gets its own label: the hovered
+    /// fill is lighter than the resting one and the resting label does not survive the trip. Pinned
+    /// for every shipped accent (the shipped set must clear WCAG AA 4.5:1 outright).
+    /// </summary>
+    [Theory]
+    [InlineData("sharp-dark")]
+    [InlineData("minimal")]
+    [InlineData("soft-glass")]
+    public void Accent_button_labels_meet_AA_on_their_own_fills_for_every_shipped_accent(string presetId)
+    {
+        var preset = ThemeCatalog.PresetFor(presetId);
+
+        foreach (var option in ThemeCatalog.AccentOptions)
+        {
+            var set = ThemeColors.DeriveAccentSet(option.HexColor, preset);
+            Assert.True(ThemeColors.ContrastRatio(set.OnAccent, set.Primary) >= 4.5,
+                $"{presetId}/{option.DisplayName}: resting label is only {ThemeColors.ContrastRatio(set.OnAccent, set.Primary):F2}:1.");
+            Assert.True(ThemeColors.ContrastRatio(set.OnAccentHover, set.Hover) >= 4.5,
+                $"{presetId}/{option.DisplayName}: hovered label is only {ThemeColors.ContrastRatio(set.OnAccentHover, set.Hover):F2}:1.");
+            Assert.True(ThemeColors.ContrastRatio(set.OnAccentPressed, set.Pressed) >= 4.5,
+                $"{presetId}/{option.DisplayName}: pressed label is only {ThemeColors.ContrastRatio(set.OnAccentPressed, set.Pressed):F2}:1.");
+        }
+    }
+
+    /// <summary>
+    /// The same hovered-label guarantee over the full custom-accent sweep (the grid the review
+    /// tool uses). With the label picked per fill and the black/white poles as the floor, no
+    /// reachable accent can fall below 4.5:1 on hover.
+    /// </summary>
+    [Theory]
+    [InlineData("sharp-dark")]
+    [InlineData("minimal")]
+    [InlineData("soft-glass")]
+    public void Custom_accent_sweep_hovered_labels_never_fall_below_AA(string presetId)
+    {
+        var preset = ThemeCatalog.PresetFor(presetId);
+        var failures = new List<string>();
+
+        for (var h = 0; h < 360; h += 15)
+        for (var s = 0.25; s <= 1.001; s += 0.25)
+        for (var v = 0.25; v <= 1.001; v += 0.25)
+        {
+            var c = ColorMath.HsvToRgb(h, s, v);
+            var set = ThemeColors.DeriveAccentSet($"#{c.R:X2}{c.G:X2}{c.B:X2}", preset);
+            var ratio = ThemeColors.ContrastRatio(set.OnAccentHover, set.Hover);
+            if (ratio < 4.5)
+                failures.Add($"#{c.R:X2}{c.G:X2}{c.B:X2}: {ratio:F2}:1");
+        }
+
+        Assert.False(failures.Count > 0,
+            $"{presetId}: {failures.Count} custom accents below 4.5:1 on hover — first: {failures.FirstOrDefault()}");
+    }
+
+    /// <summary>
+    /// Accent-as-small-text token: the placeholder badge (subtle over SurfaceBase), the checked
+    /// Settings chip (subtle over the window background), the selected combo item (SurfaceRaised)
+    /// and the "• Pinned" hint (the title tint) all need 4.5:1 from ONE derived token, at the
+    /// default intensity and at full reach where the tint is deepest.
+    /// </summary>
+    [Theory]
+    [InlineData("sharp-dark")]
+    [InlineData("minimal")]
+    [InlineData("soft-glass")]
+    public void Accent_text_token_meets_AA_on_every_small_text_surface(string presetId)
+    {
+        var preset = ThemeCatalog.PresetFor(presetId);
+        var surfaceBase = ThemeColors.ParseColor(preset.Palette.SurfaceBase);
+        var appBackground = ThemeColors.ParseColor(preset.Palette.AppBackground);
+        var surfaceRaised = ThemeColors.ParseColor(preset.Palette.SurfaceRaised);
+
+        foreach (var option in ThemeCatalog.AccentOptions)
+        {
+            foreach (var intensity in new[] { 50, 100 })
+            {
+                var set = ThemeColors.DeriveAccentSet(option.HexColor, preset, intensity);
+                var surfaces = new (string Name, Color Color)[]
+                {
+                    ("the title tint", set.ShellTint),
+                    ("the placeholder badge", ThemeColors.CompositeOver(set.Subtle, surfaceBase)),
+                    ("the checked chip", ThemeColors.CompositeOver(set.Subtle, appBackground)),
+                    ("the selected combo item", surfaceRaised),
+                };
+                foreach (var (name, surface) in surfaces)
+                {
+                    var ratio = ThemeColors.ContrastRatio(set.AccentText, surface);
+                    Assert.True(ratio >= 4.5,
+                        $"{presetId}/{option.DisplayName} @ {intensity}: AccentText on {name} is only {ratio:F2}:1.");
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void CompositeOver_matches_srgb_alpha_compositing_endpoints()
+    {
+        var red = Color.FromRgb(255, 0, 0);
+        Assert.Equal(red, ThemeColors.CompositeOver(red, Colors.Black));   // opaque src wins
+        Assert.Equal(Colors.Black, ThemeColors.CompositeOver(
+            ThemeColors.WithAlpha(red, 0), Colors.Black));                 // transparent src is a no-op
+        // 50% white over black is the exact sRGB midpoint.
+        Assert.Equal(Color.FromRgb(128, 128, 128),
+            ThemeColors.CompositeOver(ThemeColors.WithAlpha(Colors.White, 128), Colors.Black));
+    }
+
+    [Fact]
+    public void EnsureReadableForeground_returns_at_least_AA_or_the_best_pole()
+    {
+        // Every fill has one pole at >= ~4.58:1, so the text-grade pick can always reach 4.5:1 —
+        // including the mid-tone dead zone where the theme's dark foreground candidate fails.
+        foreach (var fill in new[] { "#00D4FF", "#4A8FAB", "#787878", "#E45D75", "#0B0E11", "#FFFFFF", "#000000" })
+        {
+            var label = ThemeColors.EnsureReadableForeground(ThemeColors.ParseColor(fill));
+            Assert.True(ThemeColors.ContrastRatio(label, ThemeColors.ParseColor(fill)) >= 4.5,
+                $"{fill}: label is only {ThemeColors.ContrastRatio(label, ThemeColors.ParseColor(fill)):F2}:1.");
+        }
+    }
+
     private static string Hex(Color color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";
 }

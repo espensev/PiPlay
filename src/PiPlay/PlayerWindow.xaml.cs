@@ -1623,6 +1623,9 @@ public partial class PlayerWindow : Window
     private void HideControls()
     {
         if (_focusedSurfaceActive) return;
+        // Keyboard focus inside the strip wins over auto-hide (review §4 row A4): collapsing the
+        // row mid-keystroke yanks both the visual and the hit-testing out from under the user.
+        if (KeyboardFocusWithinChromeStrip()) return;
         if (!_controlsVisible) return;
         _controlsVisible = false;
         // Drop hit-testing only once fully faded so a hidden strip can't swallow clicks (Q-8).
@@ -1634,6 +1637,7 @@ public partial class PlayerWindow : Window
     private void OnHideFadeCompleted()
     {
         if (_controlsVisible) return;   // re-shown mid-fade: leave it interactive
+        if (KeyboardFocusWithinChromeStrip()) return;   // focus moved in mid-fade: keep it interactive
         ChromeStrip.IsHitTestVisible = false;
         // Strip auto-hide (Phase 4): once fully faded, also height-collapse so the video fills
         // the window; the top-edge hover band or any reveal path restores the row.
@@ -1642,6 +1646,11 @@ public partial class PlayerWindow : Window
         UpdatePlayerResizeInset();
         UpdatePlayerCanvasBackground();
     }
+
+    /// <summary>True while keyboard focus sits on any element inside the compact strip (review
+    /// §4 row A4): the strip must not collapse or stop taking input out from under that focus.</summary>
+    private bool KeyboardFocusWithinChromeStrip() =>
+        Keyboard.FocusedElement is DependencyObject focused && ChromeStrip.IsAncestorOf(focused);
 
     private void AnimateStripOpacity(double to, Action? onCompleted = null)
     {

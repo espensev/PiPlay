@@ -54,7 +54,13 @@
        hand-edit; take the value the derivation produces. -->
   <Color x:Key="AccentChromeGlyphColor">#FF2BAED0</Color>
   <Color x:Key="OnAccentColor">#FF06141A</Color>
+  <!-- New tokens (review 2026-11-29): the hovered label picked for the hover fill, the AA-grade
+       AccentText for accent-as-small-text, and the label picked for the Danger fill. Like the seeds
+       above, these ARE the derived defaults — pinned by the XamlInvariantTests seed gate. -->
+  <Color x:Key="OnAccentHoverColor">#FF06141A</Color>
+  <Color x:Key="AccentTextColor">#FF2BAED0</Color>
   <Color x:Key="OnAccentPressedColor">#FF06141A</Color>
+  <Color x:Key="OnDangerColor">#FF06141A</Color>
   <!-- Background room tones (docs/Theme_Preset_Differences.md) at the default accent intensity (50): the video
        letterbox and the washed window background. Same rule as the glyph seed above: the values
        ARE the derived defaults (pinned by the same XamlInvariantTests seed gate) — do not
@@ -92,7 +98,10 @@
   <SolidColorBrush x:Key="AccentShellTint" Color="{StaticResource AccentShellTintColor}" />
   <SolidColorBrush x:Key="AccentChromeGlyph" Color="{StaticResource AccentChromeGlyphColor}" />
   <SolidColorBrush x:Key="OnAccent" Color="{StaticResource OnAccentColor}" />
+  <SolidColorBrush x:Key="OnAccentHover" Color="{StaticResource OnAccentHoverColor}" />
   <SolidColorBrush x:Key="OnAccentPressed" Color="{StaticResource OnAccentPressedColor}" />
+  <SolidColorBrush x:Key="AccentText" Color="{StaticResource AccentTextColor}" />
+  <SolidColorBrush x:Key="OnDanger" Color="{StaticResource OnDangerColor}" />
   <SolidColorBrush x:Key="AccentLetterbox" Color="{StaticResource AccentLetterboxColor}" />
   <SolidColorBrush x:Key="AppBackgroundWash" Color="{StaticResource AppBackgroundWashColor}" />
   <SolidColorBrush x:Key="PopoutAccentEdge" Color="{StaticResource PopoutAccentEdgeColor}" />
