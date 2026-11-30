@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:PiPlay.Controls"
         Title="PiPlay settings"
-        Width="540" Height="620" MinHeight="360"
+        Width="540" Height="720" MinHeight="360"
         WindowStyle="None"
         ResizeMode="NoResize"
         AllowsTransparency="False"
@@ -113,10 +113,12 @@
                 HorizontalAlignment="Right" Margin="0,0,5,0" Click="CloseButton_Click" />
       </Grid>
 
-      <!-- Segmented 3-tab inspector strip -->
+      <!-- Segmented 3-tab inspector strip. "Reset to theme defaults" lives at the right end of the
+           strip because it resets settings that sit on several tabs (review M-8/M-9). -->
       <Border Grid.Row="1" Background="{DynamicResource SurfaceBase}"
               BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1"
-              Padding="20,6,20,10">
+              Padding="20,6,20,8">
+        <StackPanel>
         <Grid>
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" />
@@ -124,20 +126,33 @@
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="6" />
             <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="12" />
+            <ColumnDefinition Width="Auto" />
           </Grid.ColumnDefinitions>
           <ToggleButton x:Name="AppearanceTabButton" Grid.Column="0" Style="{StaticResource PresetToggle}"
                         Margin="0" IsChecked="True" Content="Appearance" Checked="SettingsTab_Checked" Tag="appearance"
-                        ToolTip="Theme, accent color, reach, and corners"
+                        ToolTip="Theme, accent color, intensity, and corners"
                         AutomationProperties.Name="Appearance tab" />
           <ToggleButton x:Name="StageTabButton" Grid.Column="2" Style="{StaticResource PresetToggle}"
                         Margin="0" Content="Popout &amp; Stage" Checked="SettingsTab_Checked" Tag="stage"
-                        ToolTip="Popout presentation, auto-hide timing, and opacity"
+                        ToolTip="Popout presentation, hide delay, and opacity"
                         AutomationProperties.Name="Popout and Stage tab" />
           <ToggleButton x:Name="PrivacyTabButton" Grid.Column="4" Style="{StaticResource PresetToggle}"
                         Margin="0" Content="Privacy" Checked="SettingsTab_Checked" Tag="privacy"
                         ToolTip="Reset app settings or clear browser session data"
                         AutomationProperties.Name="Privacy tab" />
+          <Button x:Name="ResetPresetDefaultsButton" Grid.Column="6" Style="{StaticResource DarkButton}"
+                  Content="Reset to preset" Click="ResetPresetDefaultsButton_Click"
+                  ToolTip="Resets accent, intensity, corners, hide delay, top-bar auto-hide and opacity to the selected theme's defaults"
+                  AutomationProperties.Name="Reset to theme defaults: accent, intensity, corners, hide delay, top-bar auto-hide and opacity" />
         </Grid>
+        <!-- Whole-dialog preview contract (review M-8/L-22): one line under the tab strip instead of
+             a hint buried under the Appearance "Theme" label. -->
+        <TextBlock x:Name="ThemeHintText"
+                   Text="Changes preview live. Done keeps them; closing Settings undoes them."
+                   TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}"
+                   Margin="0,8,0,2" />
+        </StackPanel>
       </Border>
 
       <ScrollViewer x:Name="SettingsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto"
@@ -147,29 +162,10 @@
 
         <StackPanel x:Name="AppearanceSectionPanel">
         <!-- Appearance (overhaul Task 10): one theme preset + one shared accent replace the separate
-             Pin/Fade color swatches. The accent drives Source Pin, Popout Pin, and Popout Fade. -->
-        <Grid Margin="0,0,0,10">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="Auto" />
-          </Grid.ColumnDefinitions>
-          <TextBlock x:Name="AppearanceSectionHeader" Text="Appearance"
-                     FontFamily="Segoe UI Variable Display, Segoe UI"
-                     FontSize="16" FontWeight="SemiBold"
-                     Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
-          <Button x:Name="ResetPresetDefaultsButton" Grid.Column="1" Style="{StaticResource DarkButton}"
-                  Content="Reset to preset" Click="ResetPresetDefaultsButton_Click"
-                  ToolTip="Reset corners, intensity, fade delay, and opacity overrides to the active preset defaults"
-                  AutomationProperties.Name="Reset appearance overrides to preset defaults" />
-        </Grid>
-
+             Pin/Fade color swatches. The accent drives Source Pin, Popout Pin, and Popout Fade.
+             No header row: it repeated the tab label (review M-8). -->
         <TextBlock Text="Theme" FontSize="12" Foreground="{DynamicResource TextSecondary}"
                    Margin="0,0,0,6" />
-        <!-- Accent previews live; Done commits while the title-bar close dismisses. -->
-        <TextBlock x:Name="ThemeHintText"
-                   Text="Presets, accent, corners, and opacity preview live; Done keeps the changes."
-                   TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}"
-                   Margin="0,0,0,8" />
         <Grid Margin="0,0,0,14">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" />
@@ -220,7 +216,7 @@
                    Margin="0,0,0,6" />
         <TextBlock x:Name="AccentTargetText" FontSize="12" Foreground="{DynamicResource TextSecondary}"
                    TextWrapping="Wrap" Margin="0,0,0,8" />
-        <controls:AccentColorPicker x:Name="AccentPicker" Margin="0,0,0,12"
+        <controls:AccentColorPicker x:Name="AccentPicker" Margin="0,0,0,8"
                                     ToolTip="Choose the app accent color"
                                     AutomationProperties.Name="Accent color picker" />
 
@@ -271,20 +267,6 @@
                         AutomationProperties.Name="Round corners" />
         </StackPanel>
 
-        <!-- Focused is a Popout PRESENTATION. It keeps the Normal watch page, expands the player
-             without cropping, and adds optional overlay controls.
-             The preference affects new popouts only. -->
-        <TextBlock Text="Popout presentation" FontSize="12" Foreground="{DynamicResource TextSecondary}"
-                   Margin="0,0,0,6" />
-        <ToggleButton x:Name="FocusedOverlayToggle" Style="{StaticResource PresetToggle}"
-                      MinWidth="150" HorizontalAlignment="Left"
-                      Content="Focused overlay"
-                      Checked="FocusedOverlayToggle_CheckedChanged" Unchecked="FocusedOverlayToggle_CheckedChanged"
-                      ToolTip="For new popouts, fill the window with the complete video and show media controls over it"
-                      AutomationProperties.Name="Use Focused overlay for new popouts" />
-        <TextBlock Text="Fills new Popouts with the complete video without cropping and adds overlay controls."
-                   TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}"
-                   Margin="0,6,0,4" />
         </StackPanel>
 
         <!-- Popout & Stage: fade/opacity/top-bar behavior tuning. -->
@@ -365,6 +347,26 @@
                       Checked="StripAutoHideToggle_CheckedChanged" Unchecked="StripAutoHideToggle_CheckedChanged"
                       ToolTip="Collapse the popout's top bar while idle so the video fills the window; hover the top edge to bring it back"
                       AutomationProperties.Name="Auto-hide popout top bar" />
+
+        <!-- Focused is a Popout PRESENTATION (moved here from Appearance, review M-8). It keeps the
+             Normal watch page, expands the player without cropping, and adds optional overlay
+             controls. The preference affects new popouts only. -->
+        <TextBlock Text="Popout presentation" FontSize="12" Foreground="{DynamicResource TextSecondary}"
+                   Margin="0,16,0,6" />
+        <ToggleButton x:Name="FocusedOverlayToggle" Style="{StaticResource PresetToggle}"
+                      MinWidth="150" HorizontalAlignment="Left"
+                      Content="Focused overlay"
+                      Checked="FocusedOverlayToggle_CheckedChanged" Unchecked="FocusedOverlayToggle_CheckedChanged"
+                      ToolTip="For new popouts, fill the window with the complete video and show media controls over it"
+                      AutomationProperties.Name="Use Focused overlay for new popouts" />
+        <TextBlock Text="Fills new Popouts with the complete video without cropping and adds overlay controls."
+                   TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}"
+                   Margin="0,6,0,4" />
+        <!-- M-6: Focused popouts have no top bar, so the strip controls above have nothing to act on. -->
+        <TextBlock x:Name="FocusedOverlayHintText"
+                   Text="Focused popouts show overlay controls instead of the top bar, so hide delay and top-bar auto-hide do not apply."
+                   TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}"
+                   Margin="0,6,0,4" Visibility="Collapsed" />
         </StackPanel>
 
         <!-- Privacy: distinct Reset app state vs Clear browser data wording/actions

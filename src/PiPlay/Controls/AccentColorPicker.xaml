@@ -112,7 +112,7 @@
       </ItemsControl.ItemTemplate>
     </ItemsControl>
 
-    <Grid x:Name="ReadabilityRow" MinHeight="28" Visibility="Hidden">
+    <Grid x:Name="ReadabilityRow" MinHeight="28" Visibility="Collapsed">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" />

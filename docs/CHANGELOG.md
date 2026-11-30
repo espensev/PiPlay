@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Settings fits on screen again: the dialog is taller and the Appearance tab no longer scrolls its accent slider, corner chips, and color picker below the fold on any theme. The Focused overlay default moved to the Popout tab where it belongs, and the reset button sits next to the tabs since it resets settings on several tabs.
+- One line under the Settings tabs now explains the whole dialog: changes preview live, Done keeps them, and closing Settings undoes them.
+- The blank row under the accent color picker is gone; it only takes space while a color warning is showing.
+- Clicking the theme card that is already selected no longer discards your adjustments.
+- The reset button's tooltip now states its full scope: accent, intensity, corners, hide delay, top-bar auto-hide and opacity.
+- With the Focused overlay chosen as the default, the hide-delay chips and the top-bar auto-hide switch are disabled with a note that Focused Popouts show overlay controls instead of a top bar.
 - Overwriting a profile by saving onto its name keeps its place in the list instead of moving it to the end.
 - Building PiPlay with no arguments now performs a plain build: it leaves the version stamps alone, stops no running copy, and prints the stage, configuration, stamp handling, process handling and output folders before doing anything. Publishing and releasing remain explicit stages.
 - A switched-on Pin button keeps its color while the pointer is over it.

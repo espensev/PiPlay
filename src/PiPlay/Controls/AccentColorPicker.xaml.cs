@@ -255,7 +255,8 @@ public partial class AccentColorPicker : UserControl
     {
         var changed = IsSelectedReadable != readable;
         SetValue(IsSelectedReadablePropertyKey, readable);
-        ReadabilityRow.Visibility = readable ? Visibility.Hidden : Visibility.Visible;
+        // Collapsed, not Hidden: Hidden kept 28 blank DIP reserved under the picker (review L-35).
+        ReadabilityRow.Visibility = readable ? Visibility.Collapsed : Visibility.Visible;
         ReadabilityWarning.Visibility = readable ? Visibility.Collapsed : Visibility.Visible;
         UseNearestReadableButton.Visibility = readable ? Visibility.Collapsed : Visibility.Visible;
         if (changed)

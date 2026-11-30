@@ -133,7 +133,7 @@ public class XamlInvariantTests
         {
             "SettingsScroll",
             "AppearanceTabButton", "StageTabButton", "PrivacyTabButton", "ResetPresetDefaultsButton",
-            "PrivacySectionHeader", "AppearanceSectionHeader", "AdvancedSectionHeader",
+            "PrivacySectionHeader", "AdvancedSectionHeader", "FocusedOverlayHintText",
             "ResetAppStateButton", "ResetDescriptionText",
             "ClearBrowserDataButton", "ClearDescriptionText", "CloseButton",
             "ThemeSharpDarkPreset", "ThemeMinimalPreset", "ThemeSoftGlassPreset",
@@ -157,14 +157,15 @@ public class XamlInvariantTests
         var scroll = doc.Descendants(XamlTestFiles.Pres + "ScrollViewer")
             .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "SettingsScroll");
 
-        // Every section header scrolls; Appearance and Advanced sit above Privacy.
+        // Every section header scrolls; Advanced sits above Privacy. Appearance has no header row
+        // of its own (review M-8: it repeated the tab label), so only two remain.
         var headers = scroll.Descendants()
             .Select(e => e.Attribute(XamlTestFiles.X + "Name")?.Value)
             .Where(n => n is not null && n.EndsWith("SectionHeader"))
             .ToArray();
         Assert.Equal(new[]
         {
-            "AppearanceSectionHeader", "AdvancedSectionHeader", "PrivacySectionHeader",
+            "AdvancedSectionHeader", "PrivacySectionHeader",
         }, headers);
 
         // The title bar must NOT scroll away (CloseButton stays reachable at any content height).
@@ -197,9 +198,16 @@ public class XamlInvariantTests
             .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "ThemeHintText")
             .Attribute("Text")?.Value;
 
-        Assert.Contains("Presets, accent, corners, and opacity preview live", hint);
-        Assert.Contains("Done keeps the changes", hint);
-        Assert.DoesNotContain("chips", hint, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Changes preview live", hint);
+        Assert.Contains("Done keeps them", hint);
+        Assert.Contains("closing Settings undoes them", hint);
+
+        // The hint is worded for the whole dialog and sits with the tab strip, outside the scroll
+        // (review M-8/L-22: it lived under the "Theme" label where only Appearance readers saw it).
+        var scroll = XamlTestFiles.Load("SettingsWindow.xaml").Descendants(XamlTestFiles.Pres + "ScrollViewer")
+            .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "SettingsScroll");
+        Assert.DoesNotContain(scroll.Descendants(),
+            e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "ThemeHintText");
     }
 
     [Fact]
@@ -442,11 +450,11 @@ public class XamlInvariantTests
     }
 
     [Theory]
-    [InlineData("CornerStyleThemeChip", "AppearanceSectionHeader", "AdvancedSectionHeader")] // Appearance owns corners
-    [InlineData("FocusedOverlayToggle", "AppearanceSectionHeader", "AdvancedSectionHeader")] // Appearance owns presentation
-    [InlineData("FadeDelayShortPreset", "AdvancedSectionHeader", null)]                   // Advanced owns fade delay
-    [InlineData("ActiveOpacitySlider", "AdvancedSectionHeader", null)]                    // Advanced owns opacity
-    [InlineData("StripAutoHideToggle", "AdvancedSectionHeader", null)]                    // Advanced owns auto-hide
+    [InlineData("CornerStyleThemeChip", "AccentPicker", "AdvancedSectionHeader")]        // Appearance owns corners
+    [InlineData("FocusedOverlayToggle", "StripAutoHideToggle", null)]                    // Popout owns presentation (M-8 move)
+    [InlineData("FadeDelayShortPreset", "AdvancedSectionHeader", null)]                   // Popout owns fade delay
+    [InlineData("ActiveOpacitySlider", "AdvancedSectionHeader", null)]                    // Popout owns opacity
+    [InlineData("StripAutoHideToggle", "AdvancedSectionHeader", null)]                    // Popout owns auto-hide
     public void Settings_controls_sit_under_their_section(string control, string after, string? before)
     {
         // Document order stands in for section membership: the sections share one StackPanel, so

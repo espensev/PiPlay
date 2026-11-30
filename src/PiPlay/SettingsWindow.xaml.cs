@@ -141,6 +141,7 @@ public partial class SettingsWindow : Window
         _seedingOpacitySliders = false;
         UpdateOpacityValueTexts();
         ApplyAppearanceSelections();
+        UpdateFocusedDependentControls();
 
         ResetDescriptionText.Text = PrivacyService.ResetDescription;
         ResetAppStateButton.Content = PrivacyService.ResetActionLabel;
@@ -235,6 +236,10 @@ public partial class SettingsWindow : Window
     {
         if (_seedingToggles) return;
         var previousPreset = ThemeCatalog.PresetFor(ThemeId);
+        var clickedPresetId = ThemeCatalog.NormalizeThemeId(((FrameworkElement)sender).Tag as string);
+        // M-9: a re-click of the already-selected card must not discard the user's overrides.
+        if (string.Equals(clickedPresetId, ThemeId, StringComparison.OrdinalIgnoreCase)) return;
+        ThemeId = clickedPresetId;
         ThemeId = ThemeCatalog.NormalizeThemeId(((FrameworkElement)sender).Tag as string);
         // An explicit preset selection adopts the preset's defaults (docs/Theme_Preset_Differences.md) — fade
         // delay, top-bar auto-hide, opacity levels, and theme-owned corners. The controls below
@@ -344,6 +349,18 @@ public partial class SettingsWindow : Window
         if (_seedingToggles) return;
         FocusedPresentation = FocusedOverlayToggle.IsChecked == true;
         AppearanceChanged = true;
+        UpdateFocusedDependentControls();
+    }
+
+    /// <summary>M-6: Focused popouts show overlay controls instead of a top bar, so the strip
+    /// controls (hide delay, top-bar auto-hide) cannot act while Focused is the default.</summary>
+    private void UpdateFocusedDependentControls()
+    {
+        FadeDelayShortPreset.IsEnabled = !FocusedPresentation;
+        FadeDelayNormalPreset.IsEnabled = !FocusedPresentation;
+        FadeDelayLongPreset.IsEnabled = !FocusedPresentation;
+        StripAutoHideToggle.IsEnabled = !FocusedPresentation;
+        FocusedOverlayHintText.Visibility = FocusedPresentation ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>The dialog's own native corner shape follows the pending theme/override selection.</summary>
