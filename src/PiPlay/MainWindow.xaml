@@ -167,12 +167,16 @@
 
         <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center"
                     WindowChrome.IsHitTestVisibleInChrome="True">
+          <!-- Checked/Unchecked, not Click: UI Automation's Toggle pattern sets IsChecked and
+               never raises Click (review M-1). Programmatic seeding is guarded in code-behind. -->
           <ToggleButton x:Name="PinToggle" Style="{StaticResource PinToggle}"
-                        Margin="4,0" Content="&#xE840;" Click="PinToggle_Click"
+                        Margin="4,0" Content="&#xE840;"
+                        Checked="PinToggle_CheckedChanged" Unchecked="PinToggle_CheckedChanged"
                         ToolTip="Pin Source Window on top" AutomationProperties.Name="Pin Source Window on top" />
 
           <ToggleButton x:Name="AutoToggle" Style="{StaticResource PinToggle}"
-                        Margin="4,0" Content="&#xE945;" Click="AutoToggle_Click"
+                        Margin="4,0" Content="&#xE945;"
+                        Checked="AutoToggle_CheckedChanged" Unchecked="AutoToggle_CheckedChanged"
                         ToolTip="Automatically pop out videos when playback starts"
                         AutomationProperties.Name="Auto popout" />
 

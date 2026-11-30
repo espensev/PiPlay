@@ -1449,7 +1449,6 @@ public class WpfRuntimeTests : IDisposable
         Assert.False(toggle.IsChecked);
 
         toggle.IsChecked = true;
-        toggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
 
         Assert.True(standard.FocusedPresentation);
         Assert.True(standard.AppearanceChanged);
@@ -1756,7 +1755,7 @@ public class WpfRuntimeTests : IDisposable
         Assert.Equal(DwmCornerMode.Round, WindowOpacityApplier.CornerModeForTests(hwnd));
         Assert.NotNull(WindowOpacityApplier.BorderColorSuppressedForTests(hwnd));
 
-        ((ToggleButton)w.FindName("CornerStyleSquareChip")!).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        ((ToggleButton)w.FindName("CornerStyleSquareChip")!).IsChecked = true;
         Assert.Equal(DwmCornerMode.Square, WindowOpacityApplier.CornerModeForTests(hwnd));
 
         w.Close();
@@ -2394,12 +2393,10 @@ public class WpfRuntimeTests : IDisposable
 
         var fade = (ToggleButton)w.FindName("FadeToggle")!;
         fade.IsChecked = false;
-        fade.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Assert.False(w.IsOpacityHoverPollRunningForTests);
         Assert.False(w.IsChromeStripCollapsedForTests);   // fade off pins the strip visible
 
         fade.IsChecked = true;
-        fade.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Assert.True(w.IsOpacityHoverPollRunningForTests);
 
         w.Close();
@@ -2419,7 +2416,6 @@ public class WpfRuntimeTests : IDisposable
         Assert.False(w.AppearanceChanged);   // seeding must not count as a user change
 
         toggle.IsChecked = true;
-        toggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Assert.True(w.StripAutoHide);
         Assert.True(w.AppearanceChanged);
     });

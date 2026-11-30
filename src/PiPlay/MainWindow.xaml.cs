@@ -224,6 +224,7 @@ public partial class MainWindow : Window
             core.NewWindowRequested += Core_NewWindowRequested;
             core.SourceChanged += Core_SourceChanged;
             core.HistoryChanged += (_, _) => UpdateSourceCommandAvailability();
+            core.ProcessFailed += (_, e) => HandleBrowserProcessFailed(e.ProcessFailedKind);
 
             _browserReady = true;
             UpdatePopoutActionState();
@@ -254,8 +255,24 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ShowRuntimeError(string message, bool isMissingRuntime = true)
+    /// <summary>
+    /// A WebView2 process failure AFTER startup (spec 15.4): route it through the same recovery
+    /// panel as initialization failures, so Source commands disable and Retry is offered instead
+    /// of an enabled toolbar whose commands fail through the generic unexpected-problem dialog.
+    /// </summary>
+    private void HandleBrowserProcessFailed(CoreWebView2ProcessFailedKind kind)
     {
+        if (_mainWindowClosing) return;
+        Log.Error($"WebView2 process failed ({kind}).");
+        ShowRuntimeError(
+            "PiPlay's browser component stopped unexpectedly.\n\nClick Retry to restart it, or close and reopen PiPlay.",
+            isMissingRuntime: false);
+    }
+
+    internal void HandleBrowserProcessFailedForTests() =>
+        HandleBrowserProcessFailed(CoreWebView2ProcessFailedKind.BrowserProcessExited);
+
+    private void ShowRuntimeError(string message, bool isMissingRuntime = true)    {
         _browserReady = false;
         UpdateAutoDetector();
         if (_pendingReturnReplay is not null || _returnInProgress)
@@ -606,9 +623,22 @@ public partial class MainWindow : Window
 
     // --- Pin / topmost (spec 6.3) ---
 
-    private void PinToggle_Click(object sender, RoutedEventArgs e)
+    // True while code seeds Pin/Auto IsChecked programmatically (ctor, popout suspension/restore,
+    // profile application). Those assignments must not run the user-action handlers (review M-1).
+    private bool _seedingSourceToggles;
+
+    private void SeedSourceToggleChecked(ToggleButton toggle, bool value)
     {
-        if (_sourcePinSuspendedForPopout) return;
+        _seedingSourceToggles = true;
+        toggle.IsChecked = value;
+        _seedingSourceToggles = false;
+    }
+
+    // Checked/Unchecked, not Click: every activation path (mouse, keyboard, UI Automation's
+    // Toggle pattern) changes IsChecked, and a mouse click fires exactly one of the two.
+    private void PinToggle_CheckedChanged(object sender, RoutedEventArgs e)
+    {
+        if (_seedingSourceToggles || _sourcePinSuspendedForPopout) return;
         ApplyTopmost(PinToggle.IsChecked == true);
         _settings.MainWindow.Topmost = Topmost;
         _settingsService.Save(_settings);
@@ -620,14 +650,14 @@ public partial class MainWindow : Window
         {
             _sourceTopmostBeforePopout = on;
             Topmost = false;
-            PinToggle.IsChecked = false;
+            SeedSourceToggleChecked(PinToggle, false);
             PinnedHint.Visibility = Visibility.Collapsed;
             UpdateSourcePinAffordance(false);
             return;
         }
 
         Topmost = on;
-        PinToggle.IsChecked = on;
+        SeedSourceToggleChecked(PinToggle, on);
         PinnedHint.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         UpdateSourcePinAffordance(on);
     }
@@ -639,7 +669,7 @@ public partial class MainWindow : Window
         _sourcePinSuspendedForPopout = true;
         PinToggle.IsEnabled = false;
         Topmost = false;
-        PinToggle.IsChecked = false;
+        SeedSourceToggleChecked(PinToggle, false);
         PinnedHint.Visibility = Visibility.Collapsed;
         UpdateSourcePinAffordance(false);
     }
@@ -676,6 +706,7 @@ public partial class MainWindow : Window
     }
 
     internal bool SavedSourceTopmostForTests => _settings.MainWindow.Topmost;
+    internal bool SavedAutoPopoutForTests => _settings.AutoPopout;
     internal void SuspendSourcePinForPopoutForTests() => SuspendSourcePinForPopout();
     internal void RestoreSourcePinAfterPopoutForTests() => RestoreSourcePinAfterPopout();
     internal void CaptureSourceTopmostPreferenceForCloseForTests() => CaptureSourceTopmostPreferenceForClose();
@@ -700,8 +731,9 @@ public partial class MainWindow : Window
 
     // --- Auto: auto-popout on playback (spec §6.1) ---
 
-    private void AutoToggle_Click(object sender, RoutedEventArgs e)
+    private void AutoToggle_CheckedChanged(object sender, RoutedEventArgs e)
     {
+        if (_seedingSourceToggles) return;
         var on = AutoToggle.IsChecked == true;
         _settings.AutoPopout = on;
         UpdateSourceAutoAffordance(on);
@@ -713,7 +745,7 @@ public partial class MainWindow : Window
     /// <summary>Reflect the Auto setting on the toolbar toggle (no side effects on the detector).</summary>
     private void ApplyAuto(bool on)
     {
-        AutoToggle.IsChecked = on;
+        SeedSourceToggleChecked(AutoToggle, on);
         UpdateSourceAutoAffordance(on);
     }
 

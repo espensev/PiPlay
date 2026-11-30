@@ -27,14 +27,12 @@ public class PlayerPinAffordanceTests : IDisposable
                 Assert.Equal("Pin popout on top", AutomationProperties.GetName(pin));
 
                 pin.IsChecked = true;
-                pin.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
 
                 Assert.True(window.Topmost);
                 Assert.Equal("Unpin popout from top", pin.ToolTip);
                 Assert.Equal("Unpin popout from top", AutomationProperties.GetName(pin));
 
                 pin.IsChecked = false;
-                pin.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
 
                 Assert.False(window.Topmost);
                 Assert.Equal("Pin popout on top", pin.ToolTip);

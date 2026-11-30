@@ -150,6 +150,8 @@ public partial class SettingsWindow : Window
         ClearDescriptionText.Text = PrivacyService.ClearDescription;
         ClearBrowserDataButton.Content = PrivacyService.ClearActionLabel;
 
+        _seedingToggles = false;   // ctor seeding complete; Checked/Unchecked act from here on
+
         SetClearBrowserDataAvailability(isBrowserReady, clearBrowserDataUnavailableHint);
     }
 
@@ -219,8 +221,22 @@ public partial class SettingsWindow : Window
         base.OnPreviewKeyDown(e);
     }
 
-    private void ThemePreset_Click(object sender, RoutedEventArgs e)
+    // True while code seeds toggle IsChecked values programmatically (ctor, preset adoption,
+    // ApplyAppearanceSelections). Those assignments must not run the user-action handlers
+    // (review M-1). Lives from construction until the ctor finishes its seeding, and is re-armed
+    // around every later programmatic selection refresh.
+    private bool _seedingToggles = true;
+
+    private void SeedToggleChecked(ToggleButton toggle, bool value)
     {
+        _seedingToggles = true;
+        toggle.IsChecked = value;
+        _seedingToggles = false;
+    }
+
+    private void ThemePreset_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_seedingToggles) return;
         var previousPreset = ThemeCatalog.PresetFor(ThemeId);
         ThemeId = ThemeCatalog.NormalizeThemeId(((FrameworkElement)sender).Tag as string);
         // An explicit preset selection adopts the preset's defaults (docs/Theme_Preset_Differences.md) — fade
@@ -241,7 +257,7 @@ public partial class SettingsWindow : Window
         ActiveOpacityOverride = null;
         IdleOpacityOverride = null;
         AccentPicker.SelectedColor = AccentColor;
-        StripAutoHideToggle.IsChecked = StripAutoHide;
+        SeedToggleChecked(StripAutoHideToggle, StripAutoHide);
         _seedingOpacitySliders = true;
         ActiveOpacitySlider.Value = DisplayPercent(ConstantWindowOpacity);
         IdleOpacitySlider.Value = DisplayPercent(IdleWindowOpacity);
@@ -262,8 +278,9 @@ public partial class SettingsWindow : Window
         AccentPreviewChanged?.Invoke(AccentColor);
     }
 
-    private void CornerStyle_Click(object sender, RoutedEventArgs e)
+    private void CornerStyle_Checked(object sender, RoutedEventArgs e)
     {
+        if (_seedingToggles) return;
         CornerStyle = ThemeCatalog.NormalizeCornerStyle(((FrameworkElement)sender).Tag as string);
         AppearanceChanged = true;
         ApplyAppearanceSelections();
@@ -271,17 +288,20 @@ public partial class SettingsWindow : Window
         ThemePreviewChanged?.Invoke();
     }
 
-    private void SettingsTab_Click(object sender, RoutedEventArgs e)
+    private void SettingsTab_Checked(object sender, RoutedEventArgs e)
     {
+        if (_seedingToggles) return;
         var tab = (((FrameworkElement)sender).Tag as string) ?? "appearance";
         SelectSettingsTab(tab);
     }
 
     internal void SelectSettingsTab(string tab)
     {
-        AppearanceTabButton.IsChecked = tab == "appearance";
-        StageTabButton.IsChecked = tab == "stage";
-        PrivacyTabButton.IsChecked = tab == "privacy";
+        // Checked-only wiring (single-choice group): re-checking the sibling tabs is a programmatic
+        // selection refresh, guarded so it cannot recurse through their Checked handlers.
+        SeedToggleChecked(AppearanceTabButton, tab == "appearance");
+        SeedToggleChecked(StageTabButton, tab == "stage");
+        SeedToggleChecked(PrivacyTabButton, tab == "privacy");
 
         AppearanceSectionPanel.Visibility = tab == "appearance" ? Visibility.Visible : Visibility.Collapsed;
         AdvancedSectionPanel.Visibility = tab == "stage" ? Visibility.Visible : Visibility.Collapsed;
@@ -308,7 +328,7 @@ public partial class SettingsWindow : Window
         AccentIntensitySlider.Value = AccentIntensity;
         _seedingAccentIntensity = false;
         UpdateAccentIntensityValueText();
-        StripAutoHideToggle.IsChecked = StripAutoHide;
+        SeedToggleChecked(StripAutoHideToggle, StripAutoHide);
         _seedingOpacitySliders = true;
         ActiveOpacitySlider.Value = DisplayPercent(ConstantWindowOpacity);
         IdleOpacitySlider.Value = DisplayPercent(IdleWindowOpacity);
@@ -322,8 +342,9 @@ public partial class SettingsWindow : Window
         ThemePreviewChanged?.Invoke();
     }
 
-    private void FocusedOverlayToggle_Click(object sender, RoutedEventArgs e)
+    private void FocusedOverlayToggle_CheckedChanged(object sender, RoutedEventArgs e)
     {
+        if (_seedingToggles) return;
         FocusedPresentation = FocusedOverlayToggle.IsChecked == true;
         AppearanceChanged = true;
     }
@@ -338,8 +359,9 @@ public partial class SettingsWindow : Window
         WindowOpacityApplier.SetBorderColor(hwnd, suppress: true);   // P1 borderless: no Win11 DWM frame hairline
     }
 
-    private void FadeDelay_Click(object sender, RoutedEventArgs e)
+    private void FadeDelay_Checked(object sender, RoutedEventArgs e)
     {
+        if (_seedingToggles) return;
         var tag = ((FrameworkElement)sender).Tag as string;
         if (int.TryParse(tag, out var delay))
         {
@@ -349,8 +371,9 @@ public partial class SettingsWindow : Window
         ApplyAppearanceSelections();
     }
 
-    private void StripAutoHideToggle_Click(object sender, RoutedEventArgs e)
+    private void StripAutoHideToggle_CheckedChanged(object sender, RoutedEventArgs e)
     {
+        if (_seedingToggles) return;
         StripAutoHideOverride = StripAutoHideToggle.IsChecked == true;
         AppearanceChanged = true;
     }
@@ -425,10 +448,14 @@ public partial class SettingsWindow : Window
 
     private void ApplyAppearanceSelections()
     {
+        // Guarded: these are selection REFRESHES (ctor seeding, another chip in the same
+        // single-choice group acting). They must not re-run the Checked handlers (review M-1).
+        _seedingToggles = true;
         SelectByTag(ThemeId, ThemeSharpDarkPreset, ThemeMinimalPreset, ThemeSoftGlassPreset);
         SelectByTag(CornerStyle, CornerStyleThemeChip, CornerStyleSquareChip, CornerStyleSmallChip,
             CornerStyleRoundChip);
         SelectDelay(FadeIdleDelayMs, FadeDelayShortPreset, FadeDelayNormalPreset, FadeDelayLongPreset);
+        _seedingToggles = false;
     }
 
     private static void SelectByTag(string selected, params ToggleButton[] buttons)

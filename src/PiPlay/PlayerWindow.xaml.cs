@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
@@ -174,11 +175,11 @@ public partial class PlayerWindow : Window
         if (placement is null) WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
         Topmost = topmost;
-        PinToggle.IsChecked = topmost;
+        SeedToggleChecked(PinToggle, topmost);
         UpdatePinAffordance(topmost);
 
         _fadeEnabled = fadeEnabled;
-        FadeToggle.IsChecked = fadeEnabled;
+        SeedToggleChecked(FadeToggle, fadeEnabled);
         _returnState.FadeEnabled = fadeEnabled;
 
         _syncTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
@@ -431,10 +432,14 @@ public partial class PlayerWindow : Window
     {
         if (_closing) return;
         Topmost = topmost;
-        PinToggle.IsChecked = topmost;
+        SeedToggleChecked(PinToggle, topmost);
         UpdatePinAffordance(topmost);
         _returnState.Topmost = topmost;
-        SetFadeEnabled(fadeEnabled);
+        // The session Fade choice survives a retarget (review M-4): the resolved launch value may
+        // only turn Fade OFF (a profile's explicit saved override, CHANGELOG 0.15.1); it must
+        // never turn it back on behind the toggle the user turned off for this session. The
+        // return state keeps recording the value actually in effect via SetFadeEnabled.
+        if (!fadeEnabled) SetFadeEnabled(false);
         if (bounds is not null && new System.Windows.Interop.WindowInteropHelper(this).Handle != IntPtr.Zero)
         {
             var minWidth = PlaybackModePolicy.MinWidthFor(_mode);
@@ -703,8 +708,9 @@ public partial class PlayerWindow : Window
     private void SaveProfileButton_Click(object sender, RoutedEventArgs e) =>
         SaveProfileRequested?.Invoke(this, EventArgs.Empty);
 
-    private void PresentationToggle_Click(object sender, RoutedEventArgs e)
+    private void PresentationToggle_CheckedChanged(object sender, RoutedEventArgs e)
     {
+        if (_seedingToggleState) return;
         var next = PresentationToggle.IsChecked == true
             ? PopoutPresentation.Focused
             : PopoutPresentation.Standard;
@@ -764,7 +770,7 @@ public partial class PlayerWindow : Window
     private void UpdatePresentationAffordance()
     {
         var isFocused = _presentation == PopoutPresentation.Focused;
-        PresentationToggle.IsChecked = isFocused;
+        SeedToggleChecked(PresentationToggle, isFocused);
         var label = isFocused ? "Switch to Standard view" : "Switch to Focused overlay";
         PresentationToggle.ToolTip = label;
         System.Windows.Automation.AutomationProperties.SetName(PresentationToggle, label);
@@ -785,8 +791,8 @@ public partial class PlayerWindow : Window
                 });
                 break;
             case PlayerShellProtocol.ActionPinToggle:
+                // The Checked/Unchecked handler owns the action now; the assignment drives it.
                 PinToggle.IsChecked = PinToggle.IsChecked != true;
-                ApplyTopmostFromToggle();
                 break;
             case PlayerShellProtocol.ActionFullscreenToggle:
                 ToggleExpandedState();
@@ -997,7 +1003,24 @@ public partial class PlayerWindow : Window
 
     // --- Chrome ---
 
-    private void PinToggle_Click(object sender, RoutedEventArgs e) => ApplyTopmostFromToggle();
+    // True while code seeds a toggle's IsChecked programmatically (ctor, retarget, affordance
+    // refresh). Those assignments must not run the user-action handlers (review M-1).
+    private bool _seedingToggleState;
+
+    private void SeedToggleChecked(ToggleButton toggle, bool value)
+    {
+        _seedingToggleState = true;
+        toggle.IsChecked = value;
+        _seedingToggleState = false;
+    }
+
+    // Checked/Unchecked, not Click: every activation path (mouse, keyboard, UI Automation's
+    // Toggle pattern) changes IsChecked, and a mouse click fires exactly one of the two.
+    private void PinToggle_CheckedChanged(object sender, RoutedEventArgs e)
+    {
+        if (_seedingToggleState) return;
+        ApplyTopmostFromToggle();
+    }
 
     private void ApplyTopmostFromToggle()
     {
@@ -1136,12 +1159,16 @@ public partial class PlayerWindow : Window
     private void SettingsButton_Click(object sender, RoutedEventArgs e) =>
         SettingsRequested?.Invoke(this, EventArgs.Empty);
 
-    private void FadeToggle_Click(object sender, RoutedEventArgs e) => SetFadeEnabled(FadeToggle.IsChecked == true);
+    private void FadeToggle_CheckedChanged(object sender, RoutedEventArgs e)
+    {
+        if (_seedingToggleState) return;
+        SetFadeEnabled(FadeToggle.IsChecked == true);
+    }
 
     private void SetFadeEnabled(bool enabled)
     {
         _fadeEnabled = enabled;
-        FadeToggle.IsChecked = enabled;
+        SeedToggleChecked(FadeToggle, enabled);
         _returnState.FadeEnabled = _fadeEnabled;
         ApplyFadeState();
         RefreshFocusedSurfaceAppearance();
@@ -1241,6 +1268,13 @@ public partial class PlayerWindow : Window
             : ThemeColors.ContrastBrush(accentColor, surface.Color);
     }
 
+    /// <summary>True when the effective idle opacity is a step below the active level, so the
+    /// window has an idle dip to ease to. Independent of <see cref="_fadeEnabled"/> (review M-4):
+    /// only the strip's own hide is gated by the Fade toggle.</summary>
+    private bool HasIdleOpacityDip() =>
+        WindowOpacityPolicy.Effective(isIdle: true, _constantWindowOpacity, _idleWindowOpacity)
+            < WindowOpacityPolicy.Effective(isIdle: false, _constantWindowOpacity, _idleWindowOpacity);
+
     /// <summary>Reset the fade lifecycle to match <see cref="_fadeEnabled"/>: either show-and-arm or pin visible.</summary>
     private void ApplyFadeState()
     {
@@ -1251,10 +1285,13 @@ public partial class PlayerWindow : Window
         }
         else
         {
-            _idleTimer.Stop();
             _pointerLeaveTimer.Stop();
             ShowControls(); // disabling fade restores the MVP "always visible" behavior immediately
-            ExitWindowOpacityIdle(); // no idle source while fade is off, so no idle opacity either
+            ExitWindowOpacityIdle();
+            // Fade off keeps the idle timer armed for whole-window opacity only (review M-4): with a
+            // dip configured, the window still eases to the idle level after inactivity.
+            if (HasIdleOpacityDip()) RestartIdleTimer();
+            else _idleTimer.Stop();
         }
         UpdateActivityProbe();   // the fade state is a probe input (strip auto-hide gates on it)
     }
@@ -1263,9 +1300,15 @@ public partial class PlayerWindow : Window
     {
         _pointerLeaveTimer.Stop();
         ExitWindowOpacityIdle();
-        if (!_fadeEnabled) return;
-        ShowControls();
-        RestartIdleTimer();
+        if (_fadeEnabled)
+        {
+            ShowControls();
+            RestartIdleTimer();
+        }
+        else if (HasIdleOpacityDip())
+        {
+            RestartIdleTimer();   // opacity-only idleness keeps running with Fade off (review M-4)
+        }
     }
 
     private void ChromeStrip_MouseLeave(object sender, MouseEventArgs e) => SchedulePointerLeaveHide();
@@ -1330,6 +1373,11 @@ public partial class PlayerWindow : Window
             // spec 7.1–7.3).
             EnterWindowOpacityIdle();
         }
+        else if (!_fadeEnabled && HasIdleOpacityDip())
+        {
+            // Fade off: the strip stays visible, but a configured idle dip still eases in (M-4).
+            EnterWindowOpacityIdle();
+        }
         else if (_fadeEnabled)
         {
             // Something is still holding controls up (pointer over the strip / mid-drag); re-arm.
@@ -1348,6 +1396,9 @@ public partial class PlayerWindow : Window
     internal void SetPresentationForTests(PopoutPresentation presentation) => _ = SetPresentationAsync(presentation);
     internal void EnterWindowOpacityIdleForTests() => EnterWindowOpacityIdle();
     internal void OnUserActivityForTests() => OnUserActivity();
+    internal void TriggerIdleTickForTests() => IdleTimer_Tick(null, EventArgs.Empty);
+    internal bool FadeEnabledForTests => _fadeEnabled;
+    internal bool ReturnFadeEnabledForTests => _returnState.FadeEnabled;
 
     /// <summary>Live re-apply seam, called by MainWindow for settings changes and the dialog's
     /// live preview (mirrors <see cref="ApplyAppearance"/>). The preview passes
@@ -1355,8 +1406,18 @@ public partial class PlayerWindow : Window
     /// animation on every tick would stair-step — the drag itself is the animation.</summary>
     internal void ApplyWindowOpacity(double constantOpacity, double idleOpacity, bool animate = true)
     {
-        _constantWindowOpacity = WindowOpacityPolicy.Normalize(constantOpacity);
-        _idleWindowOpacity = WindowOpacityPolicy.Normalize(idleOpacity);
+        var constant = WindowOpacityPolicy.Normalize(constantOpacity);
+        var idle = WindowOpacityPolicy.Normalize(idleOpacity);
+        var activePreview = !animate && constant != _constantWindowOpacity;   // the "In use" slider drag
+        _constantWindowOpacity = constant;
+        _idleWindowOpacity = idle;
+        if (activePreview && _windowOpacityIdle)
+        {
+            // Previewing a new ACTIVE level must be visible on an idle Popout too (review M-4):
+            // leaving idle is enough; normal activity logic re-arms idleness afterwards.
+            ExitWindowOpacityIdle();
+            if (_fadeEnabled || HasIdleOpacityDip()) RestartIdleTimer();
+        }
         ApplyWindowOpacityToHwnd(animate);
     }
 
@@ -1431,7 +1492,7 @@ public partial class PlayerWindow : Window
         // Movement has settled: classify snap/work-area geometry once and clear/apply the custom
         // region as needed. SizeChanged kept an existing floating region fitted during resize.
         ApplyCornerModeToHwnd(applyDwmAttributes: false);
-        if (_fadeEnabled) RestartIdleTimer();
+        if (_fadeEnabled || HasIdleOpacityDip()) RestartIdleTimer();
     }
 
     // Headless WPF seam: exercise the guarded queued handoff without entering a native modal loop.

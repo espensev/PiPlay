@@ -124,15 +124,15 @@
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
           <ToggleButton x:Name="AppearanceTabButton" Grid.Column="0" Style="{StaticResource PresetToggle}"
-                        Margin="0" IsChecked="True" Content="Appearance" Click="SettingsTab_Click" Tag="appearance"
+                        Margin="0" IsChecked="True" Content="Appearance" Checked="SettingsTab_Checked" Tag="appearance"
                         ToolTip="Theme, accent color, reach, and corners"
                         AutomationProperties.Name="Appearance tab" />
           <ToggleButton x:Name="StageTabButton" Grid.Column="2" Style="{StaticResource PresetToggle}"
-                        Margin="0" Content="Popout &amp; Stage" Click="SettingsTab_Click" Tag="stage"
+                        Margin="0" Content="Popout &amp; Stage" Checked="SettingsTab_Checked" Tag="stage"
                         ToolTip="Popout presentation, auto-hide timing, and opacity"
                         AutomationProperties.Name="Popout and Stage tab" />
           <ToggleButton x:Name="PrivacyTabButton" Grid.Column="4" Style="{StaticResource PresetToggle}"
-                        Margin="0" Content="Privacy" Click="SettingsTab_Click" Tag="privacy"
+                        Margin="0" Content="Privacy" Checked="SettingsTab_Checked" Tag="privacy"
                         ToolTip="Reset app settings or clear browser session data"
                         AutomationProperties.Name="Privacy tab" />
         </Grid>
@@ -177,7 +177,7 @@
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
           <ToggleButton x:Name="ThemeSharpDarkPreset" Grid.Column="0" Style="{StaticResource ThemeCardToggle}"
-                        Background="#0B0E12" Tag="sharp-dark" Click="ThemePreset_Click"
+                        Background="#0B0E12" Tag="sharp-dark" Checked="ThemePreset_Checked"
                         ToolTip="Crisp, compact, and fully opaque"
                         AutomationProperties.Name="Sharp Dark theme — crisp and opaque">
             <StackPanel>
@@ -189,7 +189,7 @@
             </StackPanel>
           </ToggleButton>
           <ToggleButton x:Name="ThemeMinimalPreset" Grid.Column="2" Style="{StaticResource ThemeCardToggle}"
-                        Background="#1B1510" Tag="minimal" Click="ThemePreset_Click"
+                        Background="#1B1510" Tag="minimal" Checked="ThemePreset_Checked"
                         ToolTip="Quiet, warm, and lightly translucent"
                         AutomationProperties.Name="Minimal theme — quiet and warm">
             <StackPanel>
@@ -201,7 +201,7 @@
             </StackPanel>
           </ToggleButton>
           <ToggleButton x:Name="ThemeSoftGlassPreset" Grid.Column="4" Style="{StaticResource ThemeCardToggle}"
-                        Background="#0E1726" Tag="soft-glass" Click="ThemePreset_Click"
+                        Background="#0E1726" Tag="soft-glass" Checked="ThemePreset_Checked"
                         ToolTip="Airy, cool, and visibly translucent"
                         AutomationProperties.Name="Soft Glass theme — airy and translucent">
             <StackPanel>
@@ -252,19 +252,19 @@
                    Margin="0,0,0,6" />
         <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
           <ToggleButton x:Name="CornerStyleThemeChip" Style="{StaticResource PresetToggle}"
-                        MinWidth="60" Content="Theme" Tag="theme" Click="CornerStyle_Click"
+                        MinWidth="60" Content="Theme" Tag="theme" Checked="CornerStyle_Checked"
                         ToolTip="Corners follow the selected theme"
                         AutomationProperties.Name="Corners follow theme" />
           <ToggleButton x:Name="CornerStyleSquareChip" Style="{StaticResource PresetToggle}"
-                        MinWidth="60" Content="Square" Tag="square" Click="CornerStyle_Click"
+                        MinWidth="60" Content="Square" Tag="square" Checked="CornerStyle_Checked"
                         ToolTip="Square corners everywhere"
                         AutomationProperties.Name="Square corners" />
           <ToggleButton x:Name="CornerStyleSmallChip" Style="{StaticResource PresetToggle}"
-                        MinWidth="60" Content="Small" Tag="small" Click="CornerStyle_Click"
+                        MinWidth="60" Content="Small" Tag="small" Checked="CornerStyle_Checked"
                         ToolTip="Small, sharp corner rounding"
                         AutomationProperties.Name="Small corners" />
           <ToggleButton x:Name="CornerStyleRoundChip" Style="{StaticResource PresetToggle}"
-                        MinWidth="60" Content="Round" Tag="round" Click="CornerStyle_Click"
+                        MinWidth="60" Content="Round" Tag="round" Checked="CornerStyle_Checked"
                         ToolTip="Large, round overlay-style corners"
                         AutomationProperties.Name="Round corners" />
         </StackPanel>
@@ -276,7 +276,8 @@
                    Margin="0,0,0,6" />
         <ToggleButton x:Name="FocusedOverlayToggle" Style="{StaticResource PresetToggle}"
                       MinWidth="150" HorizontalAlignment="Left"
-                      Content="Focused overlay" Click="FocusedOverlayToggle_Click"
+                      Content="Focused overlay"
+                      Checked="FocusedOverlayToggle_CheckedChanged" Unchecked="FocusedOverlayToggle_CheckedChanged"
                       ToolTip="For new popouts, fill the window with the complete video and show media controls over it"
                       AutomationProperties.Name="Use Focused overlay for new popouts" />
         <TextBlock Text="Fills new Popouts with the complete video without cropping and adds overlay controls."
@@ -301,15 +302,15 @@
                    Margin="0,0,0,8" />
         <StackPanel Orientation="Horizontal">
           <ToggleButton x:Name="FadeDelayShortPreset" Style="{StaticResource PresetToggle}"
-                        Content="Short (0.7s)" Tag="700" Click="FadeDelay_Click"
+                        Content="Short (0.7s)" Tag="700" Checked="FadeDelay_Checked"
                         ToolTip="Fade controls after 0.7 seconds"
                         AutomationProperties.Name="Fade delay Short" />
           <ToggleButton x:Name="FadeDelayNormalPreset" Style="{StaticResource PresetToggle}"
-                        Content="Normal (1.2s)" Tag="1200" Click="FadeDelay_Click"
+                        Content="Normal (1.2s)" Tag="1200" Checked="FadeDelay_Checked"
                         ToolTip="Fade controls after 1.2 seconds"
                         AutomationProperties.Name="Fade delay Normal" />
           <ToggleButton x:Name="FadeDelayLongPreset" Style="{StaticResource PresetToggle}"
-                        Content="Long (2.2s)" Tag="2200" Click="FadeDelay_Click"
+                        Content="Long (2.2s)" Tag="2200" Checked="FadeDelay_Checked"
                         ToolTip="Fade controls after 2.2 seconds"
                         AutomationProperties.Name="Fade delay Long" />
         </StackPanel>
@@ -361,7 +362,8 @@
                    Margin="0,16,0,6" />
         <ToggleButton x:Name="StripAutoHideToggle" Style="{StaticResource PresetToggle}"
                       MinWidth="150" HorizontalAlignment="Left"
-                      Content="Auto-hide top bar" Click="StripAutoHideToggle_Click"
+                      Content="Auto-hide top bar"
+                      Checked="StripAutoHideToggle_CheckedChanged" Unchecked="StripAutoHideToggle_CheckedChanged"
                       ToolTip="Collapse the popout's top bar while idle so the video fills the window; hover the top edge to bring it back"
                       AutomationProperties.Name="Auto-hide popout top bar" />
         </StackPanel>

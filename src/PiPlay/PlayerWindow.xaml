@@ -68,19 +68,25 @@
                   Content="&#xE734;" Click="SaveProfileButton_Click"
                   ToolTip="Save current video or playlist as profile"
                   AutomationProperties.Name="Save as profile" />
+          <!-- Checked/Unchecked, not Click: UI Automation's Toggle pattern sets IsChecked and
+               never raises Click (review M-1). Programmatic seeding is guarded in code-behind. -->
           <ToggleButton x:Name="PresentationToggle" Style="{StaticResource PinToggle}" Width="30" Height="30"
-                        Content="&#xE740;" Click="PresentationToggle_Click"
+                        Content="&#xE740;"
+                        Checked="PresentationToggle_CheckedChanged" Unchecked="PresentationToggle_CheckedChanged"
                         ToolTip="Switch to Focused overlay"
                         AutomationProperties.Name="Switch to Focused overlay" />
           <Button x:Name="SettingsButton" Style="{StaticResource IconButton}" Width="30" Height="30"
                   Content="&#xE713;" Click="SettingsButton_Click" ToolTip="Settings"
                   AutomationProperties.Name="Settings" />
           <ToggleButton x:Name="FadeToggle" Style="{StaticResource PinToggle}" Width="30" Height="30"
-                        Content="&#xE7B3;" Click="FadeToggle_Click"
+                        Content="&#xE7B3;"
+                        Checked="FadeToggle_CheckedChanged" Unchecked="FadeToggle_CheckedChanged"
                         ToolTip="Fade the top bar when idle; Settings controls whether its row also hides"
                         AutomationProperties.Name="Fade top bar when idle" />
           <ToggleButton x:Name="PinToggle" Style="{StaticResource PinToggle}" Width="30" Height="30"
-                        Content="&#xE840;" Click="PinToggle_Click" ToolTip="Pin on top"
+                        Content="&#xE840;"
+                        Checked="PinToggle_CheckedChanged" Unchecked="PinToggle_CheckedChanged"
+                        ToolTip="Pin on top"
                         AutomationProperties.Name="Pin popout on top" />
           <!-- Expand/restore (overhaul Task 4): the one reliable expand path, native and
                mode-agnostic. State-neutral UIA name (MaximizeButton precedent): the glyph and
