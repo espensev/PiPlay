@@ -45,6 +45,14 @@ public partial class App : Application
     /// <summary>Shared WebView2 environment, created lazily during the Source Window's browser init.</summary>
     public WebViewEnvironmentService WebViewEnvironment { get; } = new();
 
+    /// <summary>
+    /// The shared environment for callers that must work even when
+    /// <see cref="Application.Current"/> is not a PiPlay <see cref="App"/> (the WPF test lane
+    /// creates a plain Application). One instance per process, so an invalidation after a
+    /// browser-process exit reaches every consumer either way.
+    /// </summary>
+    public static WebViewEnvironmentService SharedWebViewEnvironment { get; } = new();
+
     public static new App Current => (App)Application.Current;
 
     protected override void OnStartup(StartupEventArgs e)

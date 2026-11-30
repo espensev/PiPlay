@@ -5,7 +5,7 @@
 - Toggles now respond when switched by assistive tools and automation, not only to mouse clicks: Pin, Auto, Fade, the Popout view switch, and every Settings tab, theme card, and option chip act the same however they are switched.
 - Turning Fade off no longer disables the idle dimming of the Popout: when a lower idle opacity is set, the Popout still eases down after inactivity, and moving the "In use" opacity slider shows the change on a resting Popout.
 - Selecting a profile no longer turns Fade back on in an open Popout. A profile that explicitly saved Fade off still applies.
-- If the browser component stops working after startup, the recovery panel with Retry appears and Source commands are disabled instead of silently failing.
+- If the browser component stops working after startup, the recovery panel with Retry appears and Source commands are disabled instead of silently failing. Only failures that destroy the page (a browser or render process exit) show it; other process exits recover on their own. Retry rebuilds the browser after a browser-process exit (an open Popout is closed and returned) or simply reloads the page after a render-process exit.
 
 ## 0.15.1 — 2026-11-29 (build 43)
 

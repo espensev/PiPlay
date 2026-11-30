@@ -6,6 +6,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
 using PiPlay.Models;
 using PiPlay.Services;
 using PiPlay.Theme;
@@ -31,6 +32,10 @@ public partial class MainWindow : Window
     private AppSettings _settings;
 
     private bool _browserReady;
+    // Recovery after a browser-process exit (spec 15.4): the environment and Browser control are
+    // dead, so the next initialization must recreate both, and handlers wire once per core.
+    private bool _browserRebuildRequired;
+    private CoreWebView2? _wiredSourceCore;
     private bool _placementRestored;
     private bool _loadingProfiles;
     private bool _savingProfile;
@@ -202,6 +207,10 @@ public partial class MainWindow : Window
             RuntimeErrorPanel.Visibility = Visibility.Collapsed;
             UpdateSourceCommandAvailability();
 
+            // A browser-process exit killed the environment and the control: recreate both before
+            // initializing (Retry path; the initial pass never has the flag set).
+            if (_browserRebuildRequired) RebuildBrowserControl();
+
             var env = await App.Current.WebViewEnvironment.EnsureCreatedAsync();
             if (_mainWindowClosing) return;
 
@@ -219,18 +228,15 @@ public partial class MainWindow : Window
             core.Settings.IsBuiltInErrorPageEnabled = true;
             core.Settings.IsStatusBarEnabled = false;
 
-            core.NavigationStarting += Core_NavigationStarting;
-            core.NavigationCompleted += Core_NavigationCompleted;
-            core.NewWindowRequested += Core_NewWindowRequested;
-            core.SourceChanged += Core_SourceChanged;
-            core.HistoryChanged += (_, _) => UpdateSourceCommandAvailability();
-            core.ProcessFailed += (_, e) => HandleBrowserProcessFailed(e.ProcessFailedKind);
+            AttachSourceCoreHandlers(core);
 
             _browserReady = true;
             UpdatePopoutActionState();
             UpdateSourceCommandAvailability();
 
-            var startUrl = _pendingUrl ?? _settings.LastUrl;
+            // A render-process exit left the core alive: re-navigate the page the Source was on.
+            // A fresh core has no Source yet, so this falls through to the last saved URL.
+            var startUrl = _pendingUrl ?? core.Source ?? _settings.LastUrl;
             _pendingUrl = null;
             NavigateInternal(startUrl, _pendingProfileTarget);
             UpdateAutoDetector();   // start the Auto detector if Auto was left on
@@ -255,24 +261,90 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>Subscribe the Source-side core handlers once per core instance: Retry after a
+    /// render-process exit reuses the live core and must not double-subscribe.</summary>
+    private void AttachSourceCoreHandlers(CoreWebView2 core)
+    {
+        if (ReferenceEquals(_wiredSourceCore, core)) return;
+        _wiredSourceCore = core;
+        core.NavigationStarting += Core_NavigationStarting;
+        core.NavigationCompleted += Core_NavigationCompleted;
+        core.NewWindowRequested += Core_NewWindowRequested;
+        core.SourceChanged += Core_SourceChanged;
+        core.HistoryChanged += (_, _) => UpdateSourceCommandAvailability();
+        core.ProcessFailed += (_, e) => HandleBrowserProcessFailed(e.ProcessFailedKind);
+    }
+
     /// <summary>
-    /// A WebView2 process failure AFTER startup (spec 15.4): route it through the same recovery
-    /// panel as initialization failures, so Source commands disable and Retry is offered instead
-    /// of an enabled toolbar whose commands fail through the generic unexpected-problem dialog.
+    /// Replace the dead WebView2 control with a fresh one in the same grid slot, wearing the same
+    /// style (and therefore the same margins and the Maximized full-bleed trigger). Only called
+    /// after a browser-process exit, which kills every CoreWebView2 on the shared environment.
+    /// </summary>
+    private void RebuildBrowserControl()
+    {
+        _browserRebuildRequired = false;
+        _wiredSourceCore = null;
+        _browserReady = false;
+
+        var dead = Browser;
+        var parent = (System.Windows.Controls.Panel)dead.Parent;
+        var index = parent.Children.IndexOf(dead);
+        var replacement = new WebView2 { Style = dead.Style };
+        parent.Children.Insert(index, replacement);
+        parent.Children.Remove(dead);
+        UnregisterName("Browser");
+        replacement.Name = "Browser";
+        RegisterName("Browser", replacement);
+        Browser = replacement;
+        try { dead.Dispose(); } catch { /* teardown is already in progress */ }
+        Log.Info("Source browser control rebuilt after a browser process failure.");
+    }
+
+    /// <summary>
+    /// A WebView2 process failure AFTER startup (spec 15.4). Only page-gone kinds reach the user
+    /// (BrowserFailurePolicy); WebView2 recovers the rest itself and they are logged only. A
+    /// browser-process exit additionally kills the shared environment and the open Popout.
     /// </summary>
     private void HandleBrowserProcessFailed(CoreWebView2ProcessFailedKind kind)
     {
         if (_mainWindowClosing) return;
         Log.Error($"WebView2 process failed ({kind}).");
+        if (!BrowserFailurePolicy.IsPageGone(kind)) return;
+
+        if (BrowserFailurePolicy.RequiresBrowserRebuild(kind))
+        {
+            InvalidateSharedWebViewEnvironment();
+            _browserRebuildRequired = true;
+            // The Popout's core is dead too. Close it through the normal path: Player_OnClosed's
+            // try/catch contains the return scripting against the dead core (worst case it logs
+            // and restores the Source chrome, which ShowRuntimeError then re-disables below).
+            try { _player?.Close(); } catch { /* already tearing down */ }
+        }
+
         ShowRuntimeError(
             "PiPlay's browser component stopped unexpectedly.\n\nClick Retry to restart it, or close and reopen PiPlay.",
-            isMissingRuntime: false);
+            isMissingRuntime: false,
+            title: "The browser stopped");
     }
 
-    internal void HandleBrowserProcessFailedForTests() =>
-        HandleBrowserProcessFailed(CoreWebView2ProcessFailedKind.BrowserProcessExited);
+    internal void HandleBrowserProcessFailedForTests(CoreWebView2ProcessFailedKind kind) =>
+        HandleBrowserProcessFailed(kind);
 
-    private void ShowRuntimeError(string message, bool isMissingRuntime = true)    {
+    /// <summary>Invalidate the environment the Source initializes against. The cast-based
+    /// <see cref="App.Current"/> fails under the WPF test lane's plain Application, so fall back
+    /// to the process-wide shared instance there (spec 15.4 recovery seam).</summary>
+    private static void InvalidateSharedWebViewEnvironment()
+    {
+        if (Application.Current is App app) app.WebViewEnvironment.Invalidate();
+        else App.SharedWebViewEnvironment.Invalidate();
+    }
+
+    internal bool BrowserRebuildPendingForTests => _browserRebuildRequired;
+    internal CoreWebView2? WiredSourceCoreForTests => _wiredSourceCore;
+    internal void RebuildBrowserControlForTests() => RebuildBrowserControl();
+
+    private void ShowRuntimeError(string message, bool isMissingRuntime = true, string? title = null)
+    {
         _browserReady = false;
         UpdateAutoDetector();
         if (_pendingReturnReplay is not null || _returnInProgress)
@@ -280,7 +352,7 @@ public partial class MainWindow : Window
             _pendingReturnReplay = null;
             CompleteReturnTransition();
         }
-        RuntimeErrorTitle.Text = isMissingRuntime ? "WebView2 Runtime is required" : "Browser initialization failed";
+        RuntimeErrorTitle.Text = title ?? (isMissingRuntime ? "WebView2 Runtime is required" : "Browser initialization failed");
         DownloadRuntimeButton.Visibility = isMissingRuntime ? Visibility.Visible : Visibility.Collapsed;
         RuntimeErrorText.Text = message;
         RuntimeErrorPanel.Visibility = Visibility.Visible;

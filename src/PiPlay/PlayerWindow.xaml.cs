@@ -73,6 +73,9 @@ public partial class PlayerWindow : Window
     private readonly DispatcherTimer _pointerLeaveTimer;
 
     private bool _navCompleted;
+    private bool _closed;
+    // Render-process recovery (spec 15.4): the URL a render-exit retry re-navigates to.
+    private string? _renderRecoveryUrl;
     private int _navigationGeneration;
     private int _playerInitializationGeneration;
     private ulong? _activeNavigationId;
@@ -268,6 +271,7 @@ public partial class PlayerWindow : Window
             core.NavigationCompleted += Core_NavigationCompleted;
             core.SourceChanged += Core_SourceChanged;
             core.DocumentTitleChanged += (_, _) => UpdateStageTitleFromCore(core);
+            core.ProcessFailed += (_, e) => HandlePlayerProcessFailed(e.ProcessFailedKind);
             // Secondary expand route (overhaul Task 4): the compact shell's YouTube fullscreen
             // button raises a fullscreen ELEMENT that today fills only the WebView bounds the
             // player already fills — honor it as window expansion. The handler gates on the LIVE
@@ -1399,6 +1403,33 @@ public partial class PlayerWindow : Window
     internal void TriggerIdleTickForTests() => IdleTimer_Tick(null, EventArgs.Empty);
     internal bool FadeEnabledForTests => _fadeEnabled;
     internal bool ReturnFadeEnabledForTests => _returnState.FadeEnabled;
+    internal bool IsClosedForTests => _closed;
+    internal string? RenderRecoveryUrlForTests => _renderRecoveryUrl;
+    internal void HandlePlayerProcessFailedForTests(CoreWebView2ProcessFailedKind kind) =>
+        HandlePlayerProcessFailed(kind);
+
+    /// <summary>
+    /// The Popout's own WebView2 process failure (spec 15.4). Non-page-gone kinds are recovered by
+    /// WebView2 and only logged (BrowserFailurePolicy). A render-process exit leaves the core
+    /// alive: re-navigate the current URL to clear the dead document. A browser-process exit
+    /// killed the shared environment, so the window cannot recover in place and closes through
+    /// the normal path (the return state and Source-side restore run there, guarded).
+    /// </summary>
+    private void HandlePlayerProcessFailed(CoreWebView2ProcessFailedKind kind)
+    {
+        if (_closing) return;
+        Log.Error($"Popout WebView2 process failed ({kind}).");
+        if (!BrowserFailurePolicy.IsPageGone(kind)) return;
+
+        if (!BrowserFailurePolicy.RequiresBrowserRebuild(kind))
+        {
+            _renderRecoveryUrl = _currentUrl;
+            try { Player.CoreWebView2?.Navigate(_renderRecoveryUrl); }
+            catch (Exception ex) { Log.Error("Popout render-process recovery navigation failed.", ex); }
+            return;
+        }
+        Dispatcher.BeginInvoke(() => { if (!_closing) Close(); });
+    }
 
     /// <summary>Live re-apply seam, called by MainWindow for settings changes and the dialog's
     /// live preview (mirrors <see cref="ApplyAppearance"/>). The preview passes
@@ -1746,6 +1777,7 @@ public partial class PlayerWindow : Window
 
     private void PlayerWindow_Closed(object? sender, EventArgs e)
     {
+        _closed = true;
         try { _surfaceDragBridge?.Dispose(); } catch { /* ignore */ }
         try { _playerFirstSurfaceBridge?.Dispose(); } catch { /* ignore */ }
         try { _shellBridge?.Dispose(); } catch { /* ignore */ }

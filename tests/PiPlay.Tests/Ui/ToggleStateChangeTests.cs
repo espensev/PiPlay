@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
+using Microsoft.Web.WebView2.Core;
 using PiPlay;
 using PiPlay.Models;
 using PiPlay.Services;
@@ -357,7 +358,7 @@ public class ToggleStateChangeTests : IDisposable
             Assert.Equal(Visibility.Collapsed, panel.Visibility);
             Assert.True(urlBox.IsEnabled);
 
-            window.HandleBrowserProcessFailedForTests();
+            window.HandleBrowserProcessFailedForTests(CoreWebView2ProcessFailedKind.BrowserProcessExited);
 
             Assert.Equal(Visibility.Visible, panel.Visibility);
             Assert.False(urlBox.IsEnabled);                // source commands disabled
