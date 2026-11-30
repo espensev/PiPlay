@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The header keeps the address box usable at every window width and theme density. It now collapses in steps chosen from the space the header actually needs instead of fixed width breakpoints, so the address box never shrinks below a readable width and the caption buttons always stay inside the window.
+- The header brand always reads "PiPlay". A deployed Stable copy shows a small "Stable" tag next to the brand (with the full version title as its tooltip) instead of stretching the header with the long channel title.
+
 ## 0.15.1 — 2026-11-29 (build 43)
 
 - The Source card follows the playing track through profile selection and playlist advances. Bring video back checks the current Source page, and Auto can be switched off during playback.

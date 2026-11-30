@@ -53,12 +53,17 @@
           <ColumnDefinition Width="Auto" />   <!-- caption -->
         </Grid.ColumnDefinitions>
 
-        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center"
+        <StackPanel x:Name="SourceBrandGroup" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center"
                     Margin="14,0,6,0" IsHitTestVisible="False">
           <Image Source="Assets/piplay.ico" Width="18" Height="18" Margin="0,0,8,0" />
           <TextBlock x:Name="TitleText" Text="PiPlay"
                      FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="13" FontWeight="SemiBold"
                      Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+          <!-- Non-default channels show a small tag next to the brand (never a long header title);
+               it is hit-testable so its tooltip (the full channel title) can pop over the caption area. -->
+          <TextBlock x:Name="ChannelTag" FontSize="11" Margin="6,0,0,0" Visibility="Collapsed"
+                     Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"
+                     WindowChrome.IsHitTestVisibleInChrome="True" />
           <TextBlock x:Name="PinnedHint" Text="• Pinned" FontSize="12" Margin="8,0,0,0"
                      Foreground="{DynamicResource AccentPrimary}" VerticalAlignment="Center"
                      Visibility="Collapsed" />
@@ -76,7 +81,7 @@
         </StackPanel>
 
         <TextBox x:Name="UrlBox" Grid.Column="2" Style="{StaticResource DarkTextBox}"
-                 Margin="6,6" VerticalAlignment="Center"
+                 MinWidth="140" Margin="6,6" VerticalAlignment="Center"
                  FontFamily="Cascadia Mono, Consolas, Segoe UI" FontSize="12.5"
                  WindowChrome.IsHitTestVisibleInChrome="True"
                  KeyDown="UrlBox_KeyDown"

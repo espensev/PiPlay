@@ -17,18 +17,41 @@ namespace PiPlay;
 /// navigation allowlist, starts the Video Popout lifecycle, shows/hides the Source
 /// Placeholder, and coordinates return.
 /// </summary>
+/// <summary>
+/// Source header collapse tiers (M-7). Each tier is strictly narrower than the one before; the
+/// tier is chosen from what the header's fixed columns actually need at the current density and
+/// channel, never from fixed window-width breakpoints.
+/// </summary>
+internal enum SourceToolbarTier
+{
+    /// <summary>Brand + channel tag, full combo width, primary button keeps its text label.</summary>
+    Full = 0,
+    /// <summary>Primary label hidden (icon only) and the combo narrows.</summary>
+    Compact = 1,
+    /// <summary>Brand title text and channel tag hidden; icon and pinned hint remain.</summary>
+    Narrow = 2,
+    /// <summary>Whole brand column hidden and the combo narrows further.</summary>
+    Tight = 3,
+}
+
 public partial class MainWindow : Window
 {
     // Segoe MDL2 caption glyphs (kept as escapes so the source stays plain ASCII).
-    private const string GlyphMaximize = "";
-    private const string GlyphRestore = "";
+    private const string GlyphMaximize = "";
+    private const string GlyphRestore = "";
     private const string GlyphPopOut = "\uE8A7";
     private const string GlyphBringBack = "\uE73F";
-    private const double CompactToolbarThreshold = 980;
-    private const double NarrowTitleCollapseThreshold = 840;
+    private const double ComboFullWidth = 168;
+    private const double ComboCompactWidth = 128;
+    private const double ComboTightWidth = 96;
+
 
     private readonly SettingsService _settingsService = new();
     private AppSettings _settings;
+    // Header tier state: the channel tag only exists while a non-default channel is showing, and the
+    // currently applied tier decides whether it (and the brand) are visible.
+    private bool _channelTitled;
+    private SourceToolbarTier _toolbarTier = SourceToolbarTier.Full;
 
     private bool _browserReady;
     private bool _placementRestored;
@@ -183,12 +206,31 @@ public partial class MainWindow : Window
     /// <summary>
     /// Surface a non-default channel (e.g. Stable) in the title bar and taskbar so a deployed copy is
     /// differentiable from the dev app at a glance. The Default channel keeps the plain "PiPlay" title.
+    /// The header brand always stays "PiPlay"; the long channel title becomes the OS window title and
+    /// the brand's tooltip, plus a small "Stable" tag that folds away in the narrow tier (M-7).
     /// </summary>
-    private void ApplyChannelTitle()
+    private void ApplyChannelTitle() => ApplyChannelTitle(AppInfo.Channel);
+
+    internal void ApplyChannelTitleForTests(PiPlayChannel channel) => ApplyChannelTitle(channel);
+
+    private void ApplyChannelTitle(PiPlayChannel channel)
     {
-        if (AppInfo.Channel == PiPlayChannel.Default) return;
-        Title = AppInfo.WindowTitle;
-        TitleText.Text = AppInfo.WindowTitle;
+        if (channel == PiPlayChannel.Default)
+        {
+            _channelTitled = false;
+            SourceBrandGroup.ClearValue(FrameworkElement.ToolTipProperty);
+            ChannelTag.ClearValue(FrameworkElement.ToolTipProperty);
+            ApplySourceToolbarTier(_toolbarTier);
+            return;
+        }
+
+        var title = AppInfo.FormatTitle(channel, AppInfo.Version, AppInfo.BuildNumber);
+        Title = title;
+        SourceBrandGroup.ToolTip = title;
+        ChannelTag.Text = channel.ToString();
+        ChannelTag.ToolTip = title;
+        _channelTitled = true;
+        ApplySourceToolbarTier(_toolbarTier);
     }
 
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e) => await InitializeBrowserAsync();
@@ -563,12 +605,80 @@ public partial class MainWindow : Window
     private void SourceToolbar_SizeChanged(object sender, SizeChangedEventArgs e) =>
         ApplySourceToolbarLayout(e.NewSize.Width);
 
+    /// <summary>
+    /// Pick the most relaxed tier that still leaves the URL box its minimum width here: the fixed
+    /// columns are measured at the current density and channel instead of trusting width breakpoints
+    /// (M-7 — the old 980/840 thresholds starved the URL box on denser presets and the Stable title).
+    /// </summary>
     internal void ApplySourceToolbarLayout(double width)
     {
-        var compact = width > 0 && width < CompactToolbarThreshold;
-        var hideTitle = width > 0 && width < NarrowTitleCollapseThreshold;
-        TitleText.Visibility = hideTitle ? Visibility.Collapsed : Visibility.Visible;
-        ProfilesCombo.Width = compact ? 128 : 168;
+        if (width <= 0) return;
+
+        var urlFloor = UrlBox.MinWidth + UrlBox.Margin.Left + UrlBox.Margin.Right;
+        foreach (var tier in new[] { SourceToolbarTier.Full, SourceToolbarTier.Compact, SourceToolbarTier.Narrow })
+        {
+            if (FixedToolbarWidth(tier) + urlFloor <= width)
+            {
+                ApplySourceToolbarTier(tier);
+                InvalidateToolbarMeasure();
+                return;
+            }
+        }
+        ApplySourceToolbarTier(SourceToolbarTier.Tight);
+        InvalidateToolbarMeasure();
+    }
+
+    /// <summary>
+    /// Measure() is a no-op while an element is clean at the same constraint, so the candidate-tier
+    /// probes below would otherwise read DesiredSize values left by an earlier tier (a hidden label
+    /// stays "wide" until something forces its button to re-measure). Invalidate the whole toolbar
+    /// subtree around each probe and after the final tier is applied.
+    /// </summary>
+    private void InvalidateToolbarMeasure()
+    {
+        InvalidateMeasureDeep(SourceToolbar);
+    }
+
+    private static void InvalidateMeasureDeep(UIElement element)
+    {
+        element.InvalidateMeasure();
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
+        {
+            if (VisualTreeHelper.GetChild(element, i) is UIElement child) InvalidateMeasureDeep(child);
+        }
+    }
+
+    /// <summary>Width the toolbar's fixed (non-URL) columns need when <paramref name="tier"/> is applied.</summary>
+    private double FixedToolbarWidth(SourceToolbarTier tier)
+    {
+        ApplySourceToolbarTier(tier);
+        InvalidateToolbarMeasure();
+        var infinite = new Size(double.PositiveInfinity, 52);
+        var fixedWidth = 0.0;
+        foreach (var child in SourceToolbar.Children.OfType<FrameworkElement>())
+        {
+            if (Grid.GetColumn(child) == 2) continue;   // the URL column takes whatever is left
+            child.Measure(infinite);
+            fixedWidth += child.DesiredSize.Width;
+        }
+        return fixedWidth;
+    }
+
+    internal void ApplySourceToolbarTier(SourceToolbarTier tier)
+    {
+        _toolbarTier = tier;
+        var compact = tier >= SourceToolbarTier.Compact;
+        SourceBrandGroup.Visibility = tier >= SourceToolbarTier.Tight ? Visibility.Collapsed : Visibility.Visible;
+        TitleText.Visibility = tier >= SourceToolbarTier.Narrow ? Visibility.Collapsed : Visibility.Visible;
+        ChannelTag.Visibility = _channelTitled && tier < SourceToolbarTier.Narrow
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        ProfilesCombo.Width = tier switch
+        {
+            SourceToolbarTier.Tight => ComboTightWidth,
+            SourceToolbarTier.Compact or SourceToolbarTier.Narrow => ComboCompactWidth,
+            _ => ComboFullWidth,
+        };
         PopOutButtonText.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         PopOutButtonIcon.Margin = compact ? new Thickness(0) : new Thickness(0, 0, 8, 0);
         if (compact)
