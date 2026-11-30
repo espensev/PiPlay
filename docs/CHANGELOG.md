@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Overwriting a profile by saving onto its name keeps its place in the list instead of moving it to the end.
 - Building PiPlay with no arguments now performs a plain build: it leaves the version stamps alone, stops no running copy, and prints the stage, configuration, stamp handling, process handling and output folders before doing anything. Publishing and releasing remain explicit stages.
 
 - A profile's Pin now applies to the video Popout only; the Source Window keeps its own Pin no matter which profile is active.
