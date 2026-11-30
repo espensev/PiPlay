@@ -1404,6 +1404,10 @@ public partial class MainWindow : Window
     private void Player_SettingsRequested(object? sender, EventArgs e) =>
         OpenSettings(sender as Window ?? this);
 
+    // Opens the real modal Settings transaction from a headless WPF test (the dialog interaction is
+    // queued on the dispatcher before the call, as the off-screen review tool does).
+    internal void OpenSettingsForTests(Window owner) => OpenSettings(owner);
+
     private void OpenSettings(Window owner)
     {
         if (_privacyActionInProgress) return;
