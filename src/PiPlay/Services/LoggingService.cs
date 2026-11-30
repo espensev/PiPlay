@@ -42,11 +42,13 @@ public static class Log
     private static long _bytesOnDisk;                       // writer thread only; avoids a stat per entry
     private static int _dropped;                            // Interlocked
 
-    /// <summary>A queued line, or (when <see cref="Barrier"/> is set) a flush sentinel.</summary>
+    /// <summary>A queued line, a flush sentinel (when <see cref="Barrier"/> is set), or — tests
+    /// only — a writer park (<see cref="ParkUntilSignaled"/>).</summary>
     private sealed class Entry
     {
         public string? Text { get; init; }
         public ManualResetEventSlim? Barrier { get; init; }
+        public bool ParkUntilSignaled { get; init; }
     }
 
     public static void Init()
@@ -132,7 +134,6 @@ public static class Log
         {
             foreach (var entry in queue.GetConsumingEnumerable())
             {
-                WriterGateForTests?.Wait();   // test seam: park the writer so queue overflow is testable
                 Accumulate(entry, batch, path);
                 // Fold everything already queued into one append: a burst costs one file write.
                 while (batch.Length < MaxBatchChars && queue.TryTake(out var next))
@@ -152,6 +153,9 @@ public static class Log
         if (entry.Barrier is not null)
         {
             FlushBatch(path, batch);
+            // Test seam as queue data, not a branch in the writer loop: a parked entry holds the
+            // writer here so the bounded queue can be filled and the overflow/drop contract observed.
+            if (entry.ParkUntilSignaled) entry.Barrier.Wait();
             try { entry.Barrier.Set(); } catch { /* waiter gave up and disposed it */ }
             return;
         }
@@ -222,9 +226,10 @@ public static class Log
         try { queue.Dispose(); } catch { /* best effort */ }
     }
 
-    /// <summary>Test seam: when set unsignalled, parks the writer so the bounded queue can be filled
-    /// on purpose and the overflow/drop contract observed. Null in production.</summary>
-    internal static ManualResetEventSlim? WriterGateForTests;
+    /// <summary>Test seam as queue data: the writer parks on this entry until the gate is set, so
+    /// the bounded queue can be filled on purpose and the overflow/drop contract observed.</summary>
+    internal static void ParkWriterForTests(ManualResetEventSlim gate) =>
+        _queue?.TryAdd(new Entry { Barrier = gate, ParkUntilSignaled = true });
 
     // Test seams: block until everything queued so far has hit the disk, and observe overflow.
     internal static bool FlushForTests(TimeSpan timeout)
