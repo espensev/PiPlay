@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.16.2 — 2026-11-30 (build 46)
+
 - PiPlay opens on the display it was closed on, even when you are working on another display as it starts. Before, the Source window came back one display to the side, or centred on the display you were on.
 
 ## 0.16.1 — 2026-11-30 (build 45)
