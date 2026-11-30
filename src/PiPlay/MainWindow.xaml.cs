@@ -425,7 +425,7 @@ public partial class MainWindow : Window
     }
 
     private void DownloadRuntime_Click(object sender, RoutedEventArgs e) =>
-        OpenExternal("https://developer.microsoft.com/microsoft-edge/webview2/");
+        ExternalLinks.Open("https://developer.microsoft.com/microsoft-edge/webview2/");
 
     private async void RetryRuntime_Click(object sender, RoutedEventArgs e) => await InitializeBrowserAsync();
 
@@ -447,7 +447,7 @@ public partial class MainWindow : Window
 
         e.Cancel = true;
         Log.Info($"Source navigation blocked, opening externally: {Log.RedactUrl(e.Uri)}");
-        OpenExternal(e.Uri);
+        ExternalLinks.Open(e.Uri);
     }
 
     private async void Core_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
@@ -631,7 +631,7 @@ public partial class MainWindow : Window
         else
         {
             Log.Info($"Source new-window blocked, opening externally: {Log.RedactUrl(e.Uri)}");
-            OpenExternal(e.Uri);
+            ExternalLinks.Open(e.Uri);
         }
     }
 
@@ -811,19 +811,6 @@ public partial class MainWindow : Window
         ProfileActionsMenu.IsOpen = true;
     }
 
-    private static void OpenExternal(string url)
-    {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return;
-        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return;
-        try
-        {
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            Log.Error("Failed to open an external link.", ex);
-        }
-    }
 
     // --- Pin / topmost (spec 6.3) ---
 
@@ -924,10 +911,7 @@ public partial class MainWindow : Window
     {
         // One contrast-safe presentation accent drives the Source Pin and pinned hint. The persisted
         // Theme.AccentColor remains exact; SurfaceHover is the live floor used by the shared resources.
-        var surface = Application.Current.TryFindResource("SurfaceHover") as SolidColorBrush;
-        var pinBrush = surface is null
-            ? ThemeColors.Brush(accentColor)
-            : ThemeColors.ContrastBrush(accentColor, surface.Color);
+        var pinBrush = ToggleAccent.ResolveCheckedBrush(accentColor);
         ToggleAccent.SetCheckedBrush(PinToggle, pinBrush);
         ToggleAccent.SetCheckedBrush(AutoToggle, pinBrush);
         // The hint is small accent TEXT: it wears the AA-grade AccentText token derived for this
