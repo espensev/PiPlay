@@ -222,7 +222,7 @@ Alternate main-window layouts, chrome-only/video-opaque transparency, curve-foll
 
 ## 24. Unresolved work
 
-- **Q-1 live audio proof:** Source suppression reasserts every `1 s` (`MainWindow.xaml.cs`). Tests and visual smoke cannot certify no brief acoustic overlap during ads, autoplay-next, SPA rerenders, or `start_radio=1`. Those paths are unobserved by ear.
+- **Q-1 live audio proof:** Source suppression reasserts every `1 s` (`MainWindow.xaml.cs`). Tests and visual smoke cannot certify no brief acoustic overlap during ads, autoplay-next, SPA rerenders, or `start_radio=1`. A plain-video pop-out and return has been checked by ear on a deployed Stable copy and produced no overlap; those other paths remain unobserved.
 - **Runtime-scheme policy:** `NavigationPolicy.IsAllowed` permits top-level `about:`, `data:`, and `blob:` on both surfaces (`NavigationPolicyTests`). No recorded product need for top-level `data:`.
 - Exact playlist queue position is not part of `PlayerReturnState`; return preserves video/list IDs, not an index contract.
 
