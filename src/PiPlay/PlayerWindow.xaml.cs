@@ -1652,7 +1652,8 @@ public partial class PlayerWindow : Window
     private bool KeyboardFocusWithinChromeStrip() =>
         Keyboard.FocusedElement is DependencyObject focused && ChromeStrip.IsAncestorOf(focused);
 
-    private void AnimateStripOpacity(double to, Action? onCompleted = null)    {
+    private void AnimateStripOpacity(double to, Action? onCompleted = null)
+    {
         var animation = new DoubleAnimation(to, TimeSpan.FromMilliseconds(FadePolicy.FadeDurationMs));
         if (onCompleted is not null) animation.Completed += (_, _) => onCompleted();
         ChromeStrip.BeginAnimation(OpacityProperty, animation);
