@@ -116,6 +116,9 @@ public partial class App : Application
         var main = bootSettings is null ? new MainWindow() : new MainWindow(bootSettings);
         MainWindow = main;
         main.Show();
+        // On the same turn as the first show, before anything is presented: Windows resolves a position
+        // given to a never-shown window against the display the user is on.
+        main.RestorePlacementAfterShow();
 
         if (!string.IsNullOrEmpty(launchUrl))
             main.NavigateTo(launchUrl);

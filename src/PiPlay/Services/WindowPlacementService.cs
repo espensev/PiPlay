@@ -88,6 +88,52 @@ public static class WindowPlacementService
     }
 
     /// <summary>
+    /// Put a shown window back on its saved placement, in screen coordinates. Call it right after the
+    /// first Show. Windows resolves any position given before a window's first show against the
+    /// display the user is on at that moment, so <see cref="Restore"/> alone brings the window back a
+    /// display width away whenever the cursor is not on the saved display. After the first show a
+    /// screen position holds.
+    /// </summary>
+    public static void Reassert(Window window, PlacementData? data)
+    {
+        if (data is null || data.Width <= 0 || data.Height <= 0) return;
+        try
+        {
+            var hwnd = new WindowInteropHelper(window).Handle;
+            if (hwnd == IntPtr.Zero) return;
+
+            var (_, workRect) = ResolveMonitorBounds(data);
+            var target = new RectI(
+                data.X,
+                data.Y,
+                data.X + data.Width,
+                data.Y + data.Height);
+            var clamped = PlacementMath.Clamp(target, workRect);
+
+            // A window already maximized on the saved display is where it belongs.
+            var zoomed = IsZoomed(hwnd);
+            if (zoomed && data.Maximized)
+            {
+                var bounds = ToRect(clamped);
+                if (MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) ==
+                    MonitorFromRect(ref bounds, MONITOR_DEFAULTTONEAREST)) return;
+            }
+            if (zoomed) ShowWindow(hwnd, SW_RESTORE);
+
+            // Through the DPI helper for the reason Restore gives: a display with another DPI scales
+            // the rect on the first move, and the window is at the target DPI for the second.
+            SetPlacementAtTargetDpi(() => GetDpiForWindow(hwnd), () =>
+                SetWindowPos(hwnd, IntPtr.Zero, clamped.Left, clamped.Top, clamped.Width, clamped.Height,
+                    SWP_NOZORDER | SWP_NOACTIVATE));
+            if (data.Maximized) ShowWindow(hwnd, SW_SHOWMAXIMIZED);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Failed to re-apply the window placement after the first show.", ex);
+        }
+    }
+
+    /// <summary>
     /// Saved bounds are physical pixels, but the HWND is created at the primary monitor's DPI. When
     /// the placement lands on a monitor with another DPI, Windows sends WM_DPICHANGED and WPF applies
     /// the suggested rect scaled by the DPI ratio (HwndTarget.OnDpiChanged), so a saved 1280x720 on a
@@ -188,6 +234,9 @@ public static class WindowPlacementService
 
     private const int SW_SHOWNORMAL = 1;
     private const int SW_SHOWMAXIMIZED = 3;
+    private const int SW_RESTORE = 9;
+    private const uint SWP_NOZORDER = 0x0004;
+    private const uint SWP_NOACTIVATE = 0x0010;
     private const uint MONITOR_DEFAULTTONEAREST = 2;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -225,6 +274,15 @@ public static class WindowPlacementService
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPlacement(IntPtr hWnd, ref WINDOWPLACEMENT lpwndpl);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsZoomed(IntPtr hWnd);
 
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hwnd);
