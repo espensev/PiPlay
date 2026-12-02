@@ -88,11 +88,11 @@ public static class WindowPlacementService
     }
 
     /// <summary>
-    /// Put a shown window back on its saved placement, in screen coordinates. Call it right after the
-    /// first Show. Windows resolves any position given before a window's first show against the
-    /// display the user is on at that moment, so <see cref="Restore"/> alone brings the window back a
-    /// display width away whenever the cursor is not on the saved display. After the first show a
-    /// screen position holds.
+    /// Put a shown window back on its saved placement, in screen coordinates. The app calls it right
+    /// after the first Show, where it has no observed effect: <see cref="Restore"/> has already put
+    /// the window at the saved position. It does not stop a later move. A program that moves new
+    /// windows (seen with PowerToys FancyZones) does so about 50 ms after the first show, after this
+    /// call has returned (spec 24, start placement).
     /// </summary>
     public static void Reassert(Window window, PlacementData? data)
     {
