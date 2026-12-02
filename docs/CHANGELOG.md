@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Switching Pin on or off re-fits the header straight away. Before, switching Pin on at some window widths cut off the address box until the window was resized.
+
 ## 0.16.2 — 2026-11-30 (build 46)
 
 - PiPlay opens on the display it was closed on, even when you are working on another display as it starts. Before, the Source window came back one display to the side, or centred on the display you were on.

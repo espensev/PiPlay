@@ -862,17 +862,29 @@ public partial class MainWindow : Window
             _sourceTopmostBeforePopout = on;
             Topmost = false;
             SeedSourceToggleChecked(PinToggle, false);
-            _sourcePinned = false;
-            UpdatePinnedHint();
+            SetSourcePinned(false);
             UpdateSourcePinAffordance(false);
             return;
         }
 
         Topmost = on;
         SeedSourceToggleChecked(PinToggle, on);
-        _sourcePinned = on;
-        UpdatePinnedHint();
+        SetSourcePinned(on);
         UpdateSourcePinAffordance(on);
+    }
+
+    /// <summary>
+    /// The pinned hint costs header width, and no resize follows a Pin change. Re-pick the header step
+    /// for the width the header already has; otherwise switching Pin on next to a step's edge leaves
+    /// the hint in a step with no room for it and the address box is clipped until the next resize,
+    /// and switching it off leaves the header a step tighter than it needs to be.
+    /// </summary>
+    private void SetSourcePinned(bool pinned)
+    {
+        var changed = _sourcePinned != pinned;
+        _sourcePinned = pinned;
+        UpdatePinnedHint();
+        if (changed) RefreshToolbarTier();
     }
 
     /// <summary>
@@ -895,8 +907,7 @@ public partial class MainWindow : Window
         PinToggle.IsEnabled = false;
         Topmost = false;
         SeedSourceToggleChecked(PinToggle, false);
-        _sourcePinned = false;
-        UpdatePinnedHint();
+        SetSourcePinned(false);
         UpdateSourcePinAffordance(false);
     }
 

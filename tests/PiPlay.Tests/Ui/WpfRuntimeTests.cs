@@ -1386,29 +1386,12 @@ public class WpfRuntimeTests : IDisposable
             return settings;
         }
 
-        static void LayoutHeader(Grid toolbar, double atWidth)
-        {
-            // The test window is never shown, so play the layout pass an open window runs: the whole
-            // header is re-measured at the same width.
-            void Invalidate(UIElement element)
-            {
-                element.InvalidateMeasure();
-                for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
-                {
-                    if (VisualTreeHelper.GetChild(element, i) is UIElement child) Invalidate(child);
-                }
-            }
-            Invalidate(toolbar);
-            toolbar.Measure(new Size(atWidth, 52));
-            toolbar.Arrange(new Rect(0, 0, atWidth, 52));
-        }
-
         var fromSettings = Themed("sharp-dark");
         ThemeResourceApplier.Apply(Application.Current.Resources, fromSettings.Theme);
         var w = new MainWindow(fromSettings);
         w.ApplySourceToolbarLayout(width);
         var toolbar = (Grid)w.FindName("SourceToolbar")!;
-        LayoutHeader(toolbar, width);
+        LayOutHeader(toolbar, width);
         // That first layout queued a SizeChanged, which WPF delivers on a later dispatcher pass. Deliver
         // it now, while the old theme is still applied: in the app it fired at startup, long before
         // Settings opens, and letting it land after the switch would re-pick the tier and hide the gap.
@@ -1417,9 +1400,86 @@ public class WpfRuntimeTests : IDisposable
         if (livePreview) w.PreviewThemeForTests(new SettingsWindow(isBrowserReady: true, themeId: toThemeId));
         else w.ReplaceSettingsForTests(Themed(toThemeId));
         w.Dispatcher.Invoke(static () => { }, DispatcherPriority.Background);   // let a deferred re-tier run
-        LayoutHeader(toolbar, width);
+        LayOutHeader(toolbar, width);
 
-        var label = $"{toThemeId} (preview: {livePreview}) @{width}";
+        AssertHeaderFits(w, toolbar, width, $"{toThemeId} (preview: {livePreview}) @{width}");
+    });
+
+    public static IEnumerable<object[]> HeaderPinSwitches() =>
+        from themeId in new[] { "sharp-dark", "minimal", "soft-glass" }
+        from channel in new[] { PiPlayChannel.Default, PiPlayChannel.Stable }
+        from tier in new[] { nameof(SourceToolbarTier.Full), nameof(SourceToolbarTier.Compact) }   // the two that show the hint
+        select new object[] { themeId, channel, tier };
+
+    /// <summary>
+    /// The other half a resize never covers: switching Pin shows or hides the "• Pinned" hint while the
+    /// window keeps its width, so no SizeChanged follows. At the narrowest width of a tier the hint
+    /// (about 53 DIP) has no room there, and the address box was clipped to under 90 DIP until the next
+    /// resize. Switching Pin off again must give back the tier the unpinned header had. The pin is
+    /// switched through the real toggle and no layout call follows it.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(HeaderPinSwitches))]
+    public void Source_header_re_picks_its_tier_when_Pin_is_switched_at_an_unchanged_width(
+        string themeId, PiPlayChannel channel, string tierName) => StaTestThread.Invoke(() =>
+    {
+        var tier = Enum.Parse<SourceToolbarTier>(tierName);   // the enum is internal; the case carries its name
+        var settings = new AppSettings();
+        settings.Theme.ThemeId = themeId;
+        ThemeResourceApplier.Apply(Application.Current.Resources, settings.Theme);
+        var w = new MainWindow(settings);
+        w.ApplyChannelTitleForTests(channel);
+        var toolbar = (Grid)w.FindName("SourceToolbar")!;
+        var pin = (ToggleButton)w.FindName("PinToggle")!;
+
+        // The narrowest width at which the unpinned header picks this tier, found by asking the header.
+        double? edge = null;
+        for (var width = 700; width <= 1700 && edge is null; width++)
+        {
+            w.ApplySourceToolbarLayout(width);
+            if (w.ToolbarTierForTests == tier) edge = width;
+        }
+        Assert.NotNull(edge);
+        var at = edge.Value;
+        var label = $"{themeId}/{channel}/{tier} @{at}";
+
+        LayOutHeader(toolbar, at);
+        // Deliver the SizeChanged that first layout queued now, as an open window had it long before.
+        w.Dispatcher.Invoke(static () => { }, DispatcherPriority.Background);
+        Assert.Equal(tier, w.ToolbarTierForTests);
+
+        pin.IsChecked = true;
+        w.Dispatcher.Invoke(static () => { }, DispatcherPriority.Background);
+        LayOutHeader(toolbar, at);
+        AssertHeaderFits(w, toolbar, at, label + " pinned");
+
+        pin.IsChecked = false;
+        w.Dispatcher.Invoke(static () => { }, DispatcherPriority.Background);
+        LayOutHeader(toolbar, at);
+        Assert.Equal(tier, w.ToolbarTierForTests);
+        AssertHeaderFits(w, toolbar, at, label + " unpinned again");
+    });
+
+    // The test window is never shown, so play the layout pass an open window runs: the whole header
+    // is re-measured and arranged at the same width.
+    private static void LayOutHeader(Grid toolbar, double atWidth)
+    {
+        static void Invalidate(UIElement element)
+        {
+            element.InvalidateMeasure();
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
+            {
+                if (VisualTreeHelper.GetChild(element, i) is UIElement child) Invalidate(child);
+            }
+        }
+        Invalidate(toolbar);
+        toolbar.Measure(new Size(atWidth, 52));
+        toolbar.Arrange(new Rect(0, 0, atWidth, 52));
+    }
+
+    // The address box keeps its floor and ends before the profile group; the close button is inside.
+    private static void AssertHeaderFits(MainWindow w, Grid toolbar, double width, string label)
+    {
         var url = (TextBox)w.FindName("UrlBox")!;
         var urlRight = url.TransformToAncestor(toolbar).Transform(new Point(url.ActualWidth, 0)).X;
         var profiles = (FrameworkElement)w.FindName("SourceProfileGroup")!;
@@ -1432,7 +1492,7 @@ public class WpfRuntimeTests : IDisposable
         var close = (Button)w.FindName("CloseButton")!;
         var closeRight = close.TransformToAncestor(toolbar).Transform(new Point(close.ActualWidth, 0)).X;
         Assert.True(closeRight <= width + 0.5, $"{label}: close button ends {closeRight:0} DIP in, past the window edge.");
-    });
+    }
 
     [Fact]
     public void Source_placeholder_surfaces_and_clears_the_fallback_note() => StaTestThread.Invoke(() =>
