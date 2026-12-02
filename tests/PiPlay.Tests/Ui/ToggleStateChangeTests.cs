@@ -166,6 +166,7 @@ public class ToggleStateChangeTests : IDisposable
         return node is JsonArray array && array.Any(item => item is not null && ContainsFadeEnabled(item));
     }
 
+    [Fact]
     public void Popout_fade_toggle_acts_on_IsChecked_changes() => StaTestThread.Invoke(() =>
     {
         var w = NewPlayer();

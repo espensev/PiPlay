@@ -8,6 +8,9 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <IsPublishable>false</IsPublishable>
+    <!-- xUnit1013: a public method in a test class has no [Fact], so it never runs. The gate and CI
+         read exit codes only; as a warning this hid a test for a release. -->
+    <WarningsAsErrors>$(WarningsAsErrors);xUnit1013</WarningsAsErrors>
   </PropertyGroup>
 
   <ItemGroup>
