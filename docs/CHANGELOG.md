@@ -6,7 +6,7 @@
 
 ## 0.16.2 — 2026-11-30 (build 46)
 
-- PiPlay opens on the display it was closed on, even when you are working on another display as it starts. Before, the Source window came back one display to the side, or centred on the display you were on.
+- This build was meant to make PiPlay open on the display it was closed on when you are working on another display as it starts. It does not. Where another program moves new windows (seen with PowerToys FancyZones and its "Move newly created windows to the current active monitor" option), the Source Window still opens at its saved position and is then moved to the display the pointer is on. Corrected 2026-12-02.
 
 ## 0.16.1 — 2026-11-30 (build 45)
 

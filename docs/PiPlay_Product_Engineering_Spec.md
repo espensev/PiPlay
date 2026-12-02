@@ -168,7 +168,7 @@ Native `12 DIP` resize band and `96 DIP` diagonal reach; not a `96 x 96` content
 
 ### 16.4 Multi-monitor behavior
 
-`PerMonitorV2` is required; restore the prior monitor when available, otherwise clamp to visible work area. A restore that lands on a monitor with another DPI re-applies the placement once, so WPF's DPI rescale does not change the saved pixel size. Windows resolves a position given to a never-shown window against the display the user is on at the first show, not the saved display, so the placement is applied a second time in screen coordinates on the same turn as the first show, and a saved placement makes the start location Manual. (`WindowPlacementService`, `PlacementMathTests`, `WindowPlacementServiceTests`, WPF tests.)
+`PerMonitorV2` is required; restore the prior monitor when available, otherwise clamp to visible work area. A restore that lands on a monitor with another DPI re-applies the placement once, so WPF's DPI rescale does not change the saved pixel size. A saved placement makes the start location Manual, and the placement is applied a second time in screen coordinates on the same turn as the first show. That second call has no observed effect, because the window is already at the saved position when it runs; it does not stop a later move by another program (section 24). (`WindowPlacementService`, `PlacementMathTests`, `WindowPlacementServiceTests`, WPF tests.)
 
 ### 16.5 Expand
 
@@ -223,6 +223,7 @@ Alternate main-window layouts, chrome-only/video-opaque transparency, curve-foll
 ## 24. Unresolved work
 
 - **Q-1 live audio proof:** Source suppression reasserts every `1 s` (`MainWindow.xaml.cs`). Tests and visual smoke cannot certify no brief acoustic overlap during ads, autoplay-next, SPA rerenders, or `start_radio=1`. A plain-video pop-out and return has been checked by ear on a deployed Stable copy and produced no overlap; those other paths remain unobserved.
+- **Start placement against a program that moves new windows:** the Source Window comes up at its saved position, and such a program can then move it. Measured on a five-display desktop with PowerToys FancyZones' "Move newly created windows to the current active monitor" on: the window was moved to the display under the cursor about 50 ms after it first showed (0.16.2: 3 of 4 starts made from another display; 0.16.1: 4 of 7), and the moved position was saved on close. The second placement call (16.4) runs before that move. The same starts with the option off were not run; FancyZones as the mover rests on the window property it leaves and on its source. Nothing in PiPlay prevents the move. The Popout Player restores its placement the same way and was not measured. (`docs/reviews/review-2026-12-02-v0-16-releases.md`.)
 - **Runtime-scheme policy:** `NavigationPolicy.IsAllowed` permits top-level `about:`, `data:`, and `blob:` on both surfaces (`NavigationPolicyTests`). No recorded product need for top-level `data:`.
 - Exact playlist queue position is not part of `PlayerReturnState`; return preserves video/list IDs, not an index contract.
 
