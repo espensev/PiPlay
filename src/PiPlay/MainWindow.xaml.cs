@@ -204,15 +204,6 @@ public partial class MainWindow : Window
         ApplySourceToolbarLayout(Width);
     }
 
-    /// <summary>
-    /// Re-applies the saved placement right after the first Show. No observed effect in the app: the
-    /// placement restored from SourceInitialized already has the window at the saved position, and a
-    /// move by another program arrives after this call (spec 24, start placement).
-    /// </summary>
-    internal void RestorePlacementAfterShow() =>
-        WindowPlacementService.Reassert(this, NormalizeSourcePlacementForRestore(
-            _settings.MainWindow.Placement, MinWidth, MinHeight));
-
     private static PlacementData? NormalizeSourcePlacementForRestore(
         PlacementData? placement,
         double minWidthDip,

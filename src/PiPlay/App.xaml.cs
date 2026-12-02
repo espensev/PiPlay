@@ -116,9 +116,6 @@ public partial class App : Application
         var main = bootSettings is null ? new MainWindow() : new MainWindow(bootSettings);
         MainWindow = main;
         main.Show();
-        // Re-applies the saved placement on the same turn as the first show. No observed effect: the
-        // window is already there, and a move by another program arrives later (spec 24).
-        main.RestorePlacementAfterShow();
 
         if (!string.IsNullOrEmpty(launchUrl))
             main.NavigateTo(launchUrl);
