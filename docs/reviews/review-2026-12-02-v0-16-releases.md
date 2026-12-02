@@ -40,7 +40,7 @@ Evidence: the published 0.16.2 build (its `PiPlay.dll` hash equals the deployed 
 
 Why the fix cannot act: `App.xaml.cs:118-121` re-applies the placement on the same turn as `Show()`. At that moment the window is already at the saved position, so the call changes nothing (8 of 8 in §5.2). The move arrives afterwards.
 
-Impact: on this desktop the Source Window still opens on the display under the cursor in most starts made from another display, and that position is then saved on close (`MainWindow.xaml.cs:2727`; "saved on close" in §5.1), so the saved display is overwritten. Only the window position is affected; no data is lost and 0.16.2 is no worse than 0.16.1.
+Impact: on this desktop the 0.16.2 build was moved to the display under the cursor in 3 of 4 starts made from another display (0.16.1: 4 of 7; the real window class in a test host: 2 of 8), and the moved position is then saved on close (`MainWindow.xaml.cs:2727`; "saved on close" in §5.1), so the saved display is overwritten. Only the window position is affected; no data is lost and 0.16.2 is no worse than 0.16.1.
 
 Recommendation: treat the symptom as open. The choices are in §8, questions 1 to 3.
 
@@ -66,7 +66,7 @@ Recommendation: correct the sentence in §16.4 and the five comments once questi
 
 `WindowPlacementRestoreTests.cs:98-100` shows the window, pumps the dispatcher to idle, then re-asserts and reads the rectangle at once. The app re-asserts on the same turn as `Show()`, with no pump (`App.xaml.cs:118-121`). The test's comment says it starts the window "the way the app starts it" (`:16`, `:90-91`).
 
-The pump is what makes the test pass. In the test's order the outside move can land during the pump, and the re-assert then undoes it: in 3 of 8 runs the FancyZones marker was set and the window still ended on the saved position. In the app's order 2 of 8 windows were moved after the re-assert (§5.2). The "0 of 16" and "24 of 24" figures in the PR and in the test's summary were measured in the test's order.
+The pump is what makes the test pass. In the test's order the outside move can land during the pump, and the re-assert then undoes it: in 3 of 8 runs the FancyZones marker was set and the window still ended on the saved position. In the app's order 2 of 8 windows were moved after the re-assert (§5.2). The PR's "24 of 24" came from this test. How its "0 of 16 as shipped" figure was measured is not recorded, and this review did not reproduce that rate: with no re-assert 7 of 8 windows held (§5.2), and the test passed 5 of 10 runs with the re-assert removed (§5.3).
 
 Mutation checks in a detached lane (§5.3):
 
@@ -130,7 +130,7 @@ Each start used a throwaway data folder (`PIPLAY_DATA_ROOT`) holding a settings 
 
 Totals: b45 moved in 4 of 7 starts, b46 in 3 of 4. Every start was first seen at the saved position. In run 3 the cursor was on the left display while the foreground window was on the primary; the window went to the cursor's display. A requested minimized start came up as a normal window in both builds.
 
-FancyZones settings read on this desktop (PowerToys 0.103): FancyZones enabled and running; "Move newly created windows to the current active monitor" on; "Move newly created windows to their last known zone" on; PiPlay not in the exclusion list.
+FancyZones settings read on this desktop: FancyZones enabled and running; "Move newly created windows to the current active monitor" on; "Move newly created windows to their last known zone" on; PiPlay not in the exclusion list.
 
 ### 5.2 The real window class in three orders
 
@@ -188,6 +188,7 @@ No source file in the repository was changed by this review.
 
 - **Read in full:** `src/PiPlay/Services/WindowPlacementService.cs`, `src/PiPlay/Services/PlacementMath.cs`, `tests/PiPlay.Tests/Ui/WindowPlacementRestoreTests.cs`; the changed regions and their callers in `src/PiPlay/App.xaml.cs`, `src/PiPlay/MainWindow.xaml.cs`, `src/PiPlay/SettingsWindow.xaml.cs`, `src/PiPlay/PlayerWindow.xaml.cs` and `tests/PiPlay.Tests/Ui/WpfRuntimeTests.cs`; the changed lines of the spec and the changelog.
 - **Checked as diffs only:** `VERSION`, `BUILD_NUMBER`, `src/PiPlay/PiPlay.csproj`, `scripts/Build-PiPlay.ps1` (stamps in #74, #76, #78).
+- **Checked mechanically:** the 0.16.0 changelog regrouping in #74, which folded 32 "Unreleased" bullets into ten grouped ones. Of 43 sentences in the old bullets, 42 are carried over word for word. The one that changed dropped "placeholder badge" from a list, and the same release removes that badge. A cosmetic nit: there is no blank line before `## 0.15.1` (`docs/CHANGELOG.md:24-25`).
 - **Not re-read:** the 548-line report added by #73, beyond its §11 and the lines cited here.
 - **Not re-audited:** PRs #56 to #72.
 - **Not run:** a start with a saved maximized placement or a requested maximized start (L-2); a live Popout (L-1); any start with the FancyZones option off (§8, question 1); any other desktop. A single-display or FancyZones-free desktop would show no move at all, with or without #77.
