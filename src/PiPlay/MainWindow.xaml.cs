@@ -187,8 +187,10 @@ public partial class MainWindow : Window
             // never an opacity side effect. Default mode leaves the window DWM-pristine.
             ApplyOwnCornerMode();
             if (_placementRestored) return;
-            WindowPlacementService.Restore(this, NormalizeSourcePlacementForRestore(
-                _settings.MainWindow.Placement, MinWidth, MinHeight));
+            var saved = NormalizeSourcePlacementForRestore(_settings.MainWindow.Placement, MinWidth, MinHeight);
+            // Before Restore, which shows the window: FancyZones decides at the first show (spec 16.4).
+            if (saved is { Width: > 0, Height: > 0 }) WindowPlacementService.SkipFancyZonesMoveOnOpening(this);
+            WindowPlacementService.Restore(this, saved);
             _placementRestored = true;
         };
 

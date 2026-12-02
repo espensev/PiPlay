@@ -4,18 +4,20 @@ using System.Windows.Interop;
 using System.Windows.Threading;
 using PiPlay;
 using PiPlay.Models;
+using PiPlay.Services;
 
 namespace PiPlay.Tests;
 
 /// <summary>
 /// The saved placement and its re-apply after the first show, on the real window. What this guards
-/// is narrow. The Manual start location is asserted directly. The re-apply is checked only on a
-/// desktop where another program moves new windows, and there in about every second run. The order
-/// is not the app's: the handle is created before Show, and the dispatcher runs to idle between Show
-/// and the re-apply, so a move by another program can land first and be undone. The app re-applies
-/// on the same turn as Show, before such a move, and its call in App.xaml.cs is not covered
-/// (docs/reviews/review-2026-12-02-v0-16-releases.md, M-2). The window is shown without activation
-/// but not hidden: at opacity 0 it paints black for a moment and has a taskbar button.
+/// is narrow. The Manual start location is asserted directly, and so is the FancyZones opt-out: the
+/// window carries FancyZones' property before it first shows. The re-apply was checked only on a
+/// desktop where another program moved new windows; with the opt-out FancyZones no longer moves this
+/// window, so nothing here exercises the re-apply. The order of the first test is not the app's: the
+/// handle is created before Show, and the dispatcher runs to idle between Show and the re-apply. The
+/// app re-applies on the same turn as Show, and its call in App.xaml.cs is not covered
+/// (docs/reviews/review-2026-12-02-v0-16-releases.md, M-2). The windows are shown without activation
+/// but not hidden: at opacity 0 they paint black for a moment.
 /// </summary>
 [Trait(TestCategories.Key, TestCategories.Wpf)]
 public class WindowPlacementRestoreTests
@@ -45,7 +47,43 @@ public class WindowPlacementRestoreTests
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hwnd);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr GetPropW(IntPtr hwnd, string name);
+
+    private delegate IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SetWindowsHookExW(int hook, HookProc proc, IntPtr module, uint threadId);
+
+    [DllImport("user32.dll")]
+    private static extern bool UnhookWindowsHookEx(IntPtr hook);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    // A message sent to a window of this thread, as WH_CALLWNDPROC reports it.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SentMessage
+    {
+        public IntPtr LParam, WParam;
+        public uint Message;
+        public IntPtr Hwnd;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowPos
+    {
+        public IntPtr Hwnd, InsertAfter;
+        public int X, Y, Cx, Cy;
+        public uint Flags;
+    }
+
     private const uint MONITOR_DEFAULTTOPRIMARY = 1;
+    private const int WH_CALLWNDPROC = 4;
+    private const uint WM_SHOWWINDOW = 0x0018, WM_WINDOWPOSCHANGING = 0x0046, SWP_SHOWWINDOW = 0x0040;
 
     /// <summary>
     /// Can be red only on a desktop where another program moves new windows, and only while the
@@ -54,6 +92,105 @@ public class WindowPlacementRestoreTests
     /// </summary>
     [Fact]
     public void Saved_placement_holds_through_the_first_show() => StaTestThread.Invoke(() =>
+    {
+        var (settings, saved) = SettingsWithAPlacementOnThePrimaryDisplay();
+
+        // The constructor wires the restore into SourceInitialized, which EnsureHandle raises here
+        // and Show raises in the app. Unlike the app, the dispatcher runs to idle before the re-apply.
+        var window = new MainWindow(settings) { Opacity = 0, ShowActivated = false };
+        var hwnd = new WindowInteropHelper(window).EnsureHandle();
+        try
+        {
+            Assert.Equal(WindowStartupLocation.Manual, window.WindowStartupLocation);
+
+            window.Show();
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            window.RestorePlacementAfterShow();
+
+            Assert.True(GetWindowRect(hwnd, out var rect));
+            var message = $"after the first show: window=({rect.Left}, {rect.Top}) saved=({saved.X}, {saved.Y})";
+            Assert.True(Math.Abs(rect.Left - saved.X) <= 2 && Math.Abs(rect.Top - saved.Y) <= 2, message);
+            Assert.Equal(saved.Width, rect.Right - rect.Left);
+            Assert.Equal(saved.Height, rect.Bottom - rect.Top);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    /// <summary>
+    /// FancyZones decides whether to move a new window when the window first shows, and skips one
+    /// that already carries its moved-on-opening property. So the property has to be there before
+    /// the first show, which the restore itself causes: set after the restore it is too late. Every
+    /// show of a window on this thread is watched and the property is read at that moment. Needs no
+    /// FancyZones and no second display.
+    /// </summary>
+    [Fact]
+    public void Source_window_with_a_saved_placement_opts_out_of_the_FancyZones_move_before_it_first_shows() =>
+        StaTestThread.Invoke(() =>
+    {
+        var (settings, _) = SettingsWithAPlacementOnThePrimaryDisplay();
+        var shows = new List<(IntPtr Hwnd, bool Marked)>();
+        HookProc watch = (code, wParam, lParam) =>
+        {
+            if (code >= 0)
+            {
+                var sent = Marshal.PtrToStructure<SentMessage>(lParam);
+                var showing = sent.Message == WM_SHOWWINDOW && sent.WParam != IntPtr.Zero
+                    || sent.Message == WM_WINDOWPOSCHANGING
+                       && (Marshal.PtrToStructure<WindowPos>(sent.LParam).Flags & SWP_SHOWWINDOW) != 0;
+                if (showing)
+                {
+                    shows.Add((sent.Hwnd,
+                        GetPropW(sent.Hwnd, WindowPlacementService.FancyZonesMovedOnOpeningProperty) != IntPtr.Zero));
+                }
+            }
+            return CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
+        };
+        var hook = SetWindowsHookExW(WH_CALLWNDPROC, watch, IntPtr.Zero, GetCurrentThreadId());
+        Assert.NotEqual(IntPtr.Zero, hook);
+        MainWindow? window = null;
+        try
+        {
+            window = new MainWindow(settings) { Opacity = 0, ShowActivated = false, ShowInTaskbar = false };
+            var hwnd = new WindowInteropHelper(window).EnsureHandle();
+            if (!shows.Any(s => s.Hwnd == hwnd)) window.Show();   // if the restore did not show it
+
+            Assert.Contains(shows, s => s.Hwnd == hwnd);
+            Assert.True(shows.First(s => s.Hwnd == hwnd).Marked,
+                "the Source window first showed without FancyZones' moved-on-opening property, so " +
+                "FancyZones is free to move it off its saved display");
+        }
+        finally
+        {
+            UnhookWindowsHookEx(hook);
+            GC.KeepAlive(watch);
+            window?.Close();
+        }
+    });
+
+    /// <summary>
+    /// With nothing to keep, PiPlay leaves the choice of display to FancyZones. The window is never
+    /// shown here, so only PiPlay could have set the property.
+    /// </summary>
+    [Fact]
+    public void Source_window_without_a_saved_placement_does_not_opt_out() => StaTestThread.Invoke(() =>
+    {
+        var window = new MainWindow(new AppSettings());
+        try
+        {
+            var hwnd = new WindowInteropHelper(window).EnsureHandle();
+            Assert.Equal(IntPtr.Zero,
+                GetPropW(hwnd, WindowPlacementService.FancyZonesMovedOnOpeningProperty));
+        }
+        finally
+        {
+            try { window.Close(); } catch { /* a never-shown window may resist closing; ignore */ }
+        }
+    });
+
+    private static (AppSettings Settings, PlacementData Saved) SettingsWithAPlacementOnThePrimaryDisplay()
     {
         var primary = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
         Assert.True(GetMonitorInfoW(MonitorFromPoint(new Point(0, 0), MONITOR_DEFAULTTOPRIMARY), ref primary));
@@ -88,28 +225,6 @@ public class WindowPlacementRestoreTests
             },
             DpiScale = scale,
         };
-
-        // The constructor wires the restore into SourceInitialized, which EnsureHandle raises here
-        // and Show raises in the app. Unlike the app, the dispatcher runs to idle before the re-apply.
-        var window = new MainWindow(settings) { Opacity = 0, ShowActivated = false };
-        var hwnd = new WindowInteropHelper(window).EnsureHandle();
-        try
-        {
-            Assert.Equal(WindowStartupLocation.Manual, window.WindowStartupLocation);
-
-            window.Show();
-            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
-            window.RestorePlacementAfterShow();
-
-            Assert.True(GetWindowRect(hwnd, out var rect));
-            var message = $"after the first show: window=({rect.Left}, {rect.Top}) saved=({saved.X}, {saved.Y})";
-            Assert.True(Math.Abs(rect.Left - saved.X) <= 2 && Math.Abs(rect.Top - saved.Y) <= 2, message);
-            Assert.Equal(saved.Width, rect.Right - rect.Left);
-            Assert.Equal(saved.Height, rect.Bottom - rect.Top);
-        }
-        finally
-        {
-            window.Close();
-        }
-    });
+        return (settings, saved);
+    }
 }
