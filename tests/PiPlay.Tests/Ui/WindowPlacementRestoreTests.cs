@@ -9,15 +9,12 @@ using PiPlay.Services;
 namespace PiPlay.Tests;
 
 /// <summary>
-/// The saved placement and its re-apply after the first show, on the real window. What this guards
-/// is narrow. The Manual start location is asserted directly, and so is the FancyZones opt-out: the
-/// window carries FancyZones' property before it first shows. The re-apply was checked only on a
-/// desktop where another program moved new windows; with the opt-out FancyZones no longer moves this
-/// window, so nothing here exercises the re-apply. The order of the first test is not the app's: the
-/// handle is created before Show, and the dispatcher runs to idle between Show and the re-apply. The
-/// app re-applies on the same turn as Show, and its call in App.xaml.cs is not covered
-/// (docs/reviews/review-2026-12-02-v0-16-releases.md, M-2). The windows are shown without activation
-/// but not hidden: at opacity 0 they paint black for a moment.
+/// The Source window's start placement, on the real window. The first test starts the window the
+/// way the app does (construct, then Show) and reads its rectangle only after the dispatcher has run
+/// for a quarter of a second, so a move by another program that arrives after the first show is
+/// seen. The others check the FancyZones opt-out: the window carries FancyZones' property before it
+/// first shows, and only when it has a placement to keep. The shown windows have no activation and
+/// no taskbar button, but they are not hidden: at opacity 0 they paint black for a moment.
 /// </summary>
 [Trait(TestCategories.Key, TestCategories.Wpf)]
 public class WindowPlacementRestoreTests
@@ -86,29 +83,26 @@ public class WindowPlacementRestoreTests
     private const uint WM_SHOWWINDOW = 0x0018, WM_WINDOWPOSCHANGING = 0x0046, SWP_SHOWWINDOW = 0x0040;
 
     /// <summary>
-    /// Can be red only on a desktop where another program moves new windows, and only while the
-    /// cursor is on another display than the saved one. On a single display, as on the CI runner, it
-    /// passes with or without the re-apply.
+    /// The app's own start: the constructor wires the restore into SourceInitialized and Show raises
+    /// it. On any desktop this fails when the restore does not put the window on the saved placement.
+    /// Where another program moves new windows it also fails when that move gets through: FancyZones'
+    /// arrived 52 to 68 ms after the window became visible, well inside the wait.
     /// </summary>
     [Fact]
     public void Saved_placement_holds_through_the_first_show() => StaTestThread.Invoke(() =>
     {
         var (settings, saved) = SettingsWithAPlacementOnThePrimaryDisplay();
-
-        // The constructor wires the restore into SourceInitialized, which EnsureHandle raises here
-        // and Show raises in the app. Unlike the app, the dispatcher runs to idle before the re-apply.
-        var window = new MainWindow(settings) { Opacity = 0, ShowActivated = false };
-        var hwnd = new WindowInteropHelper(window).EnsureHandle();
+        var window = new MainWindow(settings) { Opacity = 0, ShowActivated = false, ShowInTaskbar = false };
         try
         {
             Assert.Equal(WindowStartupLocation.Manual, window.WindowStartupLocation);
 
             window.Show();
-            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
-            window.RestorePlacementAfterShow();
+            RunDispatcherFor(TimeSpan.FromMilliseconds(250));
 
+            var hwnd = new WindowInteropHelper(window).Handle;
             Assert.True(GetWindowRect(hwnd, out var rect));
-            var message = $"after the first show: window=({rect.Left}, {rect.Top}) saved=({saved.X}, {saved.Y})";
+            var message = $"250 ms after the first show: window=({rect.Left}, {rect.Top}) saved=({saved.X}, {saved.Y})";
             Assert.True(Math.Abs(rect.Left - saved.X) <= 2 && Math.Abs(rect.Top - saved.Y) <= 2, message);
             Assert.Equal(saved.Width, rect.Right - rect.Left);
             Assert.Equal(saved.Height, rect.Bottom - rect.Top);
@@ -189,6 +183,20 @@ public class WindowPlacementRestoreTests
             try { window.Close(); } catch { /* a never-shown window may resist closing; ignore */ }
         }
     });
+
+    // Lets posted work, another program's move included, reach the window before the test looks.
+    private static void RunDispatcherFor(TimeSpan time)
+    {
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = time };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            frame.Continue = false;
+        };
+        timer.Start();
+        Dispatcher.PushFrame(frame);
+    }
 
     private static (AppSettings Settings, PlacementData Saved) SettingsWithAPlacementOnThePrimaryDisplay()
     {
