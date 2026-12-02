@@ -87,6 +87,25 @@ public static class WindowPlacementService
         }
     }
 
+    /// <summary>The window property PowerToys FancyZones sets on a window it has moved on opening.</summary>
+    internal const string FancyZonesMovedOnOpeningProperty = "FancyZones_MovedOnOpening";
+
+    /// <summary>
+    /// Keep PowerToys FancyZones from moving this window when it first shows. With its "Move newly
+    /// created windows to the current active monitor" option on, FancyZones moves a new window to the
+    /// display under the cursor just after the first show, which undoes a restored placement. It
+    /// leaves alone a window that already carries the property it sets on the windows it has moved
+    /// (PowerToys, FancyZonesLib/FancyZones.cpp, WindowCreated). Call this before the window first
+    /// shows; <see cref="Restore"/> shows it. Zone snapping and "last known zone" are not affected.
+    /// The name is FancyZones' own, not a documented interface: if it changes, this stops helping and
+    /// the window is moved as before (spec 16.4).
+    /// </summary>
+    public static bool SkipFancyZonesMoveOnOpening(Window window)
+    {
+        var hwnd = new WindowInteropHelper(window).Handle;
+        return hwnd != IntPtr.Zero && SetProp(hwnd, FancyZonesMovedOnOpeningProperty, new IntPtr(1));
+    }
+
     /// <summary>
     /// Put a shown window back on its saved placement, in screen coordinates. The app calls it right
     /// after the first Show, where it has no observed effect: <see cref="Restore"/> has already put
@@ -277,6 +296,9 @@ public static class WindowPlacementService
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
+
+    [DllImport("user32.dll", EntryPoint = "SetPropW", CharSet = CharSet.Unicode)]
+    private static extern bool SetProp(IntPtr hWnd, string lpString, IntPtr hData);
 
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);

@@ -2,11 +2,12 @@
 
 ## Unreleased
 
+- With PowerToys FancyZones' "Move newly created windows to the current active monitor" option on, the Source Window now stays on the display it was closed on when PiPlay starts. FancyZones moved it to the display the pointer was on; 0.16.2 was meant to stop that and did not.
 - Switching Pin on or off re-fits the header straight away. Before, switching Pin on at some window widths cut off the address box until the window was resized.
 
 ## 0.16.2 — 2026-11-30 (build 46)
 
-- This build was meant to make PiPlay open on the display it was closed on when you are working on another display as it starts. It does not. Where another program moves new windows (seen with PowerToys FancyZones and its "Move newly created windows to the current active monitor" option), the Source Window still opens at its saved position and is then moved to the display the pointer is on. Corrected 2026-12-02.
+- This build was meant to make PiPlay open on the display it was closed on when you are working on another display as it starts. It does not. Where another program moves new windows (seen with PowerToys FancyZones and its "Move newly created windows to the current active monitor" option), the Source Window still opens at its saved position and can then be moved to the display the pointer is on. Corrected 2026-12-02.
 
 ## 0.16.1 — 2026-11-30 (build 45)
 
