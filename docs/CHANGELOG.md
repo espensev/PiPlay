@@ -3,6 +3,7 @@
 ## Unreleased
 
 - With PowerToys FancyZones' "Move newly created windows to the current active monitor" option on, the Source Window now stays on the display it was closed on when PiPlay starts. FancyZones moved it to the display the pointer was on; 0.16.2 was meant to stop that and did not.
+- With the same FancyZones option on, a Popout that opens at a saved position now stays on that display. FancyZones could move it to the display the pointer was on.
 - Switching Pin on or off re-fits the header straight away. Before, switching Pin on at some window widths cut off the address box until the window was resized.
 
 ## 0.16.2 — 2026-11-30 (build 46)

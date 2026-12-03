@@ -224,7 +224,12 @@ public partial class PlayerWindow : Window
             forceRegionRefresh: true, applyDwmAttributes: false);
         SourceInitialized += (_, _) =>
         {
-            if (_placement is not null) WindowPlacementService.Restore(this, _placement);
+            if (_placement is not null)
+            {
+                // Before Restore, which shows the window: FancyZones decides at the first show (spec 16.4).
+                WindowPlacementService.SkipFancyZonesMoveOnOpening(this);
+                WindowPlacementService.Restore(this, _placement);
+            }
             // Theme-driven native corners (docs/Theme_Preset_Differences.md): explicit theme/override data, no
             // longer an opacity side effect. Default mode leaves the window DWM-pristine.
             ApplyCornerModeToHwnd();
