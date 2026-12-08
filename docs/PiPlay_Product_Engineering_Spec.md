@@ -1,140 +1,145 @@
 # PiPlay product and engineering specification
 
-Actual behavior is the source and tests named beside each contract. Architecture: [`DECISIONS.md`](DECISIONS.md). Theme values: [`Theme_Preset_Differences.md`](Theme_Preset_Differences.md). Page-script policy: [`YouTube_Compliance.md`](YouTube_Compliance.md). Product language: [`AGENTS.md`](AGENTS.md). Not a media host or replacement player.
+See [architecture decisions](DECISIONS.md), [theme values](Theme_Preset_Differences.md) and [product terminology](AGENTS.md).
 
 ## 3. Quality requirements
 
-| ID | Contract | Evidence anchor |
+| ID | Contract | Evidence |
 |---|---|---|
-| Q-1 | Source audio stays muted/paused while the Popout owns playback. | `YouTubeDomBridge.SuppressPlaybackAsync`; `MainWindow.xaml.cs` 1 s guard. |
-| Q-2 | Return preserves current video, playlist/mix context, timestamp, play state, volume/mute/rate, and window state where available. | `PlayerReturnState`, `ReturnPolicy`; `ReturnPolicyTests`. |
-| Q-3 | YouTube DOM work is centralized, best-effort, schema-safe, and non-essential to app survival. | `YouTubeDomBridge`; `YouTubeDomBehaviorTests`, `RuntimeFailurePolicyTests`. |
-| Q-4 | Use WebView2 Evergreen. | `src/PiPlay/PiPlay.csproj`, `WebViewEnvironmentService`. |
-| Q-5 | Do not inspect credentials, download media, alter ads/monetization, bypass restrictions, or remove required YouTube controls/branding. | `YouTube_Compliance.md`; `NavigationPolicy`, `PlayerFirstSurfaceProtocol`. |
-| Q-6 | URL/settings/navigation/network/runtime/script failures recover without a crash or stuck duplicate work. | `SettingsService`, `ConsecutiveFailureGate`; `RuntimeFailurePolicyTests`, `SettingsServiceTests`. |
-| Q-7 | Move, resize, Pin, close/return, monitor restore, and DPI behavior are native and recoverable. | `WindowPlacementService`, `BorderlessResizeHitTestPolicy`, `RoundedWindowRegionPolicy`; WPF tests. |
-| Q-8 | A visible player remains directly interactable at every fade or opacity setting. | `WindowOpacityPolicy`, `PlayerSurfaceDragProtocol`; `WindowOpacityPolicyTests`, `PlayerSurfaceProtocolTests`. |
+| Q-1 | Keep Source playback muted and paused while the Popout owns it. | `YouTubeDomBridge.SuppressPlaybackAsync`, Source suppression guard |
+| Q-2 | Preserve playback, playlist/Mix context and window state on return (§14). | `PlayerReturnState`, `ReturnPolicyTests` |
+| Q-3 | Centralize DOM access. Treat missing elements and unexpected result schemas as recoverable. | `YouTubeDomBridge`, `YouTubeDomBehaviorTests` |
+| Q-4 | Use WebView2 Evergreen. | ADR-0003 |
+| Q-5 | Follow the [YouTube usage and page-script policy](YouTube_Compliance.md). | `NavigationPolicy`, `PlayerFirstSurfaceProtocol` |
+| Q-6 | Recover from URL, settings, navigation, network, runtime and script failures without crashes or stuck work. | `RuntimeFailurePolicyTests`, `SettingsServiceTests` |
+| Q-7 | Keep move, resize, Pin, close/return, monitor restore and DPI behavior native and recoverable. | §16, `WindowPlacementServiceTests` |
+| Q-8 | Keep the visible player interactive at every fade and opacity level. | `WindowOpacityPolicyTests`, `PlayerSurfaceProtocolTests` |
 
 ## 5. Visual and interaction identity
 
-Source controls: navigation, URL/search, profiles, Save as profile, Pin, Auto, Settings, Pop out video, Show Popout. Popout controls: Presentation (`Standard ↔ Focused`), Fade, Pin, Expand/Restore, Close, move handle; Save Profile and Settings stay available in the Focused overlay. Every opened popup, menu, dropdown, item container, and tooltip uses the dark theme; every icon-only control has an accessible name. (`MainWindow.xaml`, `PlayerWindow.xaml`, `ControlStyles.xaml`, UI tests.)
+- Source controls cover navigation, URL/search, profiles, Save as profile, Pin, Auto, Settings, Pop out video and Show Popout.
+- The Popout strip offers move, Presentation, Fade, Pin, Expand/Restore and Close. The Focused overlay also offers Save and Settings.
+- Apply the dark theme to popups, menus, dropdowns, item containers and tooltips.
 
 ## 6. Auto, Fade, and Pin
 
 ### 6.1 Auto
 
-Off by default; eligible only for a playing `/watch` video. Shorts, embeds, home, search, settings, history, and login do not auto-pop. Launch/return uses one identity gate so the returned video is not immediately re-popped. (`AutoPopoutPolicy`, `AutoPopoutPolicyTests`.)
+Auto defaults off. Only a playing `/watch` video qualifies. Reuse the launch identity on return to prevent immediate re-popout. (`AutoPopoutPolicyTests`.)
 
 ### 6.2 Fade
 
-Popout chrome visibility only. Delay presets: Short `700 ms`, Normal `1200 ms`, Long `2200 ms`, with a `280 ms` pointer-leave fast-hide delay. Session Fade toggles do not persist `FadeEnabled = false`. (`FadePolicy`, `PlayerAppearancePolicy`, `FadePolicyTests`.)
+Fade affects Popout chrome only. Use the [preset delays](Theme_Preset_Differences.md#presets) inside the window and `280 ms` on pointer leave. Turning Fade off lasts for the session.
 
 ### 6.3 Pin
 
-Source and Popout Pin values are independent. Source Pin is suspended while the Popout owns playback and restored on return. (`MainWindow.xaml.cs`, `PlayerWindow.xaml.cs`, `PlayerPinAffordanceTests`.)
+Suspend the independent Source Pin during Popout playback and restore it on return.
 
 ## 7. Opacity and transparency
 
 ### 7.1 Controls fade
 
-Pointer, keyboard, focus, pause, and movement recovery apply to the Popout chrome; the strip never becomes a second input mode.
+Pointer activity, keyboard input, focus, pause and movement recover Popout controls.
 
 ### 7.2 Chrome auto-hide
 
-When enabled, the idle-hidden strip collapses so the video fills the window; top-edge reveal restores it. Fade off keeps it visible. (`PlayerWindow`, `XamlInvariantTests`.)
+With auto-hide enabled, collapse the idle strip so video fills the window. Reveal it at the top edge. Fade off keeps it visible.
 
 ### 7.3 Whole-window opacity
 
-Active and idle opacity apply to the whole Popout; the Source title backdrop may also use the active wash. UI floor `0.45`; hand-edited persisted values from `0.10` through below `0.45` remain honored. Idle never exceeds active. (`WindowOpacityPolicy`, `WindowOpacityPolicyTests`.)
+Apply active and idle opacity to the whole Popout. Only the active wash reaches the Source title backdrop. Cap idle at active. ADR-0006 defines the UI and persisted opacity floors.
 
 ### 7.4 Click-through
 
-Never set `WS_EX_TRANSPARENT`, transparent hit testing, or a transparent WebView. (`WindowOpacityApplier`, ADR-0006.)
+Never set `WS_EX_TRANSPARENT`, transparent hit testing or a transparent WebView (ADR-0006).
 
 ## 8. Non-goals
 
-No media download/re-hosting, ad blocking, restriction bypass, multiple Popouts, browser-native PiP, click-through, transparent WebView, default crop, required global hotkeys, cross-platform build, public telemetry, installer/auto-update, or credential inspection.
+Exclude multiple Popouts, browser-native PiP, default crop, required global hotkeys, cross-platform builds and installer/auto-update. Q-5 covers prohibited media behavior, §7.4 input transparency and §19 telemetry.
 
 ## 9. Technical direction
 
-`net10.0-windows` WPF, nullable, implicit usings; `PublishTrimmed=false`, `PublishSingleFile=false`, `SelfContained=false`. WebView2 package in `src/PiPlay/PiPlay.csproj`; SDK in `global.json`; `PerMonitorV2` in `src/PiPlay/app.manifest`. (ADR-0001–0003, ADR-0007.)
+Build for Windows WPF under ADR-0001–0003. Package and SDK versions live in `src/PiPlay/PiPlay.csproj` and `global.json`.
 
-- **REQ-APP-01:** one instance per channel/session. A second launch activates the existing instance and hands off a supported YouTube target where applicable; it never contends for the same WebView2 root. The running instance applies each hand-off at most once and acknowledges it. A hand-off its UI thread has not started within the dispatch bound is withdrawn and never applied later; a sender still unacknowledged after one same-request retry reports that PiPlay did not respond. (ADR-0009, `SingleInstanceHandoffPolicy`, `SingleInstanceHandoffTests`.)
-- **REQ-APP-02:** exact `--help`, `-h`, and `/?` startup arguments show native executable usage and exit successfully before logging, single-instance election or handoff, settings, WebView2, or window creation. Help wins over every other argument and creates no persistent application state. Outside help, the first argument accepted by `YouTubeUrlHelper.TryParse` is handed to normal startup verbatim; unsupported arguments are ignored.
+- **REQ-APP-01** — Run one instance per channel/session. A second launch activates it and hands off a supported URL at most once. ADR-0009 defines acknowledgement, timeout and retry.
+- **REQ-APP-02** — Exact `--help`, `-h` or `/?` anywhere in the arguments shows native usage and exits successfully before logging, instance election, hand-off, settings, WebView2 or window creation. Otherwise pass the first argument accepted by `YouTubeUrlHelper.TryParse` verbatim. Ignore unsupported arguments.
 
 ## 10. Playback and presentation
 
 ### 10.1 Normal page mode
 
-Default: real YouTube watch page. Valid `PL...` and `RD...` list IDs remain in Normal watch URLs and return context. (`YouTubeUrlHelper`, `YouTubeUrlHelperTests`.)
-
-### 10.2 Compact mode
-
-Compact playback was removed on 2026-11-30; every Popout is a Normal watch page (ADR-0010).
-
-### 10.3 Local Compact shell
-
-Compact playback was removed on 2026-11-30; every Popout is a Normal watch page (ADR-0010).
+Play the real YouTube watch page. Preserve valid `PL...` and `RD...` list IDs in watch URLs and on return. (`YouTubeUrlHelperTests`.)
 
 ### 10.4 Standard and Focused
 
-Standard is default. Focused overlay: [`YouTube_Compliance.md`](YouTube_Compliance.md). (`YouTubeDomBridge`, `PlayerFirstSurfaceProtocol`, `PlayerSurfaceProtocolTests`.)
+Default to Standard. Focused replaces the strip with overlay controls. Selecting it as the default disables the strip's hide-delay and auto-hide settings. See the [Focused overlay policy](YouTube_Compliance.md#allowed-surface).
 
 ## 11. Runtime coordination
 
-One WPF dispatcher owns native/window state. Launch, return, navigation, and page calls are generation- or single-flight-guarded. Normal Popout DOM sync `250 ms`; Source suppression `1 s`; normal-page DOM execution `5 s`; connected single-instance client pipe payload `2 s`; single-instance hand-off UI dispatch `2.5 s`, sender acknowledgement wait `3.5 s` (dispatch plus a `0.5 s` minimum margin stays below it), pipe connect `2 s`, request hand-over `1 s`, reply hand-back until the sender closes `1 s`, one same-request retry. Timers stop on close/navigation. (`MainWindow.xaml.cs`, `PlayerWindow.xaml.cs`, `YouTubeDomBridge`, `SingleInstancePipePolicy`, `SingleInstanceHandoffPolicy`, `RuntimeFailurePolicyTests`, `SingleInstanceHandoffTests`.)
+One WPF dispatcher owns window state. Guard launch, return, navigation and page calls by generation or single-flight. Stop timers on close/navigation.
+
+| Operation | Timing |
+|---|---|
+| Popout DOM sync / Source suppression / page script deadline | `250 ms` / `1 s` / `5 s` |
+| Pipe connect / connected client payload | `2 s` each |
+| UI dispatch / sender acknowledgement | `2.5 s` / `3.5 s`, with at least `0.5 s` margin |
+| Request hand-over / reply hand-back until sender closes | `1 s` each |
 
 ## 12. Component contracts
 
 ### 12.1 MainWindow / Source Window
 
-Owns Source browsing, navigation/profile commands, launch/return, placeholder, and shared Settings. Does not parse URLs, embed raw JavaScript, or write settings directly.
+Owns browsing, navigation, profiles, launch/return, placeholder and shared Settings. Delegate URL parsing, page scripts and settings writes.
 
 ### 12.2 PlayerWindow / Popout Player
 
-Owns Popout chrome/playback, Pin/Fade/appearance, placement, state polling, and the close report. Does not own Source navigation, profiles, or the global Settings transaction.
+Owns Popout playback, chrome, Pin, Fade, appearance, placement, state polling and the close report.
 
 ### 12.3 WebViewEnvironmentService
 
-Owns one environment, data folder, and missing-runtime recovery.
+Owns the shared browser environment, data folder and missing-runtime recovery.
 
 ### 12.4 YouTubeUrlHelper
 
-Parses supported YouTube video/share/Shorts/embed/watch-playlist URLs and builds normalized watch targets. Valid list IDs are retained; malformed IDs produce a non-blocking fallback reason. (`YouTubeUrlHelperTests`.) `StartupArgumentPolicy` uses the same parser for command-line launch arguments; it accepts the first supported target verbatim and otherwise starts without one. (`StartupArgumentPolicyTests`.)
+Normalize supported video, share, Shorts, embed, watch and playlist URLs. Return a non-blocking reason for malformed list IDs.
 
 ### 12.5 YouTubeDomBridge and host protocols
 
-All normal-page JavaScript belongs in `YouTubeDomBridge`. Host requests are exact-schema, versioned, nonce/document-token checked, source checked, and trusted-input gated. Focused actions and drag-message rules: [`YouTube_Compliance.md`](YouTube_Compliance.md).
+Keep normal-page JavaScript in `YouTubeDomBridge`. Enforce the [host-action boundary](YouTube_Compliance.md#host-action-boundary) for Focused and drag requests.
 
 ### 12.6 SettingsService
 
-Schema `5`, sanitization/migration/recovery, atomic persistence. Migration is one presence-based seed — a file saved before the theme model (no `theme` block) gets one derived from the legacy player values, which are then dropped from the file — plus the schema `3`/`4` unlock (fade is always on from schema 5, and a manually disabled strip auto-hide is cleared). Corrupt `settings.json` is quarantined with a timestamp; quarantines older than 30 days are deleted. (`SettingsService`, `SettingsServiceTests`.)
+Sanitize and persist schema `5` atomically (§26.4).
+
+- If `theme` is absent, seed it from `pinAccent`, `fadeIdleDelayMs`, `constantWindowOpacity`, `idleWindowOpacity` and `stripAutoHide`. Missing `stripAutoHide` defaults to true. Drop legacy and unknown keys on save.
+- Upgrading schema `3`/`4` clears `StripAutoHide = false`. Disabling auto-hide again on schema `5` persists.
+- Quarantine corrupt `settings.json` with a timestamp. Delete quarantines older than 30 days. (`SettingsServiceTests`.)
 
 ## 13. Video Popout lifecycle
 
 ### 13.1 Preconditions
 
-Browser ready; no launch, return, clear, or shutdown in progress; no player exists; target is a supported video or playlist page. A playlist-only page may use its first rendered playable item. (`PopoutTargetResolverTests`.)
+Require a ready browser, a supported video or playlist, and no existing Popout, launch, return, clear or shutdown.
 
 ### 13.2 Launch
 
-Capture Source state and target, acknowledge mute+pause, hide Source WebView, show the placeholder, and create/navigate the single Popout with the shared environment. A first item adopted from a playlist-only page starts at zero; an unrelated miniplayer/preview timestamp is never carried into it. Failure restores Source visibility and captured playback state. (`MainWindow.xaml.cs`, `PopoutTargetResolverTests`.)
+Capture the Source state and target. For a video, require acknowledged mute and pause. Show the placeholder and open the Popout with the shared environment. On a playlist-only page, start the first rendered playable item at zero, ignoring any miniplayer timestamp.
 
 ### 13.3 Source Placeholder
 
-While active, disable Source navigation and URL commands; profile switching/saving, **Save as profile** in the Live Stage Monitor card, Auto-off, and both recovery actions remain available. **Show Popout** and **Bring video back** remain separate. The card displays the current Popout title as tracks advance. Selecting a browse-only profile during playback shows a reminder to bring video back first. Must not leave WebView content bleeding through. (`MainWindow.xaml.cs`, XAML tests.)
+Hide the WebView, disable Source navigation and URL commands, and update the title as tracks advance. Keep profile switching, **Save as profile**, Auto-off, **Show Popout** and **Bring video back** available. Prompt for return before opening a browse-only profile.
 
 ### 13.4 Race gate
 
-Returns when the browser is not ready, launch/return/clear/shutdown is active, or a Popout already exists. A launch re-checks clear, shutdown, and Source-core identity after every await and before creating the Popout; if any changed, it rolls back through 13.5 without a failure prompt and without driving the Source page. (`MainWindow.xaml.cs`, `MainWindowLifecycleTests`, `MainWindowClearDataTests`.)
+Recheck clear, shutdown and Source-core identity after each launch await and before creating the Popout. If overtaken, roll back through §13.5 without a prompt or further Source page calls. (`MainWindowLifecycleTests`, `MainWindowClearDataTests`.)
 
 ### 13.5 Failure
 
-Hide the placeholder, restore Source, restore captured state where possible, report a concise error, suppress repeated failure noise. (`ConsecutiveFailureGate`, `RuntimeFailurePolicyTests`.)
+Hide the placeholder, restore Source and recover captured playback where possible. Report a concise error and suppress repeated failures. (`ConsecutiveFailureGate`.)
 
 ## 14. Return and close
 
-Return state is nullable; zero is a valid timestamp. Known live Popout state wins over launch fallback. Same-video return seeks; a different video/list navigates with context before replaying timestamp, play state, volume/mute, and rate where YouTube permits. Return restores Source placement/Pin and arms Auto de-dup before asynchronous replay. (`PlayerReturnState`, `ReturnPolicy`, `ReturnPolicyTests`, `MainWindow.xaml.cs`.)
+Prefer live Popout state to launch fallback. A null timestamp is unknown and zero is valid. Navigate for a different video or a new playlist/Mix. Otherwise seek when time is known. Restore play state, volume/mute and rate where YouTube permits. Restore Source placement and Pin and arm Auto de-duplication before asynchronous replay. (`ReturnPolicyTests`.)
 
 ## 15. WebView and navigation
 
@@ -156,31 +161,36 @@ An unhandled dispatcher exception is logged and recovered from behind at most on
 
 ### 16.1 Size and DPI
 
-Keep `UseLayoutRounding=False` and `AllowsTransparency=False` on top-level windows. (`MainWindow.xaml`, `PlayerWindow.xaml`, XAML tests.)
+Keep `UseLayoutRounding=False` and `AllowsTransparency=False` on top-level windows.
 
 ### 16.2 Dragging
 
-Popout chrome strip is `38 DIP` (`PlayerWindow.xaml`). Trusted primary mouse/pen drag on passive surface pixels begins only after `SystemParameters.MinimumHorizontalDragDistance` / `MinimumVerticalDragDistance`; below it the event remains a click. Interactive controls, ads, menus, captions, timelines, links, and overlays are excluded. Drag messages contain no coordinates. (`PlayerSurfaceDragProtocol`, `YouTubeDomBehaviorTests`, `PlayerWindow.xaml.cs`.)
+Use the `38 DIP` Popout strip or a trusted primary mouse/pen drag on passive video pixels. Preserve clicks below `SystemParameters.MinimumHorizontalDragDistance` / `MinimumVerticalDragDistance`. Exclude controls, ads, menus, captions, timelines, links and overlays. Send no coordinates. (`PlayerSurfaceDragProtocol`.)
 
 ### 16.3 Resizing and borderless framing
 
-Native `12 DIP` resize band and `96 DIP` diagonal reach; not a `96 x 96` content-stealing square. When the Popout chrome strip collapses (`Focused` presentation or `Standard` auto-hide), `PlayerWindow` reserves a `6 DIP` resize inset on all four sides and switches its background to pure `#000000`; `PopoutEdgeBorder` is shown only when `RoundedWindowRegionPolicy.ShouldShowPopoutEdgeBorder` is true. `PlayerWindow` maximizes across the full monitor (16.5) while `MainWindow` maximizes to the monitor work area (`BorderlessWindowHelper.EnableProperMaximize`). (`BorderlessResizeHitTestPolicy`, `RoundedWindowRegionPolicy`, `BorderlessWindowHelper`, tests.)
+Use a `12 DIP` native resize band with `96 DIP` diagonal reach along the edges. With the strip collapsed in Focused or Standard auto-hide, reserve a `6 DIP` inset on all sides and use `#000000`. Use the [theme edge rule](Theme_Preset_Differences.md#accent-and-persistence). Maximize Source to the monitor work area.
 
 ### 16.4 Multi-monitor behavior
 
-`PerMonitorV2` is required; restore the prior monitor when available, otherwise clamp to visible work area. A restore that lands on a monitor with another DPI re-applies the placement once, so WPF's DPI rescale does not change the saved pixel size. A saved placement makes the start location Manual. A Source Window or Popout Player that opens with a saved placement opts out of PowerToys FancyZones' move on opening: before it first shows, it sets the window property FancyZones puts on a window it has moved, and FancyZones skips a window that carries it. A window that opens without a saved placement sets nothing. Zone snapping and "last known zone" are unaffected. (`WindowPlacementService`, `PlacementMathTests`, `WindowPlacementServiceTests`, WPF tests.)
+Require `PerMonitorV2`. Restore the saved monitor if available, otherwise clamp to the visible work area. Reapply placement once across a DPI change to preserve pixel size.
+
+For a saved Source or Popout placement, use Manual startup and set `FancyZones_MovedOnOpening` before the first show to prevent a move to the active display. Without a saved placement, leave the property unset. Zone snapping and “last known zone” still apply. (`WindowPlacementRestoreTests`.)
 
 ### 16.5 Expand
 
-Popout Expand (maximize) covers exactly its monitor, taskbar included, with no window region: no frame overhang and no WindowChrome work-area clip, in every corner mode. `WM_GETMINMAXINFO` values are pre-compensated for the window manager's primary-monitor translation. ADR-0008's rounded region remains floating-only. (`BorderlessWindowHelper.EnableFullMonitorMaximize`, `PlacementMath.FullMonitorMaximize`; `PlacementMathTests`, WPF tests.)
+Expand the Popout to exactly its monitor, including the taskbar, without a window region, frame overhang or work-area clip. Pre-compensate `WM_GETMINMAXINFO` for the window manager's primary-monitor translation. Apply ADR-0008's rounded region only while floating. (`PlacementMath.FullMonitorMaximize`.)
 
 ## 17. Profiles and appearance ownership
 
-Profiles contain a name, URL, optional presentation/accent/Pin values, and placement. Non-null profile fields override global values; unset fields inherit. Quick-saving a new profile auto-seeds a distinct curated accent (`ProfileAccentService.PickDistinctProfileAccent`), active profiles can be cleared to return to global settings, and Popout launches apply matching profile `Topmost` and `Bounds` overrides (`ProfileService.ResolveLaunchOverrides`). Duplicate names ask whether to replace the profile, URLs validate, and broken values fail gracefully. The Save as profile actions (toolbar star, menu item, Source card) are disabled with a tooltip reason while the current page — or, with a Popout open, the Popout's address — is not a savable video, playlist or channel page.  A profile's pin applies to Popout launches only; the main window keeps its own Pin regardless of the active profile. Quick-save captures Pin and placement from the live Popout when one is open; without one a new profile leaves both unset and an overwrite keeps its own saved values. (`ProfileService`, `ProfileAccentService`, `ProfileServiceTests`, `ProfileAccentServiceTests`.)
+- Store name, URL and optional presentation, accent, Popout Pin and placement. Matching profile overrides win. Unset values inherit. When retargeting an open Popout, move it only for a profile's own saved placement.
+- Apply the active profile's accent. Navigate Source to its edited address when no Popout is open. Deselect the profile to restore global settings.
+- Give new quick-saved profiles a distinct curated accent. Capture Pin and bounds from an open Popout. Without one, leave both unset on creation and preserve both on overwrite.
+- Validate URLs, tolerate broken values and confirm duplicate names before replacing. Disable **Save as profile** with a reason unless the current page (the Popout's when open) is a savable video, playlist or channel. (`ProfileServiceTests`, `ProfileAccentServiceTests`.)
 
 ## 18. Logging
 
-Queue `4096` entries, batches `64 KiB`, failed-batch retention `512 KiB`, rotation near `1,000,000` bytes, files `logs\piplay.log` and one `.1` backup under the data root. Never log cookies, authorization headers, credential-bearing URLs, secrets, or unsanitized search text. (`Log`, `LoggingServiceTests`, `AppPaths`.)
+Rotate near `1,000,000` bytes (§19). Queue `4096` entries. Batch at `64 * 1024` characters and retain failed writes up to `512 * 1024` characters. Never log cookies, authorization headers, credential-bearing URLs, secrets or unsanitized search text. (`LoggingServiceTests`.)
 
 ## 19. Security and privacy
 
@@ -196,49 +206,47 @@ No telemetry, analytics, crash upload, or credential collection (`PrivacyService
 
 ## 20. Accessibility and usability
 
-Every icon-only control has an accessible name and keyboard focus. Pin and Pop out video names state the next action. `Ctrl+L` (`ModifierKeys.Control` only, never `AltGr+L`) and `F6` (`ModifierKeys.None`) focus the Source URL while Source commands are available; `Escape` inside `UrlBox` reverts unsubmitted edits and returns focus to the browser. Accent contrast is gated: toolbar glyphs keep 3:1 on the title tint at every accent intensity, accent and destructive button labels are picked per state fill at 4.5:1, and accent used as small text uses a derived text-safe token at 4.5:1. (`MainWindow.xaml`, `PlayerWindow.xaml`, `MainWindow.xaml.cs`, UI tests.)
+- Give icon-only controls keyboard focus and accessible names. Name Pin and Pop out video for the next action.
+- While Source commands are available, focus the URL with `Ctrl+L` (Control only, excluding `AltGr+L`) or unmodified `F6`. In `UrlBox`, `Escape` reverts unsubmitted edits and focuses the browser.
+- Require 3:1 for toolbar glyphs on the title tint at every intensity. Require 4.5:1 for small accent text and for accent/destructive button labels on their state fills.
 
 ## 21. Packaging and release
 
-Exact-source Stable publishing requires committed `VERSION`, `BUILD_NUMBER`, a clean tree, a `HEAD` that is already on origin's published main line (fetched and proven by ancestry before the test lane; a commit that main has since moved past is accepted only when its stable tag already points at it), and a Stable deployment root supplied by `PIPLAY_STABLE_ROOT` or `-DeployRoot`. The verifier checks manifest hashes and source identity. Signing is optional through `-SignScript` and runs before hashes. (`Build-PiPlay.ps1`, `Publish-Stable.ps1`, `Verify-StableDeploy.ps1`.)
+Exact-source Stable requires a clean tree, committed `VERSION` and `BUILD_NUMBER`, and `PIPLAY_STABLE_ROOT` or `-DeployRoot`. Fetch before tests. Require origin's main tip or an ancestor already bearing its matching Stable tag. Run optional `-SignScript` before hashing. Verify manifest hashes and source identity. See [Stable acceptance](../README.md#stable-acceptance).
 
 ## 22. Quality gates
 
 ### 22.1 Automated contract coverage
 
-Automated gate: `scripts/Test-LocalCI.ps1` (including `ReleaseScriptPolicyTests` behavioral execution of `scripts/Test-PublishLock.ps1`, `scripts/Test-DeploySwap.ps1`, and `scripts/Test-PublishMetadata.ps1`).
+Run the [local gate](../README.md#local-gate). `ReleaseScriptPolicyTests` exercises `scripts/Test-PublishLock.ps1`, `scripts/Test-DeploySwap.ps1` and `scripts/Test-PublishMetadata.ps1`. On an interactive desktop the placement tests can briefly paint a black window even at zero opacity.
 
 ### 22.2 Deployed UI smoke
 
-`scripts/Test-UiSmoke.ps1` checks `PopOutButton`, `UrlBox`, `CloseButton`, `ProfilesCombo`, and `SettingsButton` against the deployed executable, uses an isolated data root, foregrounds the real HWND in a per-monitor-DPI-aware capture context, and rejects blank/uniform frames. Needs an interactive desktop and WebView2.
+Use `scripts/Test-UiSmoke.ps1` on the deployed executable with an interactive desktop and WebView2. It isolates data, foregrounds the HWND, rejects blank/uniform per-monitor-DPI captures and checks `PopOutButton`, `UrlBox`, `CloseButton`, `ProfilesCombo` and `SettingsButton`.
 
 ### 22.3 End-user acceptance
 
-Listen for duplicate audio through Popout launch/return (Q-1). Exercise one real playlist/mix return when available. Record unavailable account/ad/profile states as not run.
+On verified Stable, pop out a playing video and listen for duplicate audio through launch and return/close (Q-1). Repeat with a playlist or Mix when available. Record unavailable account, ad and profile states as not run.
 
 ## 23. Deferred scope
 
-Alternate main-window layouts, chrome-only/video-opaque transparency, curve-following outer border/shadow styling, tray mode, optional global hotkeys, and import/export. (Compact playback was removed on 2026-11-30; see ADR-0010 for the restore point.)
+Alternate main-window layouts, chrome-only/video-opaque transparency, curve-following outer borders and shadows, tray mode, optional global hotkeys and import/export.
 
 ## 24. Unresolved work
 
-- **Q-1 live audio proof:** Source suppression reasserts every `1 s` (`MainWindow.xaml.cs`). Tests and visual smoke cannot certify no brief acoustic overlap during ads, autoplay-next, SPA rerenders, or `start_radio=1`. A plain-video pop-out and return has been checked by ear on a deployed Stable copy and produced no overlap; those other paths remain unobserved.
-- **Start placement against a program that moves new windows:** such a program can move a window just after it first shows. Measured on a five-display desktop with PowerToys FancyZones' "Move newly created windows to the current active monitor" on: up to 0.16.2 the Source Window was moved to the display under the cursor about 50 ms after it first showed (0.16.2: 3 of 4 starts made from another display; 0.16.1: 4 of 7), and the moved position was saved on close (`docs/reviews/review-2026-12-02-v0-16-releases.md`). The opt-out (16.4) answers FancyZones only, and through a property name FancyZones does not document. Not shown: the opt-out on a deployed Stable copy; a start with a saved maximized placement, which FancyZones did not move in the starts that were made; the same starts with the FancyZones option off. The Popout Player restores its placement the same way: its window, started in a test host with a saved placement on a display the pointer was not on, was moved to the pointer's display in 24 of 195 starts without the opt-out and in 0 of 50 with it (those 50 alternated with 50 of the starts without it, 9 of which were moved). Not shown for the Popout: a live one opened from the Source Window.
-- **Runtime-scheme policy:** `NavigationPolicy.IsAllowed` permits top-level `about:`, `data:`, and `blob:` on both surfaces (`NavigationPolicyTests`). No recorded product need for top-level `data:`.
-- Exact playlist queue position is not part of `PlayerReturnState`; return preserves video/list IDs, not an index contract.
+- **Q-1 audio.** A plain-video Popout and return passed live listening on deployed Stable. Listen through ads, autoplay-next, SPA rerenders and `start_radio=1`. Visual smoke cannot detect brief overlap.
+- **Start placement (§16.4).** Verify the opt-out on deployed Stable, including a saved maximized start and a live Popout opened from Source. Repeat about ten starts with the cursor on another display and “Move newly created windows to the current active monitor” off. The undocumented property covers FancyZones only. [FancyZones settings](https://learn.microsoft.com/windows/powertoys/fancyzones#settings)
+  - On five displays before the opt-out, Source moved to the cursor's display after first show (3/4 starts on 0.16.2, 4/7 on 0.16.1, 43–58 ms on traced failures). Closing saved the moved position. Test-host Popouts moved in 24/195 unmarked starts, including 9/50 in alternating trials against 0/50 marked.
+- **Expand/Restore.** Check a live Popout on that desktop. `Popout_shaped_window_expands_to_exactly_its_monitor_without_a_work_area_clip` intermittently restored one display left or right. All 20 later trials passed, including 11 with the FancyZones marker. The cause is open.
+- **Navigation.** `NavigationPolicy.IsAllowed` permits top-level `about:`, `data:` and `blob:` on both surfaces. No product need is recorded for top-level `data:`.
+- **Playlist return.** `PlayerReturnState` preserves video and list IDs. Queue index remains unspecified.
 
 ## 26. Implementation constraints
 
 ### 26.3 Video selector
 
-`YouTubeDomBridge`:
-
-```js
-document.querySelector('#movie_player video.html5-main-video') ||
-document.querySelector('video.html5-main-video') ||
-document.querySelector('video')
-```
+In `YouTubeDomBridge`, try `#movie_player video.html5-main-video`, then `video.html5-main-video`, then `video`.
 
 ### 26.4 Atomic settings save
 
-Write and flush a temporary file, then `File.Replace` when the destination exists, else `File.Move`; never `File.Copy` onto live settings. (`SettingsService.AtomicWrite`.)
+Flush a temporary file, then `File.Replace` an existing destination or `File.Move` to a new one. Never `File.Copy` onto live settings. (`SettingsService.AtomicWrite`.)
