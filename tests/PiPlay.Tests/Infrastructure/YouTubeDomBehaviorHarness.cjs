@@ -286,24 +286,20 @@ class FakeMediaElement extends FakeElement {
   constructor() {
     super("video", { classes: ["html5-main-video"] });
     this.paused = true;
-    this.muted = false;
-    this.volume = 1;
     this.duration = 120;
-    this._currentTime = 12;
-    this.currentTimeWrites = 0;
+    this.writes = [];
     this.playCount = 0;
     this.pauseCount = 0;
+    for (const [name, initial] of Object.entries({ muted: false, volume: 1, playbackRate: 1, currentTime: 12 })) {
+      let value = initial;
+      Object.defineProperty(this, name, {
+        get: () => value,
+        set: next => { this.writes.push(name); value = next; },
+      });
+    }
   }
 
-  get currentTime() {
-    return this._currentTime;
-  }
-
-  set currentTime(value) {
-    this.currentTimeWrites++;
-    this._currentTime = Number(value);
-  }
-
+  // What YouTube itself does; the overlay only listens.
   play() {
     this.playCount++;
     this.paused = false;
@@ -341,6 +337,7 @@ class FakeDocument extends EventHub {
     this.activeElement = null;
     this.fullscreenElement = null;
     this.pointerLockElement = null;
+    this.title = "";
     this.documentElement = new FakeElement("html");
     this.head = new FakeElement("head");
     this.body = new FakeElement("body");
@@ -352,6 +349,7 @@ class FakeDocument extends EventHub {
     this.media = null;
     this.nativeCaptions = null;
     this.nativeNext = null;
+    this.nativePlay = null;
     this.nativeAdControl = null;
 
     if (includePlayer) {
@@ -362,10 +360,12 @@ class FakeDocument extends EventHub {
       this.nativeCaptions.setAttribute("aria-pressed", "false");
       this.nativeNext = new FakeElement("button", { classes: ["ytp-next-button"] });
       this.nativeNext.setAttribute("aria-disabled", "false");
-      this.nativeAdControl = new FakeElement("button", { classes: ["ytp-ad-skip-button"] });
+      this.nativePlay = new FakeElement("button", { classes: ["ytp-play-button"] });
       this.player.appendChild(this.media);
       this.player.appendChild(this.nativeCaptions);
       this.player.appendChild(this.nativeNext);
+      this.nativeAdControl = new FakeElement("button", { classes: ["ytp-ad-skip-button"] });
+      this.player.appendChild(this.nativePlay);
       this.player.appendChild(this.nativeAdControl);
       this.body.appendChild(this.player);
     }
@@ -375,12 +375,11 @@ class FakeDocument extends EventHub {
     const root = this.getElementById("piplay-focused-overlay");
     if (!root) return null;
     const controls = {};
-    for (const action of ["mute", "captions", "saveProfile", "togglePresentation", "settings", "pinToggle", "fullscreenToggle", "close", "playPause", "next", "seek"]) {
-      controls[action] = root.querySelector(`[data-action="${action}"]`);
+    for (const element of descendants(root)) {
+      const action = element.getAttribute("data-action");
+      if (action) controls[action] = element;
     }
-    controls.current = root.querySelector('[data-time="current"]');
-    controls.duration = root.querySelector('[data-time="duration"]');
-    return { root, controls };
+    return { root, controls, title: root.querySelector(".piplay-focused-title") };
   }
 
   createElement(tagName) {
@@ -403,30 +402,29 @@ class FakeDocument extends EventHub {
   querySelector(selector) {
     if (selector === "#movie_player,.html5-video-player") return this.player;
     if (selector === "#movie_player video.html5-main-video,video.html5-main-video,video") return this.media;
-    if (selector === ".ytp-subtitles-button") return this.nativeCaptions;
-    if (selector === ".ytp-next-button") return this.nativeNext;
-    if (selector === ".ytp-next-button:not([aria-disabled='true'])") {
-      return this.nativeNext && this.nativeNext.getAttribute("aria-disabled") !== "true"
-        ? this.nativeNext
-        : null;
-    }
     return querySelectorWithin(this.documentElement, selector);
   }
 }
 
-class FakeMutationObserver {
-  constructor(callback) {
-    this.callback = callback;
-    this.connected = false;
-  }
+// One list per environment, so a scenario can stand in for the browser noticing a change.
+function observerClass(observers) {
+  return class {
+    constructor(callback) {
+      this.callback = callback;
+      this.target = null;
+      this.options = null;
+      observers.push(this);
+    }
 
-  observe() {
-    this.connected = true;
-  }
+    observe(target, options) {
+      this.target = target;
+      this.options = options;
+    }
 
-  disconnect() {
-    this.connected = false;
-  }
+    disconnect() {
+      this.target = null;
+    }
+  };
 }
 
 function createEnvironment(options = {}) {
@@ -462,17 +460,18 @@ function createEnvironment(options = {}) {
   };
   window.clearInterval = id => timers.delete(id);
 
+  const observers = [];
   const sandbox = {
     window,
     document,
     location: window.location,
     Node: { ELEMENT_NODE: 1 },
-    MutationObserver: FakeMutationObserver,
+    MutationObserver: observerClass(observers),
     performance: { now: () => 1000 },
     console,
   };
   const context = vm.createContext(sandbox);
-  return { context, window, document, messages, timers };
+  return { context, window, document, messages, timers, observers };
 }
 
 function execute(environment, script) {
@@ -681,71 +680,68 @@ scenario("passive drag document-token rotation clears an armed stale gesture", (
     "new document gesture must carry only the replacement token");
 });
 
-scenario("Focused surface rejects synthetic media and native actions", () => {
-  const environment = createEnvironment();
+const WINDOW_ACTIONS = ["saveProfile", "settings", "togglePresentation", "pinToggle", "fullscreenToggle", "close"];
+
+function focusedEnvironment(options) {
+  const environment = createEnvironment(options);
   execute(environment, input.focusedScript);
   authorizeFocused(environment);
   environment.messages.length = 0;
-  const { controls, root } = environment.document.focused;
+  return environment;
+}
+
+// YouTube renames the document; the browser then tells whoever watches <head>.
+function renameDocument(environment, title) {
+  environment.document.title = title;
+  const watching = environment.observers.filter(observer => observer.target === environment.document.head);
+  equal(watching.length, 1, "exactly one observer must watch the head for title changes");
+  assert(watching[0].options.childList && watching[0].options.subtree && watching[0].options.characterData,
+    "the title observer must see a replaced title element and an edited title text");
+  watching[0].callback([]);
+}
+
+function assertPlaybackUntouched(environment, when) {
   const media = environment.document.media;
-  const initialTime = media.currentTime;
-
-  for (const action of ["close", "pinToggle", "fullscreenToggle", "settings", "saveProfile", "togglePresentation", "playPause", "mute", "captions", "next"]) {
-    root.emit("click", actionEvent(controls[action], false));
+  equal(media.writes.join(","), "", `${when}: the overlay must never write to the video`);
+  equal(media.playCount, 0, `${when}: the overlay must never play`);
+  equal(media.pauseCount, 0, `${when}: the overlay must never pause`);
+  for (const native of ["nativePlay", "nativeNext", "nativeCaptions"]) {
+    equal(environment.document[native].clickCount, 0, `${when}: the overlay must never click ${native}`);
   }
-  controls.seek.value = "900";
-  root.emit("input", actionEvent(controls.seek, false));
+}
 
-  equal(environment.messages.length, 0, "synthetic Focused controls must not post native actions");
-  equal(media.playCount, 0, "synthetic Play must not run");
-  equal(media.pauseCount, 0, "synthetic Pause must not run");
-  equal(media.muted, false, "synthetic Mute must not run");
-  equal(media.currentTime, initialTime, "synthetic seek must not change time");
-  equal(media.currentTimeWrites, 0, "synthetic seek must not write currentTime");
-  equal(environment.document.nativeCaptions.clickCount, 0, "synthetic captions must not click native control");
-  equal(environment.document.nativeNext.clickCount, 0, "synthetic Next must not click native control");
+scenario("Focused surface offers exactly the six window actions and no playback control", () => {
+  for (const adClass of [null, "ad-showing", "ad-interrupting"]) {
+    const environment = focusedEnvironment({ adClass });
+    const { root } = environment.document.focused;
+    const elements = descendants(root);
+    equal(elements.map(element => element.getAttribute("data-action")).filter(Boolean).join(","),
+      WINDOW_ACTIONS.join(","), "plate actions, in order");
+    equal(elements.filter(element => element.tagName === "BUTTON").length, 6, "button count");
+    equal(elements.filter(element => ["INPUT", "SELECT", "VIDEO"].includes(element.tagName)).length, 0,
+      "no sliders or inputs");
+    for (const action of WINDOW_ACTIONS) {
+      const button = environment.document.focused.controls[action];
+      root.emit("click", actionEvent(button, true));
+    }
+    equal(environment.messages.map(message => JSON.parse(message).action).join(","), WINDOW_ACTIONS.join(","),
+      "each trusted button posts its own action, ad or not");
+    assertPlaybackUntouched(environment, `after every button (${adClass || "no ad"})`);
+    const skip = environment.document.nativeAdControl;
+    assert(skip.isConnected && !skip.hidden, `${adClass} must leave native ad controls connected and visible`);
+    equal(skip.clickCount, 0, "the overlay must never click Skip");
+    const css = environment.document.getElementById("piplay-focused-surface-style").textContent;
+    assert(!/ytp-(ad|skip)/.test(css), "the overlay style must not restyle or hide YouTube's ad controls");
+    assert(/\.piplay-focused-overlay \{[^}]*pointer-events: none/.test(css),
+      "the full-page overlay layer must not take the pointer from what is under it");
+  }
 });
 
-scenario("Focused surface blocks seek and Next for every recognized ad state", () => {
-  for (const adClass of ["ad-showing", "ad-interrupting"]) {
-    const environment = createEnvironment({ adClass });
-    execute(environment, input.focusedScript);
-    authorizeFocused(environment);
-    environment.messages.length = 0;
-    const { controls, root } = environment.document.focused;
-    const media = environment.document.media;
-    const initialTime = media.currentTime;
-
-    assert(root.classList.contains("is-ad"), `${adClass} must place the overlay in ad posture`);
-    equal(controls.seek.disabled, true, `${adClass} must disable custom seek`);
-    equal(controls.next.disabled, true, `${adClass} must disable custom Next`);
-
-    controls.seek.value = "900";
-    root.emit("input", actionEvent(controls.seek, true));
-    root.emit("click", actionEvent(controls.next, true));
-    equal(media.currentTime, initialTime, `${adClass} must preserve ad playback position`);
-    equal(media.currentTimeWrites, 0, `${adClass} must never write currentTime`);
-    equal(environment.document.nativeNext.clickCount, 0, `${adClass} must never invoke native Next`);
-    assert(environment.document.nativeAdControl.isConnected && !environment.document.nativeAdControl.hidden,
-      `${adClass} must leave native ad controls connected and visible`);
-    equal(environment.messages.length, 0, `${adClass} media actions must not widen the native bridge`);
-  }
-});
-
-scenario("Focused non-ad trusted branches work and emit only the closed native action", () => {
-  const environment = createEnvironment();
-  execute(environment, input.focusedScript);
-  authorizeFocused(environment);
-  environment.messages.length = 0;
-  const { controls, root } = environment.document.focused;
-  const media = environment.document.media;
-
-  controls.seek.value = "750";
-  root.emit("input", actionEvent(controls.seek, true));
-  equal(media.currentTime, 90, "trusted non-ad seek must update playback position");
-  equal(media.currentTimeWrites, 1, "trusted non-ad seek must perform one currentTime write");
-  root.emit("click", actionEvent(controls.next, true));
-  equal(environment.document.nativeNext.clickCount, 1, "trusted non-ad Next must use the native control");
+scenario("Focused surface rejects synthetic clicks and keeps the closed request schema", () => {
+  const environment = focusedEnvironment();
+  const { root, controls } = environment.document.focused;
+  for (const action of WINDOW_ACTIONS) root.emit("click", actionEvent(controls[action], false));
+  equal(environment.messages.length, 0, "synthetic clicks must not post native actions");
 
   root.emit("click", actionEvent(controls.close, true));
   equal(environment.messages.length, 1, "trusted Close must post exactly one native request");
@@ -759,7 +755,136 @@ scenario("Focused non-ad trusted branches work and emit only the closed native a
     "Focused request must retain its exact closed schema");
 });
 
-scenario("Focused surface buildRoot, configure, zero-volume unmute, seek fill, and idle-fade attention gating", () => {
+function keyEvent(key) {
+  return {
+    isTrusted: true,
+    key,
+    propagationStopped: false,
+    defaultPrevented: false,
+    stopPropagation() { this.propagationStopped = true; },
+    stopImmediatePropagation() { this.propagationStopped = true; },
+    preventDefault() { this.defaultPrevented = true; },
+  };
+}
+
+scenario("Focused buttons keep Space and Enter from YouTube and leave every other key to it", () => {
+  const environment = focusedEnvironment();
+  const { root } = environment.document.focused;
+  for (const type of ["keydown", "keyup"]) {
+    for (const key of [" ", "Enter"]) {
+      const event = root.emit(type, keyEvent(key));
+      assert(event.propagationStopped, `${type} '${key}' on a button must not reach YouTube`);
+      assert(!event.defaultPrevented, `${type} '${key}' must still press the button`);
+    }
+    for (const key of ["k", "j", "Tab", "Escape", "ArrowLeft"]) {
+      assert(!root.emit(type, keyEvent(key)).propagationStopped, `${type} '${key}' belongs to YouTube`);
+    }
+    for (const target of [environment.document, environment.window]) {
+      assert(!target.emit(type, keyEvent(" ")).propagationStopped, "Space elsewhere stays YouTube's");
+    }
+  }
+});
+
+scenario("Focused overlay gives up the keyboard when it hides", () => {
+  const environment = focusedEnvironment();
+  const { root, controls } = environment.document.focused;
+  let blurredWhileVisible = null;
+  const close = controls.close;
+  close.blur = () => {
+    blurredWhileVisible = !root.hidden;
+    close.blurCount++;
+    environment.document.activeElement = null;
+  };
+
+  // Pressed, slid off and released: focused, with neither a focus ring nor a click.
+  environment.document.activeElement = close;
+  runNextTimeout(environment);
+  assert(!root.classList.contains("is-visible"), "the overlay must fade");
+  equal(close.blurCount, 1, "a faded button must not keep the keyboard");
+
+  environment.document.activeElement = close;
+  environment.window.__piplayFocusedSurface.deactivate();
+  equal(close.blurCount, 2, "a withdrawn overlay must not keep the keyboard");
+  equal(blurredWhileVisible, true, "focus is released before the overlay is hidden");
+
+  const elsewhere = new FakeElement("button");
+  environment.document.body.appendChild(elsewhere);
+  environment.window.__piplayFocusedSurface.activate();
+  environment.document.activeElement = elsewhere;
+  runNextTimeout(environment);
+  equal(elsewhere.blurCount, 0, "focus on the page itself is none of the overlay's business");
+});
+
+scenario("Focused and Popout titles follow one rule", () => {
+  const environment = focusedEnvironment();
+  const { title } = environment.document.focused;
+  for (const [pageTitle, shown] of input.titleCases) {
+    renameDocument(environment, pageTitle);
+    equal(title.textContent, shown, `title for ${JSON.stringify(pageTitle)}`);
+  }
+});
+
+scenario("Return scripts leave time and speed alone during an ad or without a player", () => {
+  const postures = [
+    { name: "no ad", retime: true },
+    { name: "ad-showing", adClass: "ad-showing" },
+    { name: "ad-interrupting", adClass: "ad-interrupting" },
+    { name: "no player", includePlayer: false },
+  ];
+  const expected = {
+    seek: { retimed: "currentTime", rest: "", play: 0, pause: 0 },
+    seekAndPause: { retimed: "currentTime", rest: "", play: 0, pause: 1 },
+    seekAndPlay: { retimed: "currentTime", rest: "", play: 1, pause: 0 },
+    settings: { retimed: "playbackRate", rest: "volume,muted", play: 0, pause: 0 },
+  };
+  equal(Object.keys(input.returnScripts).sort().join(","), Object.keys(expected).sort().join(","),
+    "every return script is covered");
+  for (const posture of postures) {
+    for (const [name, want] of Object.entries(expected)) {
+      const environment = createEnvironment(posture);
+      if (posture.includePlayer === false) {
+        environment.document.media = new FakeMediaElement();
+        environment.document.body.appendChild(environment.document.media);
+        environment.document.querySelector = selector => querySelectorWithin(environment.document.documentElement, selector);
+      }
+      execute(environment, input.returnScripts[name]);
+      const media = environment.document.media;
+      const when = `${name} with ${posture.name}`;
+      equal(media.writes.filter(write => write === want.retimed).length, posture.retime ? 1 : 0, `${when}: ${want.retimed}`);
+      equal(media.writes.filter(write => write !== want.retimed).join(","), want.rest, `${when}: other writes`);
+      equal(media.playCount, want.play, `${when}: play`);
+      equal(media.pauseCount, want.pause, `${when}: pause`);
+    }
+  }
+});
+
+scenario("Focused title follows a late title change and never becomes markup", () => {
+  const environment = createEnvironment();
+  environment.document.title = "First video - YouTube";
+  execute(environment, input.focusedScript);
+  authorizeFocused(environment);
+  const { title } = environment.document.focused;
+  equal(title.textContent, "First video", "title without the site suffix");
+
+  // In-page navigation: the address changes first, the title only later.
+  environment.window.emit("yt-navigate-finish");
+  [...environment.timers.values()].filter(timer => timer.delay === 0).forEach(timer => timer.callback());
+  equal(title.textContent, "First video", "the old title stays until YouTube renames the page");
+  renameDocument(environment, "Second <img src=x onerror=alert(1)> video - YouTube");
+  equal(title.textContent, "Second <img src=x onerror=alert(1)> video", "late title, as text");
+  equal(title.children.length, 0, "a title must never turn into elements");
+  renameDocument(environment, "YouTube");
+  equal(title.textContent, "", "the bare site name is not a video title");
+
+  environment.window.__piplayFocusedSurface.deactivate();
+  equal(environment.observers.filter(observer => observer.target === environment.document.head).length, 0,
+    "a withdrawn overlay must stop watching the title");
+  environment.document.title = "Third video - YouTube";
+  environment.window.__piplayFocusedSurface.activate();
+  equal(title.textContent, "Third video", "reactivation reads the current title");
+});
+
+scenario("Focused surface buildRoot, configure, pause reveal, and idle-fade attention gating", () => {
   const environment = createEnvironment();
   equal(environment.document.getElementById("piplay-focused-overlay"), null,
     "overlay must not exist before Focused script runs");
@@ -769,11 +894,9 @@ scenario("Focused surface buildRoot, configure, zero-volume unmute, seek fill, a
 
   const focused = environment.document.focused;
   assert(focused && focused.root, "buildRoot() must create and attach #piplay-focused-overlay");
-  const { root, controls } = focused;
+  const { root, controls, title } = focused;
+  assert(title && title.isConnected, "buildRoot() must attach the title");
 
-  for (const name of ["mute", "captions", "saveProfile", "togglePresentation", "settings", "pinToggle", "fullscreenToggle", "close", "playPause", "next", "seek", "current", "duration"]) {
-    assert(controls[name] && controls[name].isConnected, `buildRoot() must populate connected control '${name}'`);
-  }
   const assertPaintsIcon = (name, when) => {
     const [svg, ...rest] = controls[name].children;
     assert(svg && rest.length === 0, `${when} '${name}' must hold exactly one icon`);
@@ -781,21 +904,15 @@ scenario("Focused surface buildRoot, configure, zero-volume unmute, seek fill, a
     assert(svg.children.length > 0 && svg.children.every(shape => shape.namespaceURI === SVG_NAMESPACE),
       `${when} '${name}' icon must hold SVG shapes`);
   };
-  for (const name of ["mute", "saveProfile", "togglePresentation", "settings", "pinToggle", "fullscreenToggle", "close", "playPause", "next"]) {
-    assertPaintsIcon(name, "initial");
-  }
-  equal(controls.captions.children[0].textContent, "CC", "captions control label");
-  equal(controls.current.textContent, "0:12", "position label follows the video");
+  for (const name of WINDOW_ACTIONS) assertPaintsIcon(name, "initial");
+  equal(controls.togglePresentation.title, "Switch to Standard view", "view title");
+  equal(controls.saveProfile.title, "Save as profile", "save title");
   equal(controls.pinToggle.title, "Pin popout on top", "initial pin title");
   equal(controls.pinToggle.getAttribute("aria-label"), "Pin popout on top", "initial pin aria-label");
   equal(controls.pinToggle.getAttribute("aria-pressed"), "false", "initial pin aria-pressed");
   equal(controls.fullscreenToggle.title, "Expand popout", "initial fullscreen title");
   equal(controls.fullscreenToggle.getAttribute("aria-pressed"), "false", "initial fullscreen aria-pressed");
   equal(controls.fullscreenToggle.dataset.piplayIcon, "expand", "initial fullscreen icon");
-  equal(controls.playPause.title, "Play", "initial play title");
-  equal(controls.playPause.getAttribute("aria-label"), "Play", "initial play aria-label");
-  equal(controls.mute.title, "Mute", "initial mute title");
-  equal(controls.mute.getAttribute("aria-label"), "Mute", "initial mute aria-label");
 
   const style = environment.document.getElementById("piplay-focused-surface-style");
   assert(style && style.textContent.includes("object-fit: contain !important"),
@@ -805,19 +922,13 @@ scenario("Focused surface buildRoot, configure, zero-volume unmute, seek fill, a
   assert(!style.textContent.toLowerCase().includes("object-fit: cover"),
     "Focused style must never crop with object-fit: cover");
 
-  environment.messages.length = 0;
-  root.emit("click", actionEvent(controls.saveProfile, true));
-  root.emit("click", actionEvent(controls.togglePresentation, true));
-  equal(environment.messages.length, 2, "trusted saveProfile and togglePresentation must post host actions");
-  equal(JSON.parse(environment.messages[0]).action, "saveProfile", "saveProfile action name");
-  equal(JSON.parse(environment.messages[1]).action, "togglePresentation", "togglePresentation action name");
-
   environment.window.__piplayFocusedSurface.deactivate();
   assert(!environment.document.documentElement.classList.contains("piplay-focused-active"),
     "deactivate() must withdraw Focused surface classes immediately");
   environment.window.__piplayFocusedSurface.activate();
   assert(environment.document.documentElement.classList.contains("piplay-focused-active"),
     "activate() must restore Focused surface classes");
+  authorizeFocused(environment);
 
   execute(environment, input.focusedConfigurePinnedMaxScript);
   equal(root.style.getPropertyValue("--piplay-accent"), "#FF5500", "configured accent color");
@@ -837,46 +948,41 @@ scenario("Focused surface buildRoot, configure, zero-volume unmute, seek fill, a
   equal(controls.fullscreenToggle.title, "Expand popout", "restored title");
   equal(controls.fullscreenToggle.dataset.piplayIcon, "expand", "restored icon");
 
-  const media = environment.document.media;
-  media.volume = 0;
-  media.muted = false;
-  media.emit("volumechange", { isTrusted: true, target: media });
-  equal(controls.mute.dataset.piplayIcon, "muted", "zero volume must show muted icon");
-  root.emit("click", Object.assign(actionEvent(controls.mute, true), { detail: 1 }));
-  equal(media.volume, 0.5, "zero-volume unmute must restore volume to 0.5");
-  equal(media.muted, false, "zero-volume unmute must keep muted false");
-  equal(controls.mute.dataset.piplayIcon, "volume", "zero-volume unmute must restore volume icon");
-  equal(controls.mute.blurCount, 1, "pointer click on mute must blur control");
+  root.emit("click", Object.assign(actionEvent(controls.pinToggle, true), { detail: 1 }));
+  equal(controls.pinToggle.blurCount, 1, "pointer click must blur the button");
 
-  controls.seek.value = "250";
-  root.emit("input", actionEvent(controls.seek, true));
-  equal(controls.seek.style.getPropertyValue("--piplay-progress"), "25%", "seek must update --piplay-progress");
-  equal(media.currentTime, 30, "seek must update media.currentTime");
-  controls.seek.focusVisible = false;
-  root.emit("change", actionEvent(controls.seek, true));
-  equal(controls.seek.blurCount, 1, "seek change without focus-visible must blur seek input");
-
-  controls.playPause.hovered = true;
+  const plate = root.querySelector(".piplay-focused-plate");
+  plate.hovered = true;
   runNextTimeout(environment);
-  assert(root.classList.contains("is-visible"), "hovered control must prevent idle fade");
+  assert(root.classList.contains("is-visible"), "a pointer resting on the plate must prevent idle fade");
 
-  controls.playPause.hovered = false;
-  environment.document.activeElement = controls.playPause;
-  controls.playPause.focusVisible = true;
+  plate.hovered = false;
+  environment.document.activeElement = controls.close;
+  controls.close.focusVisible = true;
   equal(runNextTimeout(environment), 250, "attention hold must poll after 250ms");
   assert(root.classList.contains("is-visible"), "focus-visible control must prevent idle fade");
 
-  controls.playPause.focusVisible = false;
+  controls.close.focusVisible = false;
   environment.document.activeElement = null;
   runNextTimeout(environment);
   assert(!root.classList.contains("is-visible"), "clearing attention must allow idle fade to hide overlay");
 
+  const media = environment.document.media;
   media.play();
   assert(root.classList.contains("is-visible"), "transition to playing must reveal overlay");
   runNextTimeout(environment);
   assert(!root.classList.contains("is-visible"), "idle fade must hide overlay during playback");
   media.pause();
   assert(root.classList.contains("is-visible"), "transition to paused must reveal overlay");
+  runNextTimeout(environment);
+
+  environment.document.emit("keydown", { isTrusted: true });
+  assert(root.classList.contains("is-visible"), "a key must reveal the overlay");
+  runNextTimeout(environment);
+  environment.document.emit("pointermove", { isTrusted: true });
+  assert(root.classList.contains("is-visible"), "the pointer must reveal the overlay");
+  equal(media.writes.join(","), "", "nothing above may write to the video");
+  equal(environment.document.nativePlay.clickCount, 0, "nothing above may click YouTube's Play");
 });
 
 scenario("Focused selector failure withdraws harmlessly and reports inactive", () => {
@@ -890,8 +996,7 @@ scenario("Focused selector failure withdraws harmlessly and reports inactive", (
   const message = JSON.parse(environment.messages[0]);
   equal(message.type, "state", "selector failure handshake type");
   equal(message.active, false, "selector failure must report inactive");
-  equal([...environment.timers.values()].filter(timer => timer.interval).length, 0,
-    "selector failure must not leave the active fallback interval running");
+  equal(environment.timers.size, 0, "selector failure must not leave a timer running");
 });
 
 scenario("Standard stays Standard on a later playlist track", () => {
