@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Bringing a video back no longer seeks while YouTube shows an ad.
+- The Popout title no longer starts with YouTube's unread notification count.
 - Focused view works again. YouTube blocked the way PiPlay added its controls, so a Focused Popout kept the top bar.
 - Focused view now adds only the video title and one row of window buttons: Save as profile, Settings, Standard view, Pin, Expand and Close. Play, seek, volume, captions and next are YouTube's own.
 - The Popout top bar has Save as profile and Settings again, with new icons. A narrow Popout drops them, then the Fade eye, to keep the title readable.

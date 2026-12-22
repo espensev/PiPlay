@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -398,11 +399,14 @@ public partial class PlayerWindow : Window
     internal static string CleanStageTitle(string? title)
     {
         if (string.IsNullOrWhiteSpace(title)) return string.Empty;
-        var trimmed = title.Trim();
+        // Same rule as the Focused overlay's script. Signed-in pages lead with the unread
+        // notification count: "(3) Name - YouTube".
+        var trimmed = Regex.Replace(title.Trim(), @"^\([0-9]{1,3}\+?\) ", "");
         const string suffix = " - YouTube";
         if (trimmed.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
-            trimmed = trimmed[..^suffix.Length].Trim();
-        return trimmed;
+            trimmed = trimmed[..^suffix.Length];
+        trimmed = trimmed.Trim();
+        return trimmed.Equals("YouTube", StringComparison.OrdinalIgnoreCase) ? string.Empty : trimmed;
     }
 
     internal void RetargetInPlace(
@@ -411,11 +415,11 @@ public partial class PlayerWindow : Window
     {
         if (_closing) return;
         var pinChanged = Topmost != topmost;
+        var viewChanged = presentation != _presentation;
         Topmost = topmost;
         SeedToggleChecked(PinToggle, topmost);
         UpdatePinAffordance(topmost);
         _returnState.Topmost = topmost;
-        if (pinChanged) ViewOrPinChanged?.Invoke(this, EventArgs.Empty);
         // The session Fade choice survives a retarget: nothing here may turn it
         // back on behind the toggle the user turned off for this session.
         if (bounds is not null && new System.Windows.Interop.WindowInteropHelper(this).Handle != IntPtr.Zero)
@@ -426,7 +430,9 @@ public partial class PlayerWindow : Window
             WindowPlacementService.Restore(this, safeBounds);
             ApplyCornerModeToHwnd(forceRegionRefresh: true, applyDwmAttributes: false);
         }
-        if (presentation != _presentation) _ = SetPresentationAsync(presentation);
+        // The view is in place as soon as the call returns; only the page work is awaited.
+        if (viewChanged) _ = SetPresentationAsync(presentation, announce: false);
+        if (pinChanged || viewChanged) ViewOrPinChanged?.Invoke(this, EventArgs.Empty);
         RetargetTo(target, profileSelection: true);
     }
 
@@ -629,13 +635,13 @@ public partial class PlayerWindow : Window
         _ = SetPresentationAsync(next);
     }
 
-    internal async Task SetPresentationAsync(PopoutPresentation next)
+    internal async Task SetPresentationAsync(PopoutPresentation next, bool announce = true)
     {
         if (_closing) return;
         var viewChanged = _presentation != next;
         _presentation = next;
         UpdatePresentationAffordance();
-        if (viewChanged) ViewOrPinChanged?.Invoke(this, EventArgs.Empty);
+        if (viewChanged && announce) ViewOrPinChanged?.Invoke(this, EventArgs.Empty);
 
         if (next == PopoutPresentation.Standard)
         {

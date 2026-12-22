@@ -181,6 +181,36 @@ public class PopoutStripTests
     });
 
     [Fact]
+    public void Every_bar_button_draws_its_own_icon() => StaTestThread.Invoke(() =>
+    {
+        var w = NewPlayer();
+        Layout(w, 960);
+
+        void Draws(string name, object expected)
+        {
+            var button = (Control)w.FindName(name);
+            var icon = Assert.IsType<LineIcon>(button.Template.FindName("icon", button));
+            Assert.Same(expected, icon.Data);
+            Assert.True(icon.Data!.Bounds is { Width: > 8, Height: > 8 }, $"{name} draws nothing to speak of.");
+            Assert.True(icon.ActualWidth >= 15 && icon.ActualHeight >= 15, $"{name} icon has no room.");
+            Assert.NotNull(icon.Foreground);
+        }
+
+        Draws("SaveProfileButton", AppIcons.Star);
+        Draws("SettingsButton", w.FindResource("IconSettings"));
+        Draws("PresentationToggle", AppIcons.FocusedView);
+        Draws("FadeToggle", w.FindResource("IconFade"));
+        Draws("PinToggle", w.FindResource("IconPin"));
+        Draws("ExpandButton", w.FindResource("IconExpand"));
+        Draws("CloseButton", w.FindResource("IconClose"));
+
+        Named<Button>(w, "ExpandButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Layout(w, 960);
+        Draws("ExpandButton", w.FindResource("IconRestore"));
+        w.Close();
+    });
+
+    [Fact]
     public void The_view_button_says_where_it_goes() => StaTestThread.Invoke(() =>
     {
         var w = NewPlayer();
@@ -199,6 +229,7 @@ public class PopoutStripTests
     {
         var w = NewPlayer();
         var seen = new List<(PopoutPresentation View, bool Pinned)>();
+        // Each event is one change, read after both values have settled.
         w.ViewOrPinChanged += (_, _) => seen.Add((w.Presentation, w.Topmost));
         var target = new YouTubeTarget { VideoId = "dQw4w9WgXcQ" };
 
@@ -207,18 +238,22 @@ public class PopoutStripTests
         Named<ToggleButton>(w, "PresentationToggle").IsChecked = true;
         // Overlay request.
         w.HandleFocusedActionForTests(PlayerFirstSurfaceProtocol.ActionPinToggle);
-        // Retarget, changing both.
+        // Retarget, changing both, is one change.
         w.RetargetInPlace(target, topmost: true, bounds: null, PopoutPresentation.Standard);
         // Retarget that changes neither stays quiet.
         w.RetargetInPlace(target, topmost: true, bounds: null, PopoutPresentation.Standard);
+        // Retarget that changes only the view, then only the Pin.
+        w.RetargetInPlace(target, topmost: true, bounds: null, PopoutPresentation.Focused);
+        w.RetargetInPlace(target, topmost: false, bounds: null, PopoutPresentation.Focused);
 
         Assert.Equal(
             [
                 (PopoutPresentation.Standard, true),
                 (PopoutPresentation.Focused, true),
                 (PopoutPresentation.Focused, false),
-                (PopoutPresentation.Focused, true),
                 (PopoutPresentation.Standard, true),
+                (PopoutPresentation.Focused, true),
+                (PopoutPresentation.Focused, false),
             ],
             seen);
         w.Close();

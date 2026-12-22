@@ -12,6 +12,27 @@ public class YouTubeDomBehaviorTests
     private const string DocumentToken = "fedcba9876543210fedcba9876543210";
     private const string ReplacementDocumentToken = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
+    // Page title, and what both the Popout's top bar and the Focused overlay show for it.
+    public static TheoryData<string, string> TitleCases => new()
+    {
+        { "Name - YouTube", "Name" },
+        { "(3) Name - YouTube", "Name" },
+        { "(999+) Name - YouTube", "Name" },
+        { "(20+) (I Can't Get No) Satisfaction - YouTube", "(I Can't Get No) Satisfaction" },
+        { "(1999) Live set - YouTube", "(1999) Live set" },
+        { "(3)Name", "(3)Name" },
+        { "Name (3) - YouTube", "Name (3)" },
+        { "All about- YouTube", "All about- YouTube" },
+        { "YouTube", "" },
+        { "(1) YouTube", "" },
+        { "  Name - youtube  ", "Name" },
+    };
+
+    [Theory]
+    [MemberData(nameof(TitleCases))]
+    public void Popout_titles_drop_the_notification_count_and_the_site_name(string pageTitle, string shown) =>
+        Assert.Equal(shown, PlayerWindow.CleanStageTitle(pageTitle));
+
     [Fact]
     public async Task Generated_surface_scripts_enforce_executable_dom_compliance_Q3_Q5_Q8()
     {
@@ -36,6 +57,14 @@ public class YouTubeDomBehaviorTests
                 "#FF5500", fadeEnabled: true, fadeDelayMs: 1800, topmost: true, maximized: true),
             focusedConfigureUnpinnedRestoreScript = YouTubeDomBridge.BuildPlayerFirstConfigurationScript(
                 "#2BAED0", fadeEnabled: true, fadeDelayMs: 2500, topmost: false, maximized: false),
+            titleCases = TitleCases.Select(row => new[] { (string)((object[])row)[0], (string)((object[])row)[1] }),
+            returnScripts = new
+            {
+                seek = YouTubeDomBridge.BuildSeekScript(95),
+                seekAndPause = YouTubeDomBridge.BuildSeekAndPauseScript(95),
+                seekAndPlay = YouTubeDomBridge.BuildSeekAndPlayScript(95),
+                settings = YouTubeDomBridge.BuildApplyPlaybackSettingsScript(0.4, true, 1.5),
+            },
         });
 
         var startInfo = new ProcessStartInfo

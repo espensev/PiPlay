@@ -33,6 +33,12 @@ public static class YouTubeDomBridge
         "||document.querySelector('video.html5-main-video')" +
         "||document.querySelector('video'))";
 
+    // Moving or speeding up playback can skip an ad. Scripts that write either first ask the video's
+    // player; with an ad showing, or no player to ask, they leave time and speed alone.
+    private const string MayRetime =
+        "const player = v.closest('#movie_player,.html5-video-player');" +
+        "const mayRetime = !!player && !player.classList.contains('ad-showing') && !player.classList.contains('ad-interrupting');";
+
     private static readonly string ReadStateScript = $@"
 (() => {{
   const v = {VideoSelector};
@@ -158,9 +164,7 @@ public static class YouTubeDomBridge
             "play");
 
     public static Task SeekAsync(CoreWebView2 webView, int seconds) =>
-        ExecuteVoidAsync(webView,
-            $"(() => {{ const v = {VideoSelector}; if (v) {{ try {{ v.currentTime = {seconds}; }} catch (e) {{}} }} }})()",
-            "seek");
+        ExecuteVoidAsync(webView, BuildSeekScript(seconds), "seek");
 
     public static Task SeekAndPauseAsync(CoreWebView2 webView, int seconds) =>
         ExecuteVoidAsync(webView, BuildSeekAndPauseScript(seconds), "seek-and-pause");
@@ -168,17 +172,28 @@ public static class YouTubeDomBridge
     public static Task SeekAndPlayAsync(CoreWebView2 webView, int seconds) =>
         ExecuteVoidAsync(webView, BuildSeekAndPlayScript(seconds), "seek-and-play");
 
+    internal static string BuildSeekScript(int seconds) =>
+        $"(() => {{ const v = {VideoSelector}; if (v) {{ {BuildGuardedSeek(seconds)} }} }})()";
+
     internal static string BuildSeekAndPauseScript(int seconds) =>
-        $"(() => {{ const v = {VideoSelector}; if (v) {{ try {{ v.currentTime = {seconds}; }} catch (e) {{}} v.pause(); }} }})()";
+        $"(() => {{ const v = {VideoSelector}; if (v) {{ {BuildGuardedSeek(seconds)} v.pause(); }} }})()";
 
     internal static string BuildSeekAndPlayScript(int seconds) =>
-        $"(() => {{ const v = {VideoSelector}; if (v) {{ try {{ v.currentTime = {seconds}; }} catch (e) {{}} const p = v.play(); if (p && p.catch) p.catch(() => {{}}); }} }})()";
+        $"(() => {{ const v = {VideoSelector}; if (v) {{ {BuildGuardedSeek(seconds)} const p = v.play(); if (p && p.catch) p.catch(() => {{}}); }} }})()";
+
+    private static string BuildGuardedSeek(int seconds) =>
+        $"{MayRetime} if (mayRetime) {{ try {{ v.currentTime = {seconds}; }} catch (e) {{}} }}";
 
     public static Task ApplyPlaybackSettingsAsync(
         CoreWebView2 webView, double? volume, bool? muted, double? playbackRate)
     {
         if (volume is null && muted is null && playbackRate is null) return Task.CompletedTask;
+        return ExecuteVoidAsync(webView,
+            BuildApplyPlaybackSettingsScript(volume, muted, playbackRate), "playback-settings apply");
+    }
 
+    internal static string BuildApplyPlaybackSettingsScript(double? volume, bool? muted, double? playbackRate)
+    {
         static string Js(double value) => value.ToString("R", CultureInfo.InvariantCulture);
         var volumeScript = volume is null
             ? string.Empty
@@ -188,16 +203,16 @@ public static class YouTubeDomBridge
             : $"v.muted = {(muted.Value ? "true" : "false")};";
         var rateScript = playbackRate is null
             ? string.Empty
-            : $"const rate = {Js(playbackRate.Value)}; if (Number.isFinite(rate) && rate > 0) {{ try {{ v.playbackRate = rate; }} catch (e) {{}} }}";
+            : $"{MayRetime} const rate = {Js(playbackRate.Value)}; if (mayRetime && Number.isFinite(rate) && rate > 0) {{ try {{ v.playbackRate = rate; }} catch (e) {{}} }}";
 
-        return ExecuteVoidAsync(webView, $@"
+        return $@"
 (() => {{
   const v = {VideoSelector};
   if (!v) return;
   {volumeScript}
   {mutedScript}
   {rateScript}
-}})()", "playback-settings apply");
+}})()";
     }
 
     /// <summary>Read the page's canonical URL (or location.href) for the currently playing item.</summary>
@@ -411,7 +426,7 @@ public static class YouTubeDomBridge
   const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
   const icons = {
     save: [["path", { d: "M12 3.6l2.6 5.3 5.9.8-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.8z" }]],
-    settings: [["circle", { cx: "12", cy: "12", r: "3" }], ["path", { d: "M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1" }]],
+    settings: [["path", { d: "M18.4,10.3 L20.9,10.4 V13.6 L18.4,13.7 L17.7,15.3 L19.4,17.2 L17.2,19.4 L15.3,17.7 L13.7,18.4 L13.6,20.9 H10.4 L10.3,18.4 L8.7,17.7 L6.8,19.4 L4.6,17.2 L6.3,15.3 L5.6,13.7 L3.1,13.6 V10.4 L5.6,10.3 L6.3,8.7 L4.6,6.8 L6.8,4.6 L8.7,6.3 L10.3,5.6 L10.4,3.1 H13.6 L13.7,5.6 L15.3,6.3 L17.2,4.6 L19.4,6.8 L17.7,8.7 Z M12,9.2 A2.8,2.8 0 1 0 12,14.8 A2.8,2.8 0 1 0 12,9.2 Z" }]],
     standardView: [["path", { d: "M3.5,5 H20.5 V19 H3.5 Z M3.5,9.5 H20.5" }]],
     pin: [["path", { d: "M9 4h6l-1 6 3 3v2H7v-2l3-3zM12 15v5" }]],
     expand: [["path", { d: "M5.5 5.5h13v13h-13z" }]],
@@ -474,7 +489,7 @@ public static class YouTubeDomBridge
         user-select: none; text-shadow: 0 1px 3px #000;
       }
       .piplay-focused-plate {
-        flex: 0 1 auto; min-width: 0; display: flex; gap: 3px; padding: 2px; border-radius: 5px;
+        flex: 0 1 auto; min-width: 0; display: flex; padding: 2px; border-radius: 5px;
         background: rgba(11,14,18,.84); border: 1px solid rgba(255,255,255,.1);
       }
       .piplay-focused-button {
@@ -498,7 +513,7 @@ public static class YouTubeDomBridge
       }
       @media (max-width: 240px) {
         .piplay-focused-top { left: 6px; right: 4px; gap: 6px; }
-        .piplay-focused-plate { gap: 1px; padding: 1px; }
+        .piplay-focused-plate { padding: 1px; }
       }
       /* A short page (large Windows text in a small Popout): a lower plate keeps clear of YouTube's
          progress bar. */
@@ -619,8 +634,10 @@ public static class YouTubeDomBridge
   // YouTube renames the document after its in-page navigation, sometimes well after the new video.
   function updateTitle() {
     if (!controls) return;
-    let text = String(document.title || "").trim().replace(/\s*- YouTube$/i, "").trim();
-    if (text === "YouTube") text = "";
+    // Signed-in pages lead with the unread notification count: "(3) Name - YouTube".
+    let text = String(document.title || "").trim()
+      .replace(/^\(\d{1,3}\+?\) /, "").replace(/ - YouTube$/i, "").trim();
+    if (/^youtube$/i.test(text)) text = "";
     setText(controls.title, text);
   }
 
@@ -653,7 +670,7 @@ public static class YouTubeDomBridge
     const focused = document.activeElement && root.contains(document.activeElement) &&
       typeof document.activeElement.matches === "function" &&
       document.activeElement.matches(":focus-visible,:active");
-    const hovered = root.querySelector(".piplay-focused-button:hover");
+    const hovered = root.querySelector(".piplay-focused-plate:hover");
     return !!focused || !!hovered;
   }
 
@@ -664,6 +681,7 @@ public static class YouTubeDomBridge
       hideTimer = window.setTimeout(hideControlsWhenIdle, 250);
       return;
     }
+    releaseFocus();
     root.classList.remove("is-visible");
   }
 
@@ -706,8 +724,21 @@ public static class YouTubeDomBridge
     updateControls();
   }
 
+  // YouTube takes Space for play/pause wherever the key lands. On one of these buttons it must press
+  // the button, so it stops here; the default action, the click, still happens.
+  function keepPressKeys(event) {
+    if (event.key === " " || event.key === "Enter") event.stopPropagation();
+  }
+
+  // A hidden button must not keep the keyboard: Enter would still press it.
+  function releaseFocus() {
+    const focused = document.activeElement;
+    if (root && focused && root.contains(focused) && typeof focused.blur === "function") focused.blur();
+  }
+
   function deactivateSurface() {
     document.documentElement.classList.remove(ACTIVE_CLASS);
+    releaseFocus();
     if (root) root.hidden = true;
     clearHideTimer();
     if (titleObserver) titleObserver.disconnect();
@@ -737,6 +768,8 @@ public static class YouTubeDomBridge
       if (!root.parentNode) document.body.appendChild(root);
       root.addEventListener("click", handleAction);
       root.addEventListener("focusin", revealControls);
+      root.addEventListener("keydown", keepPressKeys);
+      root.addEventListener("keyup", keepPressKeys);
       created = true;
     }
     if (created || !controls || !controls.pin || !controls.pin.isConnected) cacheControls();
@@ -773,7 +806,7 @@ public static class YouTubeDomBridge
   window.addEventListener("yt-navigate-finish", queueInstall);
   new MutationObserver(mutations => {
     // Ignore our own overlay construction. While active, only reconnect when the tracked
-    // player/media/root is replaced; normal page churn is handled by media events + fallback tick.
+    // player/media/root is replaced; normal page churn is handled by its media events.
     if (root && mutations.every(mutation => root.contains(mutation.target))) return;
     if (surfaceActive === true) {
       if (!isWatchPage() || !root || !root.isConnected || !boundPlayer || !boundPlayer.isConnected ||
