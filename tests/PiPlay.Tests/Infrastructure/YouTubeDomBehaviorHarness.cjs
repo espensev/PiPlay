@@ -890,6 +890,13 @@ scenario("A write asks again whether the page is still the one that was looked a
     "another address": ({ window }) => { window.location.href = "https://www.youtube.com/watch?v=BBBBBBBBBBB"; },
     "another document": ({ window }) => { window.__piplayWait = undefined; },
     "another wait": environment => execute(environment, input.waitingLookScript.replaceAll("wait-1", "wait-2")),
+    "a newer look": environment => execute(environment, input.waitingLookScript),
+    "a newer look that found no video": environment => {
+      const find = environment.document.querySelector;
+      environment.document.querySelector = () => null;
+      execute(environment, input.waitingLookScript);
+      environment.document.querySelector = find;
+    },
   };
   for (const [what, change] of Object.entries(cases)) {
     const environment = createEnvironment();
@@ -901,7 +908,32 @@ scenario("A write asks again whether the page is still the one that was looked a
   }
 });
 
-scenario("The answer to a write tells an error and what the video did from a success", () => {
+scenario("A write goes only onto a video that has done nothing but play since the look", () => {
+  const after = (seconds, currentTime, playbackRate = 1, script = "retime") => {
+    const environment = createEnvironment();
+    let now = 1000;
+    environment.context.performance.now = () => now;
+    waitOn(environment);
+    const { media } = environment.document;
+    now += seconds * 1000;
+    Object.assign(media, { currentTime, playbackRate });
+    media.writes.length = 0;
+    const { refused } = execute(environment, input.returnScripts[script]);
+    equal(media.writes.length > 0, refused === undefined, `${script} after ${seconds} s at ${currentTime}: a refusal writes nothing`);
+    return refused ?? "written";
+  };
+  equal(after(0, 12), "written", "it stands still");
+  equal(after(0.3, 12.3), "written", "it plays on");
+  equal(after(4, 20), "written", "and at twice the speed, when the page was busy");
+  equal(after(0, 900), "the video has jumped", "a line of the transcript");
+  equal(after(4, 900), "the video has jumped", "a jump on a busy page");
+  equal(after(0, 0), "the video has jumped", "back to the start");
+  equal(after(0.3, 900, 1, "retimeSpeedOnly"), "written", "a jump is no reason to keep the speed back");
+  equal(after(0, 12, 2), "the speed has changed", "a speed picked without a press PiPlay knows");
+  equal(after(0, 12, 2, "retimeSpeedOnly"), "the speed has changed", "the same without a time");
+});
+
+scenario("The answer to a write tells where the video stood and what went wrong", () => {
   const answer = change => {
     const environment = createEnvironment();
     waitOn(environment);
@@ -909,7 +941,7 @@ scenario("The answer to a write tells an error and what the video did from a suc
     return JSON.parse(JSON.stringify(execute(environment, input.returnScripts.retime)));
   };
   const taken = answer(() => {});
-  equal(`${taken.error} ${taken.aim} ${taken.time} ${taken.wanted} ${taken.rate}`, "null 95 95 1.5 1.5", "taken");
+  equal(`${taken.error} ${taken.from} ${taken.aim} ${taken.fromRate}`, "null 12 95 1", "taken");
 
   const thrown = answer(media => {
     for (const name of ["currentTime", "playbackRate"]) {
@@ -918,10 +950,31 @@ scenario("The answer to a write tells an error and what the video did from a suc
     }
   });
   equal(thrown.error, "TypeError: no currentTime; TypeError: no playbackRate", "both errors are told");
-  equal(`${thrown.time} ${thrown.rate}`, "12 1", "and where the video stands");
 
   const near = answer(media => { media.seekable = { length: 1, start: () => 0, end: () => 50 }; });
   equal(near.aim, 50, "the nearest place that the page can play");
+});
+
+scenario("A live stream goes to the moment on the player's clock, by the distance on the element's", () => {
+  const environment = createEnvironment();
+  const { media, player } = environment.document;
+  // This page has been open two minutes longer than the other one, so its element counts 120 less for the same moment.
+  Object.assign(media, { currentTime: 46920, seekable: { length: 1, start: () => 0, end: () => 50400 } });
+  player.getCurrentTime = () => 17332214 + media.currentTime;
+  player.getProgressState = () => ({ allowSeeking: true });
+  const live = () => ({ video_id: "AAAAAAAAAAA", isLive: true });
+  waitOn(environment);
+  player.getVideoData = live;
+  execute(environment, input.waitingLookScript);
+
+  const retime = seconds => JSON.parse(JSON.stringify(execute(environment,
+    input.returnScripts.retime.replace("seconds = 95", `seconds = ${seconds}`).replace("mark.looks !== 1", "mark.looks !== 2"))));
+  const answer = retime(17379081);
+  equal(media.currentTime, 46867, "the same moment in this page");
+  equal(`${answer.from} ${answer.aim}`, "17379134 17379081", "and the answer counts as the player does");
+
+  media.played.length = 0;
+  equal(retime(17379081).refused, "the video is still starting", "before it has played its clocks say nothing");
 });
 
 scenario("Return scripts leave time and speed alone during an ad, without a player and until the video has started", () => {
@@ -1002,6 +1055,17 @@ scenario("The playback read tells whose position it is, and an ad's clock from t
     assert("videoId" in silent, "WebView2 must hand a missing name over as null, as the write compares it");
   }
 
+  // A live stream: the element counts from the page's own start, the player from the stream's.
+  const stream = (allowSeeking, player = {}, options = {}) => read(options, {
+    getVideoData: () => ({ video_id: "AAAAAAAAAAA", isLive: true }), getCurrentTime: () => 17379081.4,
+    getProgressState: () => ({ allowSeeking }), ...player,
+  }).currentTime;
+  equal(stream(true), 17379081, "the player's clock, not the element's 12");
+  equal(stream(true, {}, { adClass: "ad-showing" }), 17379081, "during an ad too");
+  equal(stream(false), null, "a stream that cannot be rewound has no place");
+  equal(stream(true, { getProgressState: undefined }), 17379081, "a player that does not say can be rewound");
+  equal(stream(true, { getCurrentTime: undefined }), null, "never the element's clock instead");
+
   // Just after a video was picked, wherever it is going to start.
   const early = (readyState, currentTime, paused, played, inPlayer, isLive) => {
     const environment = createEnvironment();
@@ -1016,7 +1080,7 @@ scenario("The playback read tells whose position it is, and an ad's clock from t
   equal(early(1, 0, false, 0, 754), "754 false", "someone picks another place meanwhile");
   equal(early(4, 0.4, false, 1, 60), "0 true", "it plays: zero is the beginning");
   equal(early(4, 0, true, 0, 60), "60 false", "it was paused before it played, and the element tells zero");
-  equal(early(4, 0, true, 0, 16261825, true), "null false", "a live stream's player counts differently");
+  equal(early(4, 0, true, 0, 16261825, true), "16261825 false", "a live stream that has not played yet");
 });
 
 scenario("Return scripts say no when the page has no video", () => {

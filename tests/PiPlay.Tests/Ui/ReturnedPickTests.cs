@@ -34,13 +34,15 @@ public class ReturnedPickTests : IDisposable
     // --- A return that loads a page ---
 
     /// <summary>The Popout went on to B and closed at 200 seconds. The main window opens B there.</summary>
-    private static Source ThatLoadsB()
+    /// <param name="startsAt">Where YouTube starts it if the address does not say.</param>
+    private static Source ThatLoadsB(int at = 200, bool paused = false, int startsAt = 0)
     {
         var source = new Source { LoadsSlowly = true };
         source.PopOut();
-        source.BringBack(at: 200, video: B);
-        Assert.Equal($"{Watch}{B}&t=200s", source.Opened);
+        source.BringBack(at, paused: paused, video: B);
+        Assert.Equal($"{Watch}{B}{(at == 0 ? "" : $"&t={at}s")}", source.Opened);
         source.StartsLoading(B);
+        if (at == 0) source.Page.Does($"page.values.currentTime = {startsAt}");
         return source;
     }
 
@@ -86,6 +88,116 @@ public class ReturnedPickTests : IDisposable
         StaTestThread.PumpFor(150);
 
         Assert.True(source.Page.Paused);
+        source.Expect(200, 1.5);
+    });
+
+    [Fact]
+    public void The_speed_comes_back_as_soon_as_the_video_plays_and_the_sound_when_the_page_is_there() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB();
+        source.Page.Does("page.media.muted = true");
+        StaTestThread.PumpFor(150);
+        source.Expect(200, 1.5);
+
+        source.HasLoaded();
+        StaTestThread.PumpFor(150);
+
+        Assert.Equal("[0.4,false]", source.Page.Does("[page.media.volume, page.media.muted]"));
+        Assert.Equal("[true,0]", source.Page.Does(   // and nothing is left behind
+            "[page.window.__piplayWait === undefined, page.window.listeners.length + page.document.listeners.length]"));
+    });
+
+    [Theory]
+    [InlineData("the key", "(page.key('m'), page.media.muted = true)")]
+    [InlineData("the button", "(page.press(['.ytp-mute-button', '.ytp-volume-area', '#movie_player']), page.media.muted = true)")]
+    [InlineData("the slider", "(page.input('keydown', ['.ytp-volume-panel', '#movie_player'], { key: 'Home' }), page.media.muted = true)")]
+    public void A_sound_picked_before_the_page_has_loaded_stays(string with, string press) => StaTestThread.Invoke(() =>
+    {
+        _ = with;
+        var source = ThatLoadsB();
+        StaTestThread.PumpFor(150);   // time and speed are settled by now
+
+        source.Page.Does(press);
+        source.HasLoaded();
+        StaTestThread.PumpFor(150);
+
+        Assert.Equal("true", source.Page.Does("page.media.muted"));
+    });
+
+    [Theory]
+    [InlineData("nobody picks", "0", 0)]
+    [InlineData("someone picks 754", "(page.press(['.ytp-progress-bar-container', '#movie_player']), page.values.currentTime = 754)", 754)]
+    public void A_return_to_the_very_start_is_no_unknown_place(string meanwhile, string happens, int at) => StaTestThread.Invoke(() =>
+    {
+        _ = meanwhile;
+        var source = ThatLoadsB(at: 0, startsAt: 340);   // YouTube goes on where it saw this person last
+        source.Buffers(start: 340);
+        StaTestThread.PumpFor(100);
+
+        source.Page.Does(happens);
+        source.Starts(at: at == 0 ? 340 : at);
+        StaTestThread.PumpFor(100);
+        source.HasLoaded();
+        StaTestThread.PumpFor(100);
+
+        source.Expect(at, 1.5);
+    });
+
+    // --- The same, paused in the Popout. YouTube starts the page's video all the same. ---
+
+    [Fact]
+    public void A_paused_video_stops_as_soon_as_it_plays_and_stays_so() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB(paused: true);
+        StaTestThread.PumpFor(150);
+        Assert.True(source.Page.Paused);
+
+        source.HasLoaded();
+        StaTestThread.PumpFor(150);
+
+        Assert.True(source.Page.Paused);
+        source.Expect(200, 1.5);
+    });
+
+    [Fact]
+    public void A_paused_video_is_not_stopped_again_once_someone_plays_it() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB(paused: true);
+        StaTestThread.PumpFor(150);
+
+        source.Page.Does("page.media.paused = false");
+        source.HasLoaded();
+        StaTestThread.PumpFor(150);
+
+        Assert.False(source.Page.Paused);
+    });
+
+    [Fact]
+    public void An_ad_before_a_paused_video_is_left_alone() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB(paused: true);
+        source.Page.Does("(page.ad(true), page.videoTime = 200)");
+        source.HasLoaded();
+        StaTestThread.PumpFor(150);
+        Assert.False(source.Page.Paused);
+
+        source.AdEnds();
+        StaTestThread.PumpFor(150);
+
+        Assert.True(source.Page.Paused);
+    });
+
+    [Fact]
+    public void A_page_that_does_not_load_leaves_nothing_waiting_but_the_speed() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB();
+
+        source.HasLoaded(succeeded: false);
+        StaTestThread.PumpFor(150);
+
+        Assert.Null(source.Window.PendingReturnReplayForTests);
+        source.Expect(200, 1.5);
+        Assert.Equal("true", source.Page.Does("page.window.__piplayWait === undefined"));
     });
 
     // --- A jump that no press explains: a line of the transcript, a media key, a key for chapters ---
@@ -130,6 +242,24 @@ public class ReturnedPickTests : IDisposable
     });
 
     [Fact]
+    public void The_player_is_asked_again_three_times_and_then_left_alone() => StaTestThread.Invoke(() =>
+    {
+        var source = Source.WithAPositionThatWaits();
+        source.AdEnds();
+
+        void TakeBack()
+        {
+            source.Page.Does("page.values.currentTime = 60");
+            source.AfterWrite = TakeBack;
+        }
+        source.AfterWrite = TakeBack;
+        StaTestThread.PumpFor(250);
+
+        source.Expect(60, 1.5);
+        Assert.Equal(3, source.Page.Writes.Count(w => w == $"{A} currentTime=200"));
+    });
+
+    [Fact]
     public void A_jump_while_the_video_buffers_stays() => StaTestThread.Invoke(() =>
     {
         var source = ThatBuffers();
@@ -161,6 +291,23 @@ public class ReturnedPickTests : IDisposable
 
         source.Expect(200, 2);
         Assert.Equal([$"{A} currentTime=200"], source.Page.Writes);
+    });
+
+    [Theory]
+    [InlineData("between the look and the write", true, 2, 2)]
+    [InlineData("between the write and the next look", false, 2, 2)]
+    [InlineData("back by YouTube itself", false, 1, 1.5)]
+    public void A_speed_that_changes_without_a_known_press(string when, bool afterLook, int to, double stands) => StaTestThread.Invoke(() =>
+    {
+        _ = when;
+        var source = Source.WithAPositionThatWaits();
+        source.AdEnds();
+
+        void Change() => source.Page.Does($"page.youTubeSetsSpeed({to})");
+        if (afterLook) source.AfterLook = Change; else source.AfterWrite = Change;
+        StaTestThread.PumpFor(150);
+
+        source.Expect(200, stands);
     });
 
     // --- Presses that move nothing ---

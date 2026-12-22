@@ -77,10 +77,11 @@ public class SourcePlaybackTests : IDisposable
         {
             _browser.NavigationStarting(Opened!);
             PageIsNow(Opened!, $"page.load('{Opened}', '{video}', {StartIn(Opened!)})");
+            _browser.ContentLoading();
         }
 
         /// <summary>Everything on the page has loaded, which can be seconds after its video began to play.</summary>
-        public void HasLoaded() => _browser.NavigationCompleted();
+        public void HasLoaded(bool succeeded = true) => _browser.NavigationCompleted(succeeded);
 
         /// <summary>The script that the page is slow to answer. PiPlay runs one at a time.</summary>
         public Func<string, bool> SlowWith { get; set; } = _ => false;
@@ -602,13 +603,65 @@ public class SourcePlaybackTests : IDisposable
     {
         var source = new Source();
         source.PopOut();
-        source.Page.Does("(page.media.seekable.end = () => 150, page.media.duration = Infinity)");   // a live stream
+        source.Page.Does("page.media.seekable.end = () => 150");
 
         source.BringBack(at: 200);
         source.Page.Does("page.values.currentTime = 150");
         StaTestThread.PumpFor(150);
 
         Assert.Equal(2, source.Page.Writes.Length);
+    });
+
+    // --- Live streams: every page counts from its own start, and only the player's clock is the same in all ---
+
+    private const int StreamToElement = 17_332_214;   // measured on a stream of 201 days
+
+    [Fact]
+    public void A_live_stream_pops_out_at_the_moment_it_shows_and_comes_back_to_the_Popouts() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.Page.Does($"page.goesLive({StreamToElement}, 46800)");
+
+        source.PopOut();
+        Assert.Equal($"{Watch(A)}&t={StreamToElement + 46800}s", source.Popout!.CurrentUrlForTests);
+
+        source.BringBack(at: StreamToElement + 46800 + 120, rate: 1);   // two minutes later, by the Popout's player
+        StaTestThread.PumpFor(150);
+
+        source.Expect(46800 + 120, 1);
+        Assert.Equal([$"{A} currentTime={46800 + 120}"], source.Page.Writes);
+        Assert.False(source.Page.Paused);
+    });
+
+    [Fact]
+    public void A_live_stream_that_YouTube_takes_back_is_set_again() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.Page.Does($"page.goesLive({StreamToElement}, 46800)");
+        source.PopOut();
+        source.AfterWrite = () => source.Page.Does("page.values.currentTime = 46800");
+
+        source.BringBack(at: StreamToElement + 46800 + 120, rate: 1);
+        StaTestThread.PumpFor(150);
+
+        source.Expect(46800 + 120, 1);
+        Assert.Equal(2, source.Page.Writes.Length);
+    });
+
+    [Fact]
+    public void A_live_stream_that_cannot_be_rewound_has_no_place_to_carry() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.Page.Does($"page.goesLive({StreamToElement}, 46800, false)");
+
+        source.PopOut();
+        Assert.Equal(Watch(A), source.Popout!.CurrentUrlForTests);
+
+        source.BringBack(at: null, rate: 1);
+        StaTestThread.PumpFor(150);
+
+        Assert.Empty(source.Page.Writes);
+        Assert.False(source.Page.Paused);
     });
 
     // --- A speed can wait without a time ---
