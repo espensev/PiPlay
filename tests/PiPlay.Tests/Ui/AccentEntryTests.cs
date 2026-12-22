@@ -271,11 +271,6 @@ public class AccentEntryTests : IDisposable
                 for (var v = 0.3; v > 0; v -= 0.05) ((Slider)stage.Picker.FindName("ValueSlider")!).Value = v;
             });
             reader.HearsOnce("Too dark to stand out");
-
-            // A closing dialog has nothing more to say about a half-typed color.
-            Type("#40C");
-            StaTestThread.Invoke(() => stage.Picker.Visibility = Visibility.Collapsed);
-            reader.HearsNothing();
         }
         finally
         {

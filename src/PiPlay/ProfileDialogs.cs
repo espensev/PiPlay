@@ -315,8 +315,13 @@ internal static class ProfileDialogs
             swatches.SelectedColor = hex;
             request.AccentPreview?.Invoke(hex);
         };
-        customButton.Click += (_, _) =>
-            wheel.Visibility = customButton.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        // Checked and Unchecked, not Click: a screen reader only changes the state, and leaves the keyboard.
+        customButton.Checked += (_, _) => wheel.Visibility = Visibility.Visible;
+        customButton.Unchecked += (_, _) =>
+        {
+            if (wheel.IsKeyboardFocusWithin) customButton.Focus();
+            wheel.Visibility = Visibility.Collapsed;
+        };
 
         save.Click += (_, _) =>
         {

@@ -25,7 +25,11 @@ public partial class AccentColorPicker : UserControl
     // The lightest surface an accent has to stand out on. It changes with the theme, and the note with it.
     private static readonly DependencyProperty LightestSurfaceProperty =
         DependencyProperty.Register("LightestSurface", typeof(Brush), typeof(AccentColorPicker),
-            new PropertyMetadata(null, (d, _) => ((AccentColorPicker)d).ShowNote()));
+            new PropertyMetadata(null, (d, _) =>
+            {
+                // What became of the typed text stays true in another theme.
+                if (((AccentColorPicker)d)._announced is null or Painted) ((AccentColorPicker)d).ShowNote();
+            }));
 
     public static readonly DependencyProperty ShowsSwatchesProperty =
         DependencyProperty.Register(nameof(ShowsSwatches), typeof(bool), typeof(AccentColorPicker),
@@ -35,7 +39,9 @@ public partial class AccentColorPicker : UserControl
     private bool _updating;
     // The field whose text is no color, or none.
     private TextBox? _unfinished;
+    // What the line is about: its words, or only that the color is painted lighter.
     private string? _announced;
+    private const string Painted = "painted";
     // True only while the change originated from the disc/brightness (HSV) controls, so the
     // SelectedColor round-trip must NOT re-derive _h/_s/_v from the lossy 8-bit RGB (that collapses
     // hue toward red at low saturation/value).
@@ -56,11 +62,6 @@ public partial class AccentColorPicker : UserControl
         HueSatDisc.MouseLeftButtonUp += HueSatDisc_MouseLeftButtonUp;
         HueSatDisc.MouseMove += HueSatDisc_MouseMove;
         Unloaded += (_, _) => ReleaseHueSatCapture();
-        // A screen reader can hide the page or fold the wheel without taking the keyboard out of the field.
-        IsVisibleChanged += (_, _) =>
-        {
-            if (!IsVisible && _unfinished is { } field) Settle(field);
-        };
 
         SetResourceReference(LightestSurfaceProperty, "SurfaceHover");
         ShowSelectedColor();
@@ -222,8 +223,8 @@ public partial class AccentColorPicker : UserControl
 
         // Said once. The painted color changes with every step of a slider, and a mistake stays the same
         // mistake while the user types on.
-        var about = line ?? (painted is null ? null : "painted");
-        if (about != _announced && about is not null && IsLoaded && IsVisible) Prompt.Announce(NoteText);
+        var about = line ?? (painted is null ? null : Painted);
+        if (about != _announced && about is not null && IsLoaded) Prompt.Announce(NoteText);
         _announced = about;
     }
 

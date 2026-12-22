@@ -97,6 +97,27 @@ public class KeyboardPlaceTests : IDisposable
         Assert.Same(window, Keyboard.FocusedElement);
     });
 
+    /// <summary>
+    /// Pop out video comes on again when the Popout has the keyboard. When the Popout closes, later, the button
+    /// goes off and on once more. Space must not pop the video out again then.
+    /// </summary>
+    [Fact]
+    public void Nor_later_when_another_window_had_it_as_the_control_came_on() => StaTestThread.Invoke(() =>
+    {
+        var (window, _, second) = TwoButtons();
+        second.Focus();
+        Switch(second, on: false);
+        var popout = LiveWindow.Show(new Window());
+        Switch(second, on: true);
+        popout.Close();
+        LiveWindow.Activate(window);
+
+        Switch(second, on: false);
+        Switch(second, on: true);
+
+        Assert.Same(window, Keyboard.FocusedElement);
+    });
+
     /// <summary>A window of its own inside the window, as the web page is.</summary>
     private sealed class PageWindow : HwndHost
     {

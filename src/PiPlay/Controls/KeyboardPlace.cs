@@ -23,13 +23,15 @@ internal static class KeyboardPlace
 
         void Switched(object sender, DependencyPropertyChangedEventArgs e)
         {
+            if (!place!.IsEnabled) return;
             // WPF leaves the keyboard to the window itself, or to nobody in it when a dialog was open. While the
             // web page or another window has it, this window is not the keyboard's source.
-            if (place!.IsEnabled && ReferenceEquals(Keyboard.FocusedElement ?? window, window) &&
+            if (ReferenceEquals(Keyboard.FocusedElement ?? window, window) &&
                 ReferenceEquals(Keyboard.PrimaryDevice.ActiveSource, PresentationSource.FromVisual(window)))
             {
                 place.Focus();
             }
+            else Remember(null);
         }
 
         window.GotKeyboardFocus += (_, e) =>

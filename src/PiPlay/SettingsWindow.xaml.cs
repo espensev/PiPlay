@@ -323,6 +323,8 @@ public partial class SettingsWindow : Window
     private void SettingsTab_Checked(object sender, RoutedEventArgs e)
     {
         if (_seedingToggles) return;
+        // A screen reader chooses a tab without the keyboard, which would be left on what is hidden now.
+        if (SettingsScroll.IsKeyboardFocusWithin) ((UIElement)sender).Focus();
         var tab = (((FrameworkElement)sender).Tag as string) ?? "appearance";
         SelectSettingsTab(tab);
     }
@@ -460,27 +462,25 @@ public partial class SettingsWindow : Window
         if (begins && IsLoaded) Prompt.Announce(IdleOpacityNote);
     }
 
-    private void ResetAppStateButton_Click(object sender, RoutedEventArgs e)
-    {
-        // Reset deletes every saved profile — it is destructive and must confirm as such.
-        if (Prompt.AskConfirm(this, PrivacyService.ResetConfirmTitle, PrivacyService.ResetConfirmBody,
-                PrivacyService.ResetConfirmButton, danger: true))
-        {
-            RequestedAction = PrivacyAction.ResetAppState;
-            CompleteDialog();
-        }
-    }
+    private void ResetAppStateButton_Click(object sender, RoutedEventArgs e) =>
+        Ask(PrivacyAction.ResetAppState, PrivacyService.ResetConfirmTitle, PrivacyService.ResetConfirmBody,
+            PrivacyService.ResetConfirmButton);
 
     private void ClearBrowserDataButton_Click(object sender, RoutedEventArgs e)
     {
-        if (Prompt.AskConfirm(this, PrivacyService.ClearConfirmTitle, PrivacyService.ClearConfirmBody,
-                PrivacyService.ClearConfirmButton, danger: true))
-        {
-            RequestedAction = PrivacyAction.ClearBrowserData;
-            CompleteDialog();
-        }
+        Ask(PrivacyAction.ClearBrowserData, PrivacyService.ClearConfirmTitle, PrivacyService.ClearConfirmBody,
+            PrivacyService.ClearConfirmButton);
         // MainWindow can have switched it off behind the question. Off, it cannot take the keyboard back.
-        else if (!ClearBrowserDataButton.IsEnabled) ResetAppStateButton.Focus();
+        if (IsActive && !ClearBrowserDataButton.IsEnabled) ResetAppStateButton.Focus();
+    }
+
+    // Both delete something for good, so both confirm as destructive.
+    private void Ask(PrivacyAction action, string title, string body, string confirm)
+    {
+        // A screen reader can press a button again behind the open question.
+        if (OwnedWindows.Count > 0 || !Prompt.AskConfirm(this, title, body, confirm, danger: true)) return;
+        RequestedAction = action;
+        CompleteDialog();
     }
 
     private void ApplyAppearanceSelections()

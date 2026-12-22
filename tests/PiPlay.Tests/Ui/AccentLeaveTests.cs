@@ -75,6 +75,7 @@ public class AccentLeaveTests : IDisposable
     [InlineData("the disc", Whole, NothingChanged)]
     [InlineData("StageTabButton", Whole, NothingChanged)]
     [InlineData("CornerStyleRoundChip", Whole, NothingChanged)]
+    [InlineData("ThemeSoftGlassPreset", Whole, NothingChanged)]
     [InlineData("the disc, moved", null, "")]
     [InlineData("the brightness, moved", null, "")]
     [InlineData("Cyan", "#2BAED0", "")]
@@ -88,7 +89,12 @@ public class AccentLeaveTests : IDisposable
             var picker = (AccentColorPicker)settings.FindName("AccentPicker");
             var previews = new List<string>();
             settings.AccentPreviewChanged += previews.Add;
-            settings.ThemePreviewChanged += () => previews.Add(settings.AccentColor);
+            settings.ThemePreviewChanged += () =>
+            {
+                // As the main window does, which changes the surfaces a color has to stand out on.
+                ThemeResourceApplier.Apply(Application.Current.Resources, new ThemeSettings { ThemeId = settings.ThemeId });
+                previews.Add(settings.AccentColor);
+            };
             TypeHalf(picker, field, text);
             previews.Clear();
 
@@ -101,8 +107,9 @@ public class AccentLeaveTests : IDisposable
             Assert.Equal([$"{color.R}", $"{color.G}", $"{color.B}"],
                 new[] { "RInput", "GInput", "BInput" }.Select(f => Part<TextBox>(picker, f).Text));
             Assert.Equal(line, Part<TextBlock>(picker, "NoteText").Text);
-            // A corner is previewed too, still with the whole color.
-            Assert.Equal(settings.AccentColor == Whole && way != "CornerStyleRoundChip" ? [] : [settings.AccentColor], previews.Distinct());
+            // A corner and a theme are previewed too, still with the whole color.
+            var shows = settings.AccentColor != Whole || way is "CornerStyleRoundChip" or "ThemeSoftGlassPreset";
+            Assert.Equal(shows ? [settings.AccentColor] : [], previews.Distinct());
             settings.Close();
         }
     });
@@ -148,18 +155,20 @@ public class AccentLeaveTests : IDisposable
         Assert.Equal(Whole, Part<TextBox>(picker, "HexInput").Text);
     });
 
-    /// <summary>A screen reader changes the tab, or folds the wheel, without moving the keyboard first.</summary>
+    /// <summary>A screen reader changes the tab without moving the keyboard first.</summary>
     [Fact]
-    public void A_field_that_is_hidden_while_it_is_typed_in_settles_too() => StaTestThread.Invoke(() =>
+    public void A_tab_chosen_by_a_screen_reader_takes_the_keyboard_from_what_it_hides() => StaTestThread.Invoke(() =>
     {
         var settings = LiveWindow.Show(new SettingsWindow(isBrowserReady: true));
         var picker = (AccentColorPicker)settings.FindName("AccentPicker");
+        var tab = (RadioButton)settings.FindName("PrivacyTabButton");
         TypeHalf(picker, "HexInput", "#A78B");
 
-        ((ISelectionItemProvider)new RadioButtonAutomationPeer((RadioButton)settings.FindName("PrivacyTabButton"))).Select();
+        ((ISelectionItemProvider)new RadioButtonAutomationPeer(tab)).Select();
         LiveWindow.Settle();
-        settings.SelectSettingsTab("appearance");
 
+        Assert.Same(tab, Keyboard.FocusedElement);
+        settings.SelectSettingsTab("appearance");
         Assert.Equal((Whole, NothingChanged),
             (Part<TextBox>(picker, "HexInput").Text, Part<TextBlock>(picker, "NoteText").Text));
     });
@@ -221,6 +230,26 @@ public class AccentLeaveTests : IDisposable
         Click(UiInput.Descendants<RadioButton>(swatches).Single(s => (string?)s.Tag == "#3F84C0"));
         Assert.Equal(("#3F84C0", ""), (swatches.SelectedColor, Part<TextBlock>(wheel, "NoteText").Text));
         Assert.Equal(["#3F84C0"], previews.Distinct());
+        dialog.Close();
+    });
+
+    /// <summary>It only changes the state of "Custom...", which is no click, and leaves the keyboard.</summary>
+    [Fact]
+    public void A_screen_reader_opens_and_folds_the_wheel() => StaTestThread.Invoke(() =>
+    {
+        var (dialog, wheel, _, _, _) = Edit(null);
+        var custom = Dialogs.Control<ToggleButton>(dialog, "Custom color wheel");
+        var toggle = (IToggleProvider)new ToggleButtonAutomationPeer(custom);
+
+        toggle.Toggle();
+        Assert.True(wheel.IsVisible);
+        TypeHalf(wheel, "HexInput", "#A78B");
+        toggle.Toggle();
+        LiveWindow.Settle();
+
+        Assert.False(wheel.IsVisible);
+        Assert.Same(custom, Keyboard.FocusedElement);
+        Assert.Equal(Whole, Part<TextBox>(wheel, "HexInput").Text);
         dialog.Close();
     });
 

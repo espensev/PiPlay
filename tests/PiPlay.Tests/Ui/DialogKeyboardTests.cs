@@ -1,6 +1,9 @@
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using PiPlay.Models;
 using PiPlay.Services;
@@ -112,6 +115,34 @@ public class DialogKeyboardTests : IDisposable
         }));
     });
 
+    /// <summary>Open checks each time that the keyboard is back on the button that opened it.</summary>
+    [Theory]
+    [InlineData("delete?")]
+    [InlineData("message")]
+    [InlineData("save")]
+    [InlineData("edit")]
+    [InlineData("settings")]
+    public void Every_way_out_that_is_not_yes_answers_nothing(string dialog) => StaTestThread.Invoke(() =>
+    {
+        static ButtonBase Button(Window opened, params string[] names) => UiInput.Descendants<ButtonBase>(opened)
+            .Single(b => names.Contains(AutomationProperties.GetName(b)) || names.Contains(b.Content as string));
+
+        Action<Window>[] ways =
+        [
+            _ => LiveWindow.Press(Key.Escape),
+            opened => opened.Close(),   // Alt+F4
+            opened => PressSpaceOn(Button(opened, "Close dialog", "Close settings")),
+            opened => PressSpaceOn(Button(opened, "Cancel", "OK")),
+        ];
+        foreach (var way in ways) Assert.True(Open(dialog, way) is null or false);
+    });
+
+    private static void PressSpaceOn(UIElement button)
+    {
+        Assert.True(button.Focus());
+        LiveWindow.Press(Key.Space);
+    }
+
     [Theory]
     [InlineData("delete?")]
     [InlineData("message")]
@@ -199,6 +230,16 @@ public class DialogKeyboardTests : IDisposable
             var asks = OnPrivacy(settings, button);
             LiveWindow.Press(Key.Space);
             Assert.Same(asks, Keyboard.FocusedElement);
+        }, question => LiveWindow.Press(Key.Escape)));
+
+    [Fact]
+    public void A_screen_reader_that_presses_twice_gets_one_question() => StaTestThread.Invoke(() =>
+        Open("settings", settings =>
+        {
+            var press = (IInvokeProvider)new ButtonAutomationPeer(OnPrivacy(settings, "ResetAppStateButton"));
+            press.Invoke();
+            press.Invoke();
+            LiveWindow.Settle();
         }, question => LiveWindow.Press(Key.Escape)));
 
     [Fact]
