@@ -4,6 +4,10 @@
 
 - The Focused overlay shows its controls again. YouTube blocked the way PiPlay added them, so a Focused Popout kept the top bar and offered neither Save as profile nor Settings.
 - Focused overlay controls no longer run off the edge or cover each other in the smallest Popout. Close was cut off there, and Play covered the seek bar.
+- Save, Done and the other colored buttons have readable labels. The text was near-white on a light color.
+- A main button that cannot be used yet keeps a readable label instead of fading out.
+- Text in the address box and in dialog fields starts one theme padding from the edge. It was two.
+- The color picker marks the color in use. A color of your own gets its own swatch, and the hex field sits beside R, G and B.
 
 ## 0.16.3 — 2026-12-03 (build 47)
 

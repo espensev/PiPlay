@@ -208,7 +208,7 @@ No telemetry, analytics, crash upload, or credential collection (`PrivacyService
 
 - Give icon-only controls keyboard focus and accessible names. Name Pin and Pop out video for the next action.
 - While Source commands are available, focus the URL with `Ctrl+L` (Control only, excluding `AltGr+L`) or unmodified `F6`. In `UrlBox`, `Escape` reverts unsubmitted edits and focuses the browser.
-- Require 3:1 for toolbar glyphs on the title tint at every intensity. Require 4.5:1 for small accent text and for accent/destructive button labels on their state fills.
+- Require 3:1 for toolbar glyphs on the title tint at every intensity. Require 4.5:1 for small accent text and for accent/destructive button labels on their state fills, disabled included.
 
 ## 21. Packaging and release
 

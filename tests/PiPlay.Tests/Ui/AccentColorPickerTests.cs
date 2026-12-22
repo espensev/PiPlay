@@ -93,9 +93,22 @@ public class AccentColorPickerTests
     public void AccentColorPicker_presets_match_the_catalog() => StaTestThread.Invoke(() =>
     {
         var picker = new AccentColorPicker();
-        var presets = (System.Collections.IEnumerable)((ItemsControl)picker.FindName("PresetRow")!).ItemsSource;
+        var row = (AccentSwatchRow)picker.FindName("PresetRow")!;
+        Assert.Equal(ThemeCatalog.AccentOptions.Select(o => o.HexColor), row.VisibleSwatchesForTests.Select(s => s.Tag));
 
-        Assert.Equal(ThemeCatalog.AccentOptions, presets);
+        // The row marks the current color, whichever control it came from, and picking one changes it.
+        picker.SelectedColor = ThemeCatalog.AccentOptions[3].HexColor;
+        Assert.True(row.VisibleSwatchesForTests[3].IsChecked);
+        row.VisibleSwatchesForTests[5].IsChecked = true;
+        Assert.Equal(ThemeCatalog.AccentOptions[5].HexColor, picker.SelectedColor);
+
+        picker.SelectedColor = "#123456";
+        Assert.Equal("#123456", Assert.Single(row.VisibleSwatchesForTests, s => s.IsChecked == true).Tag);
+        ((TextBox)picker.FindName("HexInput")!).Text = "#12";
+        Assert.DoesNotContain(row.VisibleSwatchesForTests, s => s.IsChecked == true);
+
+        picker.ShowsSwatches = false;
+        Assert.Equal(Visibility.Collapsed, row.Visibility);
     });
 
     [Fact]
