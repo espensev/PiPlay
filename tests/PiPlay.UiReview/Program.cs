@@ -752,8 +752,10 @@ internal static class Program
                 PrivacyService.ResetConfirmBody, PrivacyService.ResetConfirmButton));
             Add("confirm-clear", owner => Prompt.AskConfirm(owner, PrivacyService.ClearConfirmTitle,
                 PrivacyService.ClearConfirmBody, PrivacyService.ClearConfirmButton, danger: true));
-            Add("info-save-failed", owner => Prompt.ShowInfo(owner, "Save profile",
-                "PiPlay couldn't write settings.json to disk. Check folder permissions and try again."));
+            Add("info-not-written", owner => Prompt.ShowInfo(owner, "Not saved", SettingsService.NotWritten));
+            Add("info-not-written-yet", owner => Prompt.ShowInfo(owner, "Not saved", SettingsService.NotWrittenYet));
+            Add("info-not-saved-this-session",
+                owner => Prompt.ShowInfo(owner, "Not saved", SettingsService.NotSavedThisSession));
         }
     }
 

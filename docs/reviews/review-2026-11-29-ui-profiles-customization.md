@@ -17,7 +17,6 @@ The owner retained three presets, three Settings tabs, the accent dial and color
 | IDs | Open issue or decision | Evidence |
 |---|---|---|
 | L-1, L-33 | Selecting a playable profile can pop it out with Auto off. With a Popout open, Auto can be turned off only. | `MainWindow.OpenProfile`, `AutoToggle` |
-| L-6, L-23 | Saving a profile, or updating its page, checks for a failed settings write. Other writes, including **Done** and **Edit profile**, can fail silently. PiPlay tries a write once. Confirming **Clear browser data** commits a pending appearance preview. | `MainWindow.OpenSettings`, `ApplyPlayerPreferences` |
 | L-7 | With a curated global accent, new profiles cycle after six distinct colors. | `ProfileAccentService.PickDistinctProfileAccent` |
 | L-8 | Measure in-window hide after the pointer stops. The timer suggests one to two selected delays. | `PlayerWindow.IdleTimer_Tick` |
 | L-10, L-11 | Returning an opacity slider to its preset still stores an override. Idle above active is accepted and clamped. Settings displays 45% for stored values of 10–44%. A change to those floors requires revisiting ADR-0006. | `SettingsWindow.OpacitySlider_ValueChanged`, `WindowOpacityPolicy` |

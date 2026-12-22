@@ -124,6 +124,18 @@ public static class WindowPlacementService
         return setPlacement();
     }
 
+    /// <summary>
+    /// Put a native window above the others, also when PiPlay may not take the focus: on top of
+    /// everything for a moment, as the main window does for a second launch.
+    /// </summary>
+    internal static void Raise(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        const uint keepPlaceAndSize = 0x0001 | 0x0002;
+        SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, keepPlaceAndSize);   // HWND_TOPMOST
+        SetWindowPos(hwnd, new IntPtr(-2), 0, 0, 0, 0, keepPlaceAndSize);   // HWND_NOTOPMOST
+    }
+
     internal static bool SetPlacementAtTargetDpiForTests(Func<uint> getDpi, Func<bool> setPlacement) =>
         SetPlacementAtTargetDpi(getDpi, setPlacement);
 
@@ -244,6 +256,9 @@ public static class WindowPlacementService
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPlacement(IntPtr hWnd, ref WINDOWPLACEMENT lpwndpl);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
 
     [DllImport("user32.dll", EntryPoint = "SetPropW", CharSet = CharSet.Unicode)]
     private static extern bool SetProp(IntPtr hWnd, string lpString, IntPtr hData);

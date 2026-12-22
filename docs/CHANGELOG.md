@@ -45,7 +45,12 @@
 - Pop out video works on a clip. It opens the whole video where the clip is, and closing the Popout shows that video in the main window.
 - With very large Windows text and a very small Popout, the Focused view keeps only Standard view, Pin and Close. Its six buttons covered all of YouTube's progress bar.
 - Screen readers read the error under a field in the profile dialogs when it appears.
-- On YouTube Music, Pop out video takes the song that is playing, also after you closed its page. It could open the song before.
+- On YouTube Music, Pop out video takes the song that is playing, also after you closed its page. It could open the song before. On the page of a playlist it opens that playlist.
+- Your profiles and settings are no longer lost when another program has the settings file open as PiPlay starts. PiPlay waits a moment, then asks whether to try again or go on without them. A settings file that you put back or edit while PiPlay runs is kept too: PiPlay then saves nothing until you restart it, and says so at your next change.
+- Editing or deleting a profile, Done in Settings and Reset app state say so when PiPlay cannot save. They looked done.
+- A message or question of PiPlay no longer opens behind a pinned Popout.
+- The Settings button works again right after Reset app state.
+- Clear browser data no longer keeps a theme you were only trying out in Settings.
 
 ## 0.16.3 — 2026-12-03 (build 47)
 
