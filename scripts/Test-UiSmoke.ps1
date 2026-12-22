@@ -9,6 +9,10 @@
   and captures the rendered window from an isolated data root; real playback/audio acceptance
   remains an end-user check. The capture is per-monitor-DPI aware, foregrounds the actual PiPlay
   HWND, and rejects blank/uniform frames instead of reporting a false pass.
+
+  Then it pops a video out, switches to Focused and back, and brings the video back. If that fails
+  while YouTube itself does not answer, it reports NOT TESTED instead of a failure. The video is
+  muted, except in an elevated shell: WebView2 ignores that switch there, so a few seconds can be heard.
 .EXAMPLE
   pwsh -File scripts/Test-UiSmoke.ps1
 .EXAMPLE
@@ -18,6 +22,7 @@ param(
     [string]$ExePath = "$PSScriptRoot\..\bin\publish\latest\PiPlay.exe",
     [string]$EvidenceDir = "$PSScriptRoot\..\docs\evidence",
     [string]$DataRoot,
+    [string]$VideoUrl = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
     [int]$ReadyTimeoutSec = 30
 )
 
@@ -62,16 +67,26 @@ public static class PiPlayUiSmokeNative
 $previousDpiContext = [PiPlayUiSmokeNative]::SetThreadDpiAwarenessContext([IntPtr](-4))
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
 
-$previousDataRoot = [Environment]::GetEnvironmentVariable('PIPLAY_DATA_ROOT', 'Process')
-$proc = $null
-try {
-    [Environment]::SetEnvironmentVariable('PIPLAY_DATA_ROOT', $DataRoot, 'Process')
+# On the isolated data root, whatever this shell has set. The video is muted if the shell is not elevated.
+function Start-PiPlay([string[]]$Arguments) {
+    $wanted = @{ PIPLAY_DATA_ROOT = $DataRoot; WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--mute-audio' }
+    $previous = @{}
+    foreach ($name in $wanted.Keys) {
+        $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+        [Environment]::SetEnvironmentVariable($name, $wanted[$name], 'Process')
+    }
     try {
-        $proc = Start-Process -FilePath $ExePath -PassThru
+        if ($Arguments) { Start-Process -FilePath $ExePath -ArgumentList $Arguments -PassThru }
+        else { Start-Process -FilePath $ExePath -PassThru }
     }
     finally {
-        [Environment]::SetEnvironmentVariable('PIPLAY_DATA_ROOT', $previousDataRoot, 'Process')
+        foreach ($name in $previous.Keys) { [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process') }
     }
+}
+
+$proc = $null
+try {
+    $proc = Start-PiPlay
 
     $deadline = (Get-Date).AddSeconds($ReadyTimeoutSec)
     $root = $null
@@ -144,7 +159,84 @@ try {
         $bmp.Dispose()
     }
     Write-Host "Saved screenshot: $shot" -ForegroundColor Cyan
-    Write-Host "SMOKE PASS" -ForegroundColor Green
+
+    $automation = [System.Windows.Automation.AutomationElement]
+    $inPiPlay = New-Object System.Windows.Automation.PropertyCondition($automation::ProcessIdProperty, $proc.Id)
+    # The page's own elements belong to the browser's processes.
+    $inPage = New-Object System.Windows.Automation.NotCondition($inPiPlay)
+
+    function Find-Element([System.Windows.Automation.Condition]$where, [string]$name, [string]$id, [int]$timeoutSec) {
+        $what = if ($id) { New-Object System.Windows.Automation.PropertyCondition($automation::AutomationIdProperty, $id) }
+        else { New-Object System.Windows.Automation.PropertyCondition($automation::NameProperty, $name) }
+        $condition = New-Object System.Windows.Automation.AndCondition($where, $what)
+        $until = (Get-Date).AddSeconds($timeoutSec)
+        do {
+            foreach ($window in $automation::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $inPiPlay)) {
+                $element = $window.FindFirst([System.Windows.Automation.TreeScope]::Subtree, $condition)
+                if ($element) { return $element }
+            }
+            if ($proc.HasExited) { throw 'PiPlay is no longer running.' }
+            Start-Sleep -Milliseconds 300
+        } while ((Get-Date) -lt $until)
+    }
+
+    function Invoke-Element($element) {
+        $element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    }
+
+    function Test-Popout {
+        $handOver = Start-PiPlay $VideoUrl
+        if (-not $handOver.WaitForExit(20000) -or $handOver.ExitCode -ne 0) { throw 'A second launch could not hand its link over.' }
+
+        $until = (Get-Date).AddSeconds(60)
+        while (-not ($viewSwitch = Find-Element $inPiPlay -id 'PresentationToggle' -timeoutSec 1)) {
+            if ((Get-Date) -ge $until) { throw 'Pop out video did not open a Popout.' }
+            # The button is on as soon as the address names a video. Before the page has it, a press gives a message.
+            $message = Find-Element $inPiPlay -name 'OK' -timeoutSec 0
+            if ($message) { Invoke-Element $message; continue }
+            $button = Find-Element $inPiPlay -id 'PopOutButton' -timeoutSec 0
+            if ($button.Current.IsEnabled -and $button.Current.Name -eq 'Pop out video') { Invoke-Element $button }
+        }
+        Write-Host 'OK  Pop out video opens the Popout' -ForegroundColor Green
+
+        $viewSwitch.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+        $back = Find-Element $inPage -name 'Switch to Standard view' -timeoutSec 30
+        $refused = Select-String -LiteralPath (Join-Path $DataRoot 'logs\piplay.log') -SimpleMatch 'could not authorize the current document'
+        if ($refused) { throw "YouTube's page refused PiPlay's script: $($refused[0].Line)" }
+        if (-not $back) { throw 'The Focused view did not show its buttons.' }
+        Write-Host 'OK  Focused view shows its buttons' -ForegroundColor Green
+
+        Invoke-Element $back
+        if (-not (Find-Element $inPiPlay -name 'Switch to Focused view' -timeoutSec 10)) { throw 'The Standard view did not come back.' }
+        Write-Host 'OK  Standard view comes back' -ForegroundColor Green
+
+        Invoke-Element (Find-Element $inPiPlay -id 'PopOutButton' -timeoutSec 5)
+        $until = (Get-Date).AddSeconds(15)
+        while (Find-Element $inPiPlay -id 'PresentationToggle' -timeoutSec 0) {
+            if ((Get-Date) -ge $until) { throw 'Bring video back did not close the Popout.' }
+            Start-Sleep -Milliseconds 300
+        }
+        Write-Host 'OK  Bring video back closes the Popout' -ForegroundColor Green
+    }
+
+    function Test-YouTubeAnswers {
+        $address = "https://www.youtube.com/oembed?format=json&url=$([uri]::EscapeDataString($VideoUrl))"
+        try { return [bool](Invoke-RestMethod -Uri $address -TimeoutSec 15).title } catch { return $false }
+    }
+
+    $answers = Test-YouTubeAnswers
+    if ($answers) {
+        try { Test-Popout }
+        catch {
+            $answers = Test-YouTubeAnswers
+            if ($answers -or $proc.HasExited) { throw }
+        }
+    }
+    if ($answers) { Write-Host "SMOKE PASS" -ForegroundColor Green }
+    else {
+        Write-Warning "NOT TESTED: the Popout. YouTube does not answer for $VideoUrl."
+        Write-Host 'SMOKE PASS, without the Popout' -ForegroundColor Yellow
+    }
 }
 finally {
     if ($null -ne $proc -and -not $proc.HasExited) {
