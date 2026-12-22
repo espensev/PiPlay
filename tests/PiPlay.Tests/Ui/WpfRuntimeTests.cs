@@ -11,6 +11,7 @@ using System.Windows.Shell;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Wpf;
 using PiPlay;
+using PiPlay.Controls;
 using PiPlay.Models;
 using PiPlay.Services;
 using PiPlay.Theme;
@@ -1066,11 +1067,11 @@ public class WpfRuntimeTests : IDisposable
         Assert.Same(Application.Current.Resources["AppBackground"], win.Background);
         Assert.NotNull(body);
 
-        // 0px inner border > dock panel > [draggable title bar with a CloseIconButton, body].
+        // 0px inner border > dock panel > [draggable title bar with a CloseIconButton, on whole pixels, body].
         var border = Assert.IsType<Border>(win.Content);
         Assert.Equal(new Thickness(0), border.BorderThickness);
         var dock = Assert.IsType<DockPanel>(border.Child);
-        var bar = Assert.IsType<Grid>(dock.Children[0]);
+        var bar = Assert.IsType<Grid>(Assert.IsType<SharpBorder>(dock.Children[0]).Child);
         var close = Assert.Single(bar.Children.OfType<Button>(),
             b => ReferenceEquals(b.Style, Application.Current.Resources["CloseIconButton"]));
 
@@ -2340,7 +2341,7 @@ public class WpfRuntimeTests : IDisposable
             // a neutral element outside the strip (the window itself cannot take focus while
             // inactive in the test session).
             var root = Assert.IsAssignableFrom<Panel>(
-                Assert.IsType<System.Windows.Controls.Border>(w.Content).Child);
+                Assert.IsAssignableFrom<System.Windows.Controls.Border>(w.Content).Child);
             var outsider = new Control { Focusable = true, Width = 0, Height = 0 };
             root.Children.Add(outsider);
             Assert.Same(outsider, Keyboard.Focus(outsider));

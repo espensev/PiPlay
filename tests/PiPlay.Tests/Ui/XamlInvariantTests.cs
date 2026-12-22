@@ -333,7 +333,7 @@ public class XamlInvariantTests
     [Fact]
     public void Source_title_bar_carries_global_accent_as_a_gradient_wash()
     {
-        var backdrop = XamlTestFiles.Load("MainWindow.xaml").Descendants(XamlTestFiles.Pres + "Border")
+        var backdrop = XamlTestFiles.Load("MainWindow.xaml").Descendants()
             .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "MainBarBackdrop");
         var gradient = backdrop.Element(XamlTestFiles.Pres + "Border.Background")!
             .Element(XamlTestFiles.Pres + "LinearGradientBrush")!;
@@ -827,6 +827,7 @@ public class XamlInvariantTests
         Assert.Equal(Hex(set.ShellEdge), t["AccentShellEdgeColor"]);
         Assert.Equal(Hex(set.ShellText), t["AccentShellTextColor"]);
         Assert.Equal(Hex(set.ShellMark), t["AccentShellMarkColor"]);
+        Assert.Equal(Hex(set.ShellOutline), t["AccentShellOutlineColor"]);
         Assert.Equal(Hex(set.PopoutHudTint), t["PopoutHudTintColor"]);
         Assert.Equal(Hex(set.PopoutHudBackground), t["PopoutHudBackgroundColor"]);
     }

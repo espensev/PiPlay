@@ -64,8 +64,10 @@ internal static class Prompt
         var root = new DockPanel();
 
         var bar = new Grid { Height = 42 };
-        bar.SetResourceReference(Panel.BackgroundProperty, "SurfaceBase");
-        bar.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) win.DragMove(); };
+        // A whole number of pixels high, or the line above the footer falls between two of them.
+        var top = new SharpBorder { Child = bar };
+        top.SetResourceReference(Border.BackgroundProperty, "SurfaceBase");
+        top.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) win.DragMove(); };
         var titleText = new TextBlock
         {
             Text = title,
@@ -91,8 +93,8 @@ internal static class Prompt
         // so ShowDialog() returns false, matching the IsCancel button. (Was win.Close() -> null.)
         close.Click += (_, _) => { win.DialogResult = false; };
         bar.Children.Add(close);
-        DockPanel.SetDock(bar, Dock.Top);
-        root.Children.Add(bar);
+        DockPanel.SetDock(top, Dock.Top);
+        root.Children.Add(top);
 
         body = new StackPanel { Margin = new Thickness(20) };
         var scroll = new ScrollViewer
@@ -102,7 +104,7 @@ internal static class Prompt
             Focusable = false,
             Content = body,
         };
-        footer = new Border
+        footer = new SharpBorder
         {
             BorderThickness = new Thickness(0, 1, 0, 0),
             Padding = new Thickness(20, 12, 20, 12),

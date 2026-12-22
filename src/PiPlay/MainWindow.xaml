@@ -58,7 +58,7 @@
       <Setter Property="Height" Value="{DynamicResource DensityIconButtonSize}" />
       <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
       <Setter Property="Background" Value="{DynamicResource SurfaceRaised}" />
-      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentShellOutline}" />
       <Setter Property="FontSize" Value="13" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -92,10 +92,21 @@
 
   <Grid>
     <Grid.Resources>
-      <!-- Fields and buttons stand on the title bar, the line below it and the card, which the accent lightens
-           above intensity 50. There the theme's own hover fill would vanish into them. -->
+      <!-- Fields and buttons stand on the title bar, the notice below it and the card, which the accent lightens
+           above intensity 50. There the theme's own hover fill would vanish into them. So would their own fill, on
+           its way from lighter to darker than they are, but for a line around it. -->
       <SolidColorBrush x:Key="SurfaceRaised" Color="{DynamicResource AccentShellRaisedColor}" />
       <SolidColorBrush x:Key="SurfaceHover" Color="{DynamicResource AccentShellHoverColor}" />
+      <Style x:Key="DarkButton" TargetType="Button" BasedOn="{StaticResource DarkButton}">
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentShellOutline}" />
+      </Style>
+      <Style x:Key="PinToggle" TargetType="ToggleButton" BasedOn="{StaticResource PinToggle}">
+        <Style.Triggers>
+          <Trigger Property="IsChecked" Value="True">
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentShellOutline}" />
+          </Trigger>
+        </Style.Triggers>
+      </Style>
     </Grid.Resources>
     <Grid.RowDefinitions>
       <RowDefinition Height="52" />
@@ -107,15 +118,15 @@
     <Grid x:Name="TitleBar" Grid.Row="0">
       <!-- Background-only opacity: Active opacity reaches the Studio Deck backdrop without
            fading its text/buttons or the WebView2 browsing surface. -->
-      <Border x:Name="MainBarBackdrop" BorderBrush="{DynamicResource AccentShellEdge}"
-              BorderThickness="0,0,0,1" IsHitTestVisible="False" UseLayoutRounding="True">
+      <controls:SharpBorder x:Name="MainBarBackdrop" BorderBrush="{DynamicResource AccentShellEdge}"
+              BorderThickness="0,0,0,1" IsHitTestVisible="False">
         <Border.Background>
           <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
             <GradientStop Color="{DynamicResource AccentShellTintColor}" Offset="0" />
             <GradientStop Color="{DynamicResource AccentShellBaseColor}" Offset="0.80" />
           </LinearGradientBrush>
         </Border.Background>
-      </Border>
+      </controls:SharpBorder>
 
       <Grid x:Name="SourceToolbar" SizeChanged="SourceToolbar_SizeChanged">
         <Grid.ColumnDefinitions>
@@ -156,6 +167,7 @@
 
         <TextBox x:Name="UrlBox" Grid.Column="2" Style="{StaticResource DarkTextBox}"
                  MinWidth="140" Margin="6,6" VerticalAlignment="Center"
+                 BorderBrush="{DynamicResource AccentShellOutline}"
                  FontFamily="Cascadia Mono, Consolas, Segoe UI" FontSize="12.5"
                  WindowChrome.IsHitTestVisibleInChrome="True"
                  KeyDown="UrlBox_KeyDown"
@@ -264,9 +276,10 @@
 
     <!-- One line about something PiPlay did not do (spec 13.1). It has its own row, because nothing can be
          drawn over the browser. -->
-    <Border x:Name="SourceNotice" Grid.Row="1" Visibility="Collapsed" Background="{DynamicResource AccentShellBase}"
-            BorderBrush="{DynamicResource AccentShellEdge}" BorderThickness="0,0,0,1" UseLayoutRounding="True">
-      <DockPanel Margin="14,0,20,0" UseLayoutRounding="False">
+    <controls:SharpBorder x:Name="SourceNotice" Grid.Row="1" Visibility="Collapsed"
+            Background="{DynamicResource AccentShellBase}"
+            BorderBrush="{DynamicResource AccentShellEdge}" BorderThickness="0,0,0,1">
+      <DockPanel Margin="14,0,20,0">
         <!-- A word, not an X: it lies under the window's own. -->
         <Button x:Name="SourceNoticeCloseButton" DockPanel.Dock="Right" Style="{StaticResource DarkButton}"
                 Height="{DynamicResource DensityControlHeight}" Margin="12,3,0,3" FontSize="12"
@@ -275,7 +288,7 @@
                    TextWrapping="Wrap" Foreground="{DynamicResource TextPrimary}"
                    AutomationProperties.LiveSetting="Polite" />
       </DockPanel>
-    </Border>
+    </controls:SharpBorder>
 
     <!-- Content: browser + overlays. SourceLetterbox blends into AppBackgroundWash behind the
          12 DIP resize band while SourcePlaceholder keeps the derived near-black room tint. -->
@@ -302,13 +315,13 @@
       <!-- The card in the hidden WebView's place while the video plays in the Popout (spec 13.3).
            Stretched up to its MaxWidth, so its width does not follow its words. -->
       <Border x:Name="SourcePlaceholder" Background="{DynamicResource AccentLetterbox}" Visibility="Collapsed">
-        <Border x:Name="PlaceholderCard" MaxWidth="420" Padding="32,26" VerticalAlignment="Center"
+        <controls:SharpBorder x:Name="PlaceholderCard" MaxWidth="420" Padding="32,26" VerticalAlignment="Center"
                 Background="{DynamicResource AccentShellBase}"
                 BorderBrush="{DynamicResource AccentShellEdge}"
                 BorderThickness="{DynamicResource BorderThicknessDefault}"
                 CornerRadius="{DynamicResource RadiusPanel}"
-                Effect="{DynamicResource ElevationPanel}" UseLayoutRounding="True">
-          <StackPanel UseLayoutRounding="False">
+                Effect="{DynamicResource ElevationPanel}">
+          <StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
               <controls:LineIcon Size="15" Margin="0,0,7,0" Foreground="{DynamicResource AccentText}"
                                  Data="M14,4 H20 V10 M20,4 L11,13 M18,14 V19 A1,1 0 0 1 17,20 H5 A1,1 0 0 1 4,19 V7 A1,1 0 0 1 5,6 H10" />
@@ -347,11 +360,17 @@
                        TextWrapping="Wrap" TextAlignment="Center" Visibility="Collapsed"
                        Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" />
           </StackPanel>
-        </Border>
+        </controls:SharpBorder>
       </Border>
 
       <!-- WebView2 runtime-missing / init-failure recovery panel (spec 15.4, Q-6). -->
       <Border x:Name="RuntimeErrorPanel" Background="{DynamicResource AppBackground}" Visibility="Collapsed">
+        <Border.Resources>
+          <!-- Not tinted, so its buttons keep the theme's own fills. -->
+          <SolidColorBrush x:Key="SurfaceRaised" Color="{DynamicResource SurfaceRaisedColor}" />
+          <SolidColorBrush x:Key="SurfaceHover" Color="{DynamicResource SurfaceHoverColor}" />
+          <SolidColorBrush x:Key="AccentShellOutline" Color="Transparent" />
+        </Border.Resources>
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520">
           <TextBlock x:Name="RuntimeErrorTitle" Text="WebView2 Runtime is required" FontSize="20" FontWeight="SemiBold"
                      Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" />

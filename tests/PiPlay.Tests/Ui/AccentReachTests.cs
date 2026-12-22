@@ -86,12 +86,53 @@ public class AccentReachTests : IDisposable
                 }
                 Assert.Equal(s.ShellRaised, Of(Named<TextBox>(main, "UrlBox").Background));
 
-                // The panel of the profiles stands on its own and keeps the theme's colors under theirs.
-                var (panel, own) = (Named<ProfilePanel>(main, "ProfilePanel"), ThemeCatalog.PresetFor(themeId).Palette);
-                Assert.Equal(ThemeColors.ParseColor(own.SurfaceRaised), Resource(panel, "SurfaceRaised"));
-                Assert.Equal(ThemeColors.ParseColor(own.SurfaceHover), Resource(panel, "SurfaceHover"));
+                // These two stand on the theme's own surfaces.
+                var own = ThemeCatalog.PresetFor(themeId).Palette;
+                foreach (var name in new[] { "ProfilePanel", "RuntimeErrorPanel" })
+                {
+                    var panel = Named<FrameworkElement>(main, name);
+                    Assert.Equal(ThemeColors.ParseColor(own.SurfaceRaised), Resource(panel, "SurfaceRaised"));
+                    Assert.Equal(ThemeColors.ParseColor(own.SurfaceHover), Resource(panel, "SurfaceHover"));
+                }
             }
         });
+
+    // Near 60 their fill has the brightness of the surface below it, and only the line shows their shape.
+    [Theory]
+    [InlineData("sharp-dark")]
+    [InlineData("minimal")]
+    [InlineData("soft-glass")]
+    public void Every_field_and_button_on_a_tint_has_a_line_around_it(string themeId) => StaTestThread.Invoke(() =>
+    {
+        Use(themeId, 60);
+        var main = Source();
+        main.ShowSourceNotice(MainWindow.ProfileDidNotPopOut);
+        foreach (var name in new[] { "SourcePlaceholder", "RuntimeErrorPanel" })
+            Named<FrameworkElement>(main, name).Visibility = Visibility.Visible;
+        Named<ToggleButton>(main, "PinToggle").IsChecked = Named<ToggleButton>(main, "AutoToggle").IsChecked = true;
+        Lay(main, 1180, 760);
+        Border? Shape(Control c) => c.Template?.FindName("bd", c) as Border;
+
+        List<Control> raised = [];
+        foreach (var intensity in new[] { 60, 75, 100 })
+        {
+            var s = Use(themeId, intensity);
+            // Off without a browser, the main buttons take this fill too. They have a stronger line then.
+            raised = UiInput.Descendants<Control>((Visual)main.Content)
+                .Where(c => Shape(c)?.Background is SolidColorBrush fill && fill.Color == s.ShellRaised)
+                .Where(c => c.Name is not ("PopOutButton" or "PlaceholderBringBackButton")).ToList();
+            Assert.Equal(["AutoToggle", "PinToggle", "PlaceholderSaveProfileButton", "PlaceholderShowPopoutButton",
+                "ProfilesButton", "SourceNoticeCloseButton", "UrlBox"], raised.Select(c => c.Name).Order(StringComparer.Ordinal));
+            Assert.All(raised, c => Assert.Equal(s.ShellOutline, Of(Shape(c)!.BorderBrush)));
+        }
+
+        // Still at 100. The panel that asks for WebView2 is not tinted.
+        var retry = UiInput.Descendants<Button>(Named<Border>(main, "RuntimeErrorPanel")).Single(b => b.Content is "Retry");
+        Assert.Equal(0, Of(Shape(retry)!.BorderBrush).A);
+
+        Use(themeId, 50);
+        Assert.All(raised, c => Assert.Equal(0, Of(Shape(c)!.BorderBrush).A));
+    });
 
     [Theory]
     [InlineData("sharp-dark")]
@@ -203,7 +244,8 @@ public class AccentReachTests : IDisposable
         main.AttachPlayerForTests(player);
         var dialog = new SettingsWindow(isBrowserReady: true, themeId: themeId, accentColor: Accent, accentIntensity: 50);
         dialog.AccentIntensityPreviewChanged += main.QueueAccentIntensityPreviewForTests;
-        var head = ((Panel)((Border)dialog.Content).Child).Children.OfType<Border>().First(b => Grid.GetRow(b) == 0);
+        var parts = ((Panel)((Border)dialog.Content).Child).Children.OfType<Border>().ToList();
+        var (head, foot) = (parts.Single(b => Grid.GetRow(b) == 0), parts.Single(b => Grid.GetRow(b) == 2));
 
         foreach (var intensity in new[] { 100, 75, 50 })
         {
@@ -212,6 +254,7 @@ public class AccentReachTests : IDisposable
             var s = ThemeColors.DeriveAccentSet(Accent, ThemeCatalog.PresetFor(themeId), intensity);
             Assert.Equal(s.ShellBase, Of(head.Background));
             Assert.Equal(s.ShellEdge, Of(head.BorderBrush));
+            Assert.Equal(s.ShellEdge, Of(foot.BorderBrush));
             Assert.Equal([s.ShellTint, s.ShellBase], Stops(Named<Border>(main, "MainBarBackdrop").Background));
             Assert.Equal([s.PopoutHudTint, s.PopoutHudBackground], Stops(Named<Border>(player, "ChromeStrip").Background));
         }

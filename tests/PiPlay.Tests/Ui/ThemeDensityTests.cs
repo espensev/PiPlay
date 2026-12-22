@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using PiPlay.Controls;
 using PiPlay.Models;
 using PiPlay.Services;
 using PiPlay.Theme;
@@ -159,37 +160,70 @@ public class ThemeDensityTests : IDisposable
     });
 
     // A line of 1 DIP is one and a half pixels at 150 %. It is drawn as whole pixels only when the element that draws
-    // it is measured in whole pixels. The windows themselves may not be: that clips their text.
-    [Theory]
-    [InlineData(1.25)]
-    [InlineData(1.5)]
-    [InlineData(1.75)]
-    [InlineData(2.5)]
-    public void The_lines_of_the_windows_are_sharp_at_every_display_scale(double scale) => StaTestThread.Invoke(() =>
+    // it is measured in whole pixels. The windows themselves may not be: that clips their text. One that comes to a
+    // screen with another scale has drawn its lines for the first already.
+    [Fact]
+    public void The_lines_of_the_windows_are_sharp_at_every_display_scale_a_window_comes_to() => StaTestThread.Invoke(() =>
     {
         Use("sharp-dark");
         var main = new MainWindow(new AppSettings());
         main.ShowSourceNotice(MainWindow.ProfileDidNotPopOut);
-        AssertSharp("title bar and notice", main, 760, 480, new Point(3, 3), 107, colors: 5);
-        AssertSharp("Popout", Popout(), 320, 180, new Point(8, 3), 57, colors: 3);
-        AssertSharp("head of Settings", new SettingsWindow(isBrowserReady: true), 540, 720, new Point(8, 3), 97, colors: 3);
-        AssertSharp("foot of Settings", new SettingsWindow(isBrowserReady: true), 540, 720, new Point(8, 620), 97, colors: 3);
+        var behindThePopout = new MainWindow(new AppSettings());
+        Named<Border>(behindThePopout, "SourcePlaceholder").Visibility = Visibility.Visible;
+        var card = Named<Border>(behindThePopout, "PlaceholderCard");
+        card.Effect = null;   // its shadow has a color for every pixel
+        var player = Popout();
+        Named<Border>(player, "PopoutNotice").Visibility = Visibility.Visible;
+        var settings = Host(new SettingsWindow(isBrowserReady: true), 540, 720);
 
-        void AssertSharp(string what, Window w, double width, double height, Point from, double length, int colors)
+        // From a point down, and how many lines there are on the way.
+        (string What, Border Host, Func<Border, Point> From, double Length, int Lines)[] places =
+        [
+            ("title bar and notice", Host(main, 760, 480), _ => new Point(3, 3), 107, 2),
+            ("card", Host(behindThePopout, 760, 480), host => card.TranslatePoint(new Point(200, -6), host), 20, 1),
+            ("edge, bar and notice of the Popout", Host(player, 320, 180), _ => new Point(8, 0), 100, 3),
+            ("head of Settings", settings, _ => new Point(8, 3), 97, 1),
+            ("foot of Settings", settings, _ => new Point(8, 620), 97, 1),
+            ("foot of a dialog", Host(Prompt.BuildShell(null, "Save as profile", out _, out _), 400, 200), _ => new Point(8, 150), 45, 1),
+        ];
+        var failures = new List<string>();
+        foreach (var scale in new[] { 1.5, 1.25, 1, 1.75, 2.5, 2, 1.25 })
+            foreach (var (what, host, from, length, lines) in places)
+            {
+                VisualTreeHelper.SetRootDpi(host, new DpiScale(scale, scale));
+                foreach (var element in UiInput.Descendants<UIElement>(host)) element.InvalidateMeasure();   // as WPF does then
+                Arrange(host);
+                var picture = new RenderTargetBitmap((int)(host.Width * scale), (int)(host.Height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+                picture.Render(host);
+                var pixels = new int[(int)(length * scale)];
+                var start = from(host);
+                picture.CopyPixels(new Int32Rect((int)(start.X * scale), (int)(start.Y * scale), 1, pixels.Length), pixels, 4, 0);
+
+                // How many pixels each color covers. A blurred line has one more, beside its own.
+                List<int> runs = [1];
+                for (var i = 1; i < pixels.Length; i++)
+                    if (pixels[i] == pixels[i - 1]) runs[^1]++;
+                    else runs.Add(1);
+                var thin = runs.Where(run => run < 4).ToList();
+                if (thin.Count != lines || thin.Any(run => run != (int)Math.Round(scale)))
+                    failures.Add($"{what} at {scale:0%}: {string.Join('/', runs)} px");
+            }
+        Assert.True(failures.Count == 0, string.Join("; ", failures));
+        Assert.All(places.SelectMany(place => UiInput.Descendants<SharpBorder>(place.Host)).Select(b => b.Child).OfType<FrameworkElement>(),
+            content => Assert.False(content.UseLayoutRounding));
+
+        static Border Host(Window w, double width, double height)
         {
             var content = (FrameworkElement)w.Content;
             w.Content = null;
-            var host = new Border { Child = content, Background = Brushes.Black };
-            VisualTreeHelper.SetRootDpi(host, new DpiScale(scale, scale));
-            host.Measure(new Size(width, height));
-            host.Arrange(new Rect(0, 0, width, height));
+            return new Border { Child = content, Background = Brushes.Black, Width = width, Height = height };
+        }
+
+        static void Arrange(Border host)
+        {
+            host.Measure(new Size(host.Width, host.Height));
+            host.Arrange(new Rect(0, 0, host.Width, host.Height));
             host.UpdateLayout();
-            var picture = new RenderTargetBitmap((int)(width * scale), (int)(height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
-            picture.Render(host);
-            var pixels = new int[(int)(length * scale)];
-            picture.CopyPixels(new Int32Rect((int)(from.X * scale), (int)(from.Y * scale), 1, pixels.Length), pixels, 4, 0);
-            var seen = 1 + Enumerable.Range(1, pixels.Length - 1).Count(i => pixels[i] != pixels[i - 1]);
-            Assert.True(seen == colors, $"{what}: {seen} colors along a line where {colors} are drawn.");
         }
     });
 

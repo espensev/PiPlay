@@ -326,7 +326,7 @@ public static class ThemeColors
             onAccent, onAccentHover, onAccentPressed, accentText, letterbox, backgroundWash, popoutEdge,
             ShellBase: surfaceBase, ShellRaised: surfaceRaised, ShellHover: surfaceHover,
             ShellEdge: ParseColor(preset.Palette.BorderSubtle), ShellText: secondaryText, ShellMark: primary,
-            PopoutHudTint: hud, PopoutHudBackground: hud);
+            ShellOutline: WithAlpha(surfaceHover, 0), PopoutHudTint: hud, PopoutHudBackground: hud);
         return intensity > 50 ? ReachFurther(set, preset, intensity - 50) : set;
     }
 
@@ -353,7 +353,9 @@ public static class ThemeColors
         var hud = at50.PopoutHudBackground;
         var hudTint = Wash(hud, accent, hud, PopoutHudTintContrastCeiling, SurfaceSpreadLimit);
         var hudEnd = Wash(hud, accent, hud, PopoutHudContrastCeiling, SurfaceSpreadLimit);
-        // Fields and buttons: a shade of the surface they stand on, as dark as that is without the accent.
+        // Fields and buttons: a shade of the surface they stand on, as dark as that is without the accent. At 50 they
+        // are lighter than it, so on the way there their fill passes its brightness, near 60. ShellOutline keeps their
+        // shape there.
         var field = MixTowardContrast(surface, Colors.Black, surface, ShellBaseContrastCeiling);
 
         static Color At(double step, Color from, Color to) => Mix(from, to, step / 50.0);
@@ -383,12 +385,18 @@ public static class ThemeColors
             return At(at, from, to);
         }
 
+        var hovered = Waiting(at50.ShellHover, hover, (glyph, 3.0), (border, 3.0), (shellText, 4.5));
         return at50 with
         {
             ShellTint = Waiting(at50.ShellTint, tint, (glyph, 3.0), (accentText, 4.5), (shellText, 4.5)),
             ShellBase = At(step, surfaceBase, surface),
             ShellRaised = At(step, at50.ShellRaised, field),
-            ShellHover = Waiting(at50.ShellHover, hover, (glyph, 3.0), (border, 3.0), (shellText, 4.5)),
+            ShellHover = hovered,
+            // Never lighter than the hover fill, because every focus mark has 3:1 on that. What the hover fill loses of
+            // a channel on its way to 100, the line never gets, or it would turn back. It fades in as fast as it can
+            // without a jump.
+            ShellOutline = WithAlpha(Color.FromRgb(Math.Min(hovered.R, hover.R), Math.Min(hovered.G, hover.G),
+                Math.Min(hovered.B, hover.B)), (byte)Math.Min(14 * step, 0xFF)),
             ShellEdge = At(step, at50.ShellEdge, edge),
             BackgroundWash = At(step, at50.BackgroundWash, frame),
             PopoutHudTint = At(step, hud, hudTint),
@@ -457,6 +465,8 @@ public sealed record DerivedAccentSet(
     Color ShellText,
     /// <summary>AccentPrimary as a rail, an edge or a marked icon: 3:1 on a hovered button too.</summary>
     Color ShellMark,
+    /// <summary>A thin line around the fields and buttons on those surfaces: transparent up to 50, whole from 69.</summary>
+    Color ShellOutline,
     /// <summary>The start of the Popout's top bar. The same as its end up to intensity 50.</summary>
     Color PopoutHudTint,
     /// <summary>The Popout's top bar where its buttons stand.</summary>

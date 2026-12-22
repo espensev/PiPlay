@@ -292,6 +292,7 @@ public class ToggleStateChangeTests : IDisposable
         var focused = (ToggleButton)w.FindName("FocusedViewCard")!;
         Assert.True(focused.IsChecked);
         Assert.False(w.AppearanceChanged);   // ctor seeding must not count as a change
+        Assert.True(Grid.GetColumn(standard) < Grid.GetColumn(focused));
 
         standard.IsChecked = true;
         Assert.False(w.FocusedPresentation);

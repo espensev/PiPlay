@@ -69,7 +69,7 @@
 - Accent intensity above 50% now has an effect you can see. The accent spreads over the title bar, the frame around the page, the card in the main window, the head of Settings and the Popout's top bar. Up to 50% nothing changes.
 - The Settings tabs, the buttons on the Privacy tab and the Dismiss button above the page have the size of the chosen theme.
 - The thin line before the Settings button can be seen.
-- At a display scale of 125, 150 or 175%, the lines between the parts of a window are sharp.
+- At a display scale of 125, 150 or 175%, the lines along title bars, messages and rows of buttons and around the Popout are sharp.
 - A color you have only half typed no longer switches Done or Save off. The last whole color stays in use, and the field shows it again when you leave it.
 - The color picker names what is wrong with a typed color. It also says when PiPlay paints a very dark color lighter, and shows that color.
 - The arrow keys move the mark on the color disc, with Ctrl in bigger steps. A screen reader says where it is.
