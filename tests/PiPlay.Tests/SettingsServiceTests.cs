@@ -380,6 +380,7 @@ public class SettingsServiceTests : IDisposable
         AppSettings standIn;
         using (Hold(FileShare.Read)) standIn = svc.Load();
 
+        Assert.True(standIn.IsStandIn);   // so the user is asked
         Assert.False(svc.Save(standIn));
 
         Assert.Equal(damaged, File.ReadAllText(_path));
@@ -407,19 +408,41 @@ public class SettingsServiceTests : IDisposable
         Assert.Equal(write ? "New" : "Saved", OnlyProfile());
     }
 
-    [Fact]
-    public void A_file_that_turns_up_after_the_start_is_not_replaced()
+    [Theory]
+    [InlineData("missing", false)]
+    [InlineData("missing", true)]
+    [InlineData("damaged", false)]
+    [InlineData("damaged", true)]
+    [InlineData("whole", false)]
+    [InlineData("whole", true)]
+    public void A_file_put_there_while_PiPlay_runs_is_not_replaced(string atStart, bool savedBefore)
     {
+        if (atStart == "damaged") File.WriteAllText(_path, "{");
+        if (atStart == "whole") Assert.True(new SettingsService(_path).Save(new AppSettings()));
         var svc = new SettingsService(_path);
-        var started = svc.Load();                  // no file, so ordinary defaults
-        var restored = SaveProfile();              // someone puts it back
+        var settings = svc.Load();
+        if (savedBefore) Assert.True(svc.Save(settings));
+        var restored = SaveProfile();
 
-        Assert.False(svc.Save(started));
+        Assert.False(svc.Save(settings));
 
         Assert.Equal(restored, File.ReadAllBytes(_path));
-        Assert.Equal([_path], Directory.GetFiles(_dir));
+        Assert.DoesNotContain(_path + ".tmp", Directory.GetFiles(_dir));
         File.Delete(_path);
-        Assert.False(svc.Save(started));           // gone again: still not PiPlay's to write
+        Assert.False(svc.Save(settings));          // gone again: still not PiPlay's to write
+    }
+
+    [Fact]
+    public void A_file_that_was_removed_while_PiPlay_runs_is_written_again()
+    {
+        SaveProfile();
+        var svc = new SettingsService(_path);
+        var settings = svc.Load();
+        File.Delete(_path);
+
+        Assert.True(svc.Save(settings));
+
+        Assert.Equal("Saved", OnlyProfile());
     }
 
     [Fact]
@@ -433,19 +456,6 @@ public class SettingsServiceTests : IDisposable
         Assert.True(svc.Save(settings));
 
         Assert.Equal("First", OnlyProfile());
-    }
-
-    [Fact]
-    public void A_file_put_back_after_a_damaged_one_was_moved_aside_is_not_replaced()
-    {
-        File.WriteAllText(_path, "{");
-        var svc = new SettingsService(_path);
-        var started = svc.Load();
-        SaveProfile();
-
-        Assert.False(svc.Save(started));
-
-        Assert.Equal("Saved", OnlyProfile());
     }
 
     [Theory]
@@ -479,10 +489,10 @@ public class SettingsServiceTests : IDisposable
         SaveProfile();
         var svc = new SettingsService(_path) { WritePatience = TimeSpan.FromMilliseconds(400) };
         var settings = svc.Load();
-        TimeSpan Refused(bool lastTry = false)
+        TimeSpan Refused(bool wait = false)
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            Assert.False(svc.Save(settings, lastTry));
+            Assert.False(svc.Save(settings, wait));
             return clock.Elapsed;
         }
 
@@ -490,7 +500,7 @@ public class SettingsServiceTests : IDisposable
         {
             Assert.InRange(Refused().TotalMilliseconds, 400, 10_000);
             Assert.InRange(Refused().TotalMilliseconds, 0, 300);
-            Assert.InRange(Refused(lastTry: true).TotalMilliseconds, 400, 10_000);   // on close it is worth it
+            Assert.InRange(Refused(wait: true).TotalMilliseconds, 400, 10_000);   // worth it: the user is told
         }
 
         Assert.True(svc.Save(settings));
@@ -513,6 +523,31 @@ public class SettingsServiceTests : IDisposable
 
         await letGo;
         Assert.Contains(".corrupt.", Assert.Single(Directory.GetFiles(_dir)));
+    }
+
+    [Fact]
+    public async Task A_damaged_file_that_is_written_anew_meanwhile_is_not_moved_aside()
+    {
+        var whole = SaveProfile();
+        File.WriteAllText(_path, "{");
+        var svc = new SettingsService(_path) { StartPatience = TimeSpan.FromSeconds(20) };
+        var held = Hold(FileShare.ReadWrite);   // it can be read and written, not moved
+        var other = Task.Run(async () =>
+        {
+            await Task.Delay(200);
+            using (var write = new FileStream(_path, FileMode.Open, FileAccess.Write, FileShare.Read))
+            {
+                write.SetLength(0);
+                write.Write(whole);
+            }
+            held.Dispose();
+        });
+
+        var settings = svc.LoadForStart(() => MessageBoxResult.TryAgain);
+
+        await other;
+        Assert.Equal("Saved", Assert.Single(settings!.Profiles).Name);
+        Assert.Equal([_path], Directory.GetFiles(_dir));
     }
 
     [Fact]
