@@ -25,7 +25,7 @@ Runs the real app in the real browser, on a desktop that is never shown. It clic
 | `profiles` | The profile panel by mouse and keyboard, and each profile's own window |
 | `panel` | The panel's edges: a resting pointer, Enter held down, F6, moving and minimizing the window, switching to the Popout |
 | `window` | Address box, Pop out button, Source card, and a browser crash with a Popout open, then Retry |
-| `race` | The Source stays silent when the Popout opens before the first frame, by a quick press and by Auto, and when its video starts again; it plays with sound after every way back |
+| `race` | The Source stays silent when the Popout opens before the first frame, by a quick press and by Auto, also if YouTube starts its video again; it plays with sound after every way back |
 | `start` | With Auto on, PiPlay pops the last video out as it starts (review L-66) |
 | `position` | A video never gets the time of the one before it: a recommendation, **Next** and a Short in the Popout, a quick return, a quick press and Auto. A live stream has other clocks and counts by its distance to the live picture. The first pause in the Popout holds |
 | `watch` | What YouTube does by itself after a video has begun to play: no change of speed, sound or pause may come, because PiPlay takes one for somebody's pick. And ContentLoading comes before the first frame |

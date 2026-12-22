@@ -30,7 +30,7 @@ internal static partial class Program
         return heard;
     }
 
-    /// <summary>Is the Source silent for as long as the Popout has the video, and audible again after every way back?</summary>
+    /// <summary>Is the Source silent for as long as the Popout has the video, and audible again after every way back? `offline-app` starts its video again on purpose.</summary>
     static async Task RaceScenario()
     {
         var browser = Named<WebView2>("Browser"); var button = Named<Button>("PopOutButton"); var auto = Named<ToggleButton>("AutoToggle");
@@ -54,19 +54,9 @@ internal static partial class Program
             if (!await Until(() => Player is { IsLoaded: true }, 12_000)) { Check($"the Popout opens: {how}", false, Dialog()?.Title); Dialog()?.Close(); continue; }
             var opened = Ms; await Mute(); await Task.Delay(4000);
             Say("     0 ms: the Popout is shown"); SayRecord(opened - 1500, 60, opened);
-            if (Events().Any(x => x.At > opened && x.What == "playing")) { restarts++; Say("     YouTube started the video again by itself"); }
+            if (Events().Any(x => x.At > opened && x.What == "playing")) { restarts++; Say($"     YouTube started the video again by itself; paused again: {await JsUntil(browser, $"{AnyVideo}.paused", 2_500)}"); }
             var after = Heard(Events()).Where(h => h.To > opened).Select(h => (From: Math.Max(h.From, opened) - opened, To: h.To - opened)).ToList();
             Check("the main window stays silent once the Popout is shown", after.Count == 0, string.Join(", ", after.Select(h => $"{h.To - h.From} ms of sound from {h.From} ms")));
-
-            // What YouTube does now and then, on purpose: the video starts again, with sound.
-            var from = Ms; const string again = "a video that starts again there is not heard, and is paused again";
-            if (await Send(browser, VideoIn(url), "starts it again, with sound", "v.muted = false; v.play(); return 'sent'") is null) NotTested(again + $", {how} (offline-app has it)");
-            else
-            {
-                var ran = await JsUntil(browser, $"(()=>{{const v={AnyVideo};return !v.paused&&!v.muted}})()", 900); var muted = core.IsMuted;
-                var stopped = await JsUntil(browser, $"{AnyVideo}.paused", 2_500);
-                Check(again, ran && muted && stopped && Heard(Events()).All(h => h.To <= from), $"it ran {ran}, window muted {muted}, paused again after {Ms - from} ms");
-            }
 
             var way = back++ % 2 == 0 ? "closing the Popout" : "Bring video back";
             if (way == "closing the Popout") Player!.Close(); else await Click(button);
