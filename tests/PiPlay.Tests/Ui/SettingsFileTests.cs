@@ -93,6 +93,45 @@ public class SettingsFileTests
     });
 
     [Fact]
+    public void Closing_PiPlay_leaves_a_file_that_was_put_back_meanwhile() => StaTestThread.Invoke(() =>
+    {
+        File.Delete(AppPaths.SettingsFile);
+        var window = new MainWindow();
+        var restored = Seed();
+
+        window.Close();
+
+        Assert.Equal(restored, File.ReadAllBytes(AppPaths.SettingsFile));
+    });
+
+    [Theory]
+    [InlineData("a write that failed")]
+    [InlineData("a session without the file, until a reset")]
+    public void An_earlier_message_does_not_hide_that_nothing_is_saved_any_more(string earlier) => StaTestThread.Invoke(() =>
+    {
+        Seed();
+        var failed = earlier == "a write that failed";
+        var window = new MainWindow(failed ? new SettingsService().Load() : LoadHeld());
+        window.SetLastUrlForTests("https://www.youtube.com/watch?v=trackBBBB02");
+        window.AskSaveProfile = (_, _) => new SaveProfileChoice(false, "New", null, false, false);
+        var said = new List<string>();
+        window.WarnNotSaved = (_, why) => said.Add(why);
+        using (failed ? new FileStream(AppPaths.SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None) : null)
+            UiInput.Click((Button)window.FindName("SaveProfileButton"));
+        Assert.Equal([failed ? SettingsService.NotWritten : SettingsService.NotSavedThisSession], said);
+        if (!failed) Assert.True(window.ApplyResetState());
+        Press(window, "PinToggle");
+        Assert.True(new SettingsService().Load().MainWindow.Topmost);   // PiPlay saves again
+        said.Clear();
+        Seed();                                                         // and then the file changes
+
+        Press(window, "PinToggle");
+
+        Assert.Equal([SettingsService.NotSavedThisSession], said);
+        window.Close();
+    });
+
+    [Fact]
     public void A_write_that_fails_is_made_good_on_close_and_not_talked_about() => StaTestThread.Invoke(() =>
     {
         Seed();
