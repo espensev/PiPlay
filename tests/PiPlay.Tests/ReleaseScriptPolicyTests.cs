@@ -594,29 +594,56 @@ public class ReleaseScriptPolicyTests
     }
 
     [Fact]
-    public void Ci_keeps_pull_requests_hosted_and_trusted_events_variable_routed()
+    public void Ci_does_not_register_github_workflows()
     {
-        var workflow = Script(".github/workflows/ci.yml");
-        var normalized = workflow.Replace("\r\n", "\n");
+        var directory = Path.Combine(RepoRoot, ".github", "workflows");
+        if (Directory.Exists(directory))
+            Assert.DoesNotContain(Directory.EnumerateFiles(directory), file =>
+                Path.GetExtension(file).ToLowerInvariant() is ".yml" or ".yaml");
+    }
 
-        Assert.Contains("name: Build and test (Windows)", workflow);
-        Assert.Contains("case(github.event_name == 'pull_request', 'windows-latest'", workflow);
-        Assert.Contains("vars.PIPLAY_WINDOWS_RUNNER || 'windows-latest'", workflow);
-        Assert.Contains("push:\n    branches:\n      - main\n  workflow_dispatch:", normalized);
-        Assert.DoesNotContain("\n    tags:", normalized);
-        Assert.Contains("run: .\\scripts\\Test-LocalCI.ps1", workflow);
-        Assert.Contains("persist-credentials: false", workflow);
-        Assert.DoesNotContain("run: dotnet restore", workflow);
-        Assert.DoesNotContain("run: dotnet test", workflow);
+    [Theory]
+    [InlineData("bad-hash", false, false)]
+    [InlineData("wrong-commit", false, false)]
+    [InlineData("silent", true, false)]
+    [InlineData("failed", true, false)]
+    [InlineData("passed", true, true)]
+    public async Task Commit_ci_verifies_source_before_running_and_requires_gate_success(
+        string scenario, bool shouldRun, bool shouldPass)
+    {
+        var root = Directory.CreateTempSubdirectory("PiPlayCommitCI-");
+        try
+        {
+            var commit = new string('a', 40);
+            var package = Path.Combine(root.FullName, "source.zip");
+            using (var zip = System.IO.Compression.ZipFile.Open(package, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                zip.Comment = scenario == "wrong-commit" ? new string('b', 40) : commit;
+                using var writer = new StreamWriter(zip.CreateEntry("scripts/Test-LocalCI.ps1").Open());
+                writer.WriteLine("Write-Host 'gate ran'");
+                if (scenario != "silent") writer.WriteLine("Write-Host 'LOCAL CI: PASS'");
+                if (scenario == "failed") writer.WriteLine("exit 7");
+            }
+            var digest = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(package)));
+            var (code, output, error) = await RunPwshScriptAsync(
+                Path.Combine(RepoRoot, "scripts", "Invoke-CommitCI.ps1"),
+                "-Run", "-Commit", commit, "-Archive", package,
+                "-Sha256", scenario == "bad-hash" ? new string('0', 64) : digest,
+                "-ResultsRoot", root.FullName);
 
-        var usesLines = normalized.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Select(line => line.Trim())
-            .Where(line => line.StartsWith("uses: ", StringComparison.Ordinal))
-            .ToArray();
-        Assert.Equal(3, usesLines.Length);
-        Assert.All(usesLines, line => Assert.Matches(
-            new Regex(@"^uses: [^@\s]+@[0-9a-f]{40}(?:\s+#\s+.+)?$", RegexOptions.CultureInvariant),
-            line));
+            Assert.True((code == 0) == shouldPass, $"{output}\n{error}");
+            Assert.Equal(shouldRun, output.Contains("gate ran", StringComparison.Ordinal));
+            var run = Assert.Single(root.GetDirectories());
+            Assert.False(Directory.Exists(Path.Combine(run.FullName, "source")));
+            using var result = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(run.FullName, "result.json")));
+            Assert.Equal(commit, result.RootElement.GetProperty("commit").GetString());
+            Assert.Equal(shouldPass, result.RootElement.GetProperty("passed").GetBoolean());
+            if (scenario == "failed") Assert.Equal(7, result.RootElement.GetProperty("exitCode").GetInt32());
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
     }
 
     [Theory]

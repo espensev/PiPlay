@@ -36,9 +36,23 @@ pwsh -NoProfile -File .\scripts\Test-LocalCI.ps1
 
 Pass `-Plan` to preview prerequisite checks, restore, Debug tests and the Release build.
 
+## Commit CI on Windows
+
+Use PowerShell 7.4+, Git, Node 24+ and a .NET 10 SDK compatible with `global.json`. Review the commit first. The build executes its scripts and tests with your account's permissions. Never feed public pull requests straight to a persistent machine.
+
+```powershell
+.\scripts\Invoke-CommitCI.ps1
+# After reviewing the displayed commit, use its full SHA.
+.\scripts\Invoke-CommitCI.ps1 -Commit $reviewedCommit -Run
+```
+
+The command exports the commit without working tree changes and runs the [local gate](#local-gate) in a fresh folder. The script saves `result.json` and the gate output (`gate.log` when the gate runs) under `$env:MACHINE_WORKLOAD_ROOT\PiPlay\ci`. Use `-ResultsRoot` to choose another location. A pass requires exit code zero and the gate's final success message.
+
+For a separate Windows builder, run `-Export` in place of `-Run`. Transfer the ZIP to an authorized, isolated workspace. Use a trusted copy of the script there with `-Run -Commit $reviewedCommit -Archive $zipPath -Sha256 $expectedHash`. Take the commit and digest from the trusted export. The builder needs no GitHub credentials. Arrange shared VM access separately. Results stay local.
+
 ## Development and promotion
 
-- **SND-HOST** — Branch from current `main` as `snd-<machine>/...`, run the local gate and open a pull request. Require the GitHub-hosted `Build and test (Windows)` check.
+- **SND-HOST** — Branch from current `main` as `snd-<machine>/...`, run commit CI and open a pull request. Keep GitHub Actions disabled. Respect required branch checks even when a provider is unavailable.
 - **SND-DESK** — Fast-forward a clean test worktree, use disposable test/UI data and promote merged releases through the Stable scripts.
 
 ## Stable acceptance
