@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Windows.Media;
 
 namespace PiPlay.Theme;
@@ -31,7 +30,7 @@ internal static class AccentInput
         var digits = (text ?? string.Empty).Trim();
         if (digits.Length == 0) return (null, null);
         if (!digits.All(char.IsAsciiDigit)) return (null, $"{channel} takes digits only.");
-        return byte.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+        return byte.TryParse(digits, out var value)
             ? (value, null)
             : (null, $"{channel} goes from 0 to 255.");
     }
