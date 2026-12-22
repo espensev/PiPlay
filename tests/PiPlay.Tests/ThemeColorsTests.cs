@@ -568,6 +568,35 @@ public class ThemeColorsTests
         }
     }
 
+    [Theory]
+    [InlineData("sharp-dark")]
+    [InlineData("minimal")]
+    [InlineData("soft-glass")]
+    public void Secondary_text_stays_readable_on_the_subtle_tint_of_any_color(string presetId)
+    {
+        var preset = ThemeCatalog.PresetFor(presetId);
+        var full = ThemeColors.AccentProfileFor(presetId).SubtleAlpha;
+        var text = ThemeColors.ParseColor(preset.Palette.TextSecondary);
+        var surfaces = new[] { preset.Palette.AppBackground, preset.Palette.SurfaceBase }
+            .Select(ThemeColors.ParseColor).ToArray();
+        double Lowest(Color tint) => surfaces.Min(s => ThemeColors.ContrastRatio(text, ThemeColors.CompositeOver(tint, s)));
+
+        var steps = new[] { 0, 51, 102, 153, 204, 255 };
+        var grid = from r in steps from g in steps from b in steps select $"#{r:X2}{g:X2}{b:X2}";
+        foreach (var accent in grid)
+        {
+            var subtle = ThemeColors.DeriveAccentSet(accent, preset).Subtle;
+            Assert.True(Lowest(subtle) >= 4.5, $"{presetId} {accent}: {Lowest(subtle):F2}:1");
+            // Thinned only as far as needed.
+            if (subtle.A < full)
+                Assert.True(Lowest(ThemeColors.WithAlpha(subtle, (byte)(subtle.A + 1))) < 4.5, $"{presetId} {accent}");
+        }
+
+        // The offered accents are already readable, so they keep the theme's own tint.
+        foreach (var option in ThemeCatalog.AccentOptions)
+            Assert.Equal(full, ThemeColors.DeriveAccentSet(option.HexColor, preset).Subtle.A);
+    }
+
     [Fact]
     public void CompositeOver_matches_srgb_alpha_compositing_endpoints()
     {

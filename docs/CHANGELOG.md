@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Settings has a new layout: underlined tabs, theme cards that show each theme's corners and see-through level, picture cards for the Standard and Focused views, and a switch for hiding the top bar.
+- Settings has a Cancel button, which does what closing does. Reset to theme defaults moved to the bottom left and no longer shows on the Privacy tab.
+- In Settings, trying another theme and coming back keeps your corners, hide delay, top-bar choice and opacity. Switching used to reset them.
+- A selected card stays readable when the accent is a very pale color of your own.
+- The hide delay can be set while Focused is chosen. It times the Focused view's buttons, but Settings had it greyed out.
 - Popping out a Short stops it in the main window and keeps its position. It could keep playing there, with sound.
 - Bringing a video back no longer seeks while YouTube shows an ad; after a pre-roll ad, the video starts from its beginning.
 - The Popout title no longer starts with YouTube's unread notification count.

@@ -228,6 +228,13 @@ public static class ThemeColors
         var muted = Mix(primary, surfaceRaised, profile.MutedSurfaceMix);
         var border = Mix(primary, Colors.White, profile.BorderWhiteMix);
         var subtle = WithAlpha(primary, profile.SubtleAlpha);
+        // A selected card writes secondary text on this tint over these two surfaces, so a pale
+        // color gets a thinner one.
+        var secondaryText = ParseColor(preset.Palette.TextSecondary);
+        Color[] underSecondaryText = [ParseColor(preset.Palette.AppBackground), surfaceBase];
+        while (subtle.A > 0
+               && underSecondaryText.Any(s => ContrastRatio(secondaryText, CompositeOver(subtle, s)) < 4.5))
+            subtle = WithAlpha(primary, (byte)(subtle.A - 1));
         var glow = WithAlpha(primary, profile.GlowAlpha);
         // Decorative shell tint: visibly carries the accent into the title bar without becoming a
         // hard line, full fill, or another control boundary. The user's intensity dial scales it from
