@@ -25,7 +25,9 @@ public class LateSeekTests
         public long Now;
         public LateSeek Late;
         public List<(int? Seconds, double? Rate)> Asked { get; } = [];
-        public int Pauses;
+        public int Reads, Pauses;
+        public bool TakesSound = true;
+        public List<(double?, bool?)> Sounds { get; } = [];
 
         public Page(int? seconds = 200, double? rate = 1.5, bool pause = false) =>
             Late = new(A, seconds, rate, pause) { Clock = () => Now };
@@ -50,23 +52,25 @@ public class LateSeekTests
             Now += afterMs;
             PlayerState? Read()
             {
+                Reads++;
                 var state = State;
                 Now += answerTakesMs;
                 return state;
             }
-            return Late.TryFinishAsync(Address, () => Task.FromResult(Read()), Retime, () =>
+            return Late.TryFinishAsync(Address, () => Task.FromResult(Read()), Retime, (volume, muted) =>
             {
-                Pauses++;
-                Paused = true;
-                return Task.CompletedTask;
+                Sounds.Add((volume, muted));
+                return Task.FromResult(TakesSound);
             });
         }
 
-        private Task<RetimeResult> Retime(PlayerState seen, int? seconds, double? rate)
+        private Task<RetimeResult> Retime(PlayerState seen, int? seconds, double? rate, bool pause)
         {
-            Assert.Equal(State, seen with { Paused = Paused });
-            Asked.Add((seconds, rate));
+            Assert.Equal(State, seen);
+            if (seconds is not null || rate is not null) Asked.Add((seconds, rate));
             if (!TakesTime) return Task.FromResult(new RetimeResult("an ad is showing"));
+            if (pause) Pauses++;
+            Paused |= pause;
             var answer = new RetimeResult(From: At, Aim: seconds, FromRate: Speed);
             if (HoldsTime) At = seconds ?? At;
             if (HoldsSpeed) Speed = rate ?? Speed;
@@ -216,6 +220,20 @@ public class LateSeekTests
         Assert.Equal(200, page.At);
     }
 
+    [Fact]
+    public async Task A_jump_while_the_page_does_not_answer_is_a_pick()
+    {
+        var page = new Page { At = 60, TakesTime = false };
+        Assert.False(await page.Look());
+
+        page.Readable = false;   // it hangs, and somebody picks a line of the transcript
+        Assert.False(await page.Look(afterMs: 5000));
+        (page.Readable, page.At, page.TakesTime) = (true, 900, true);
+        await page.Finish();
+
+        Assert.Equal((900, 1.5), (page.At, page.Speed));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -226,7 +244,7 @@ public class LateSeekTests
 
         (page.Readable, page.At) = (hasPlayer, null);   // no player yet, or one that has loaded nothing
         Assert.False(await page.Look());
-        (page.Readable, page.At, page.TakesTime) = (true, 0, true);
+        (page.Readable, page.At, page.TakesTime, page.NewDocument) = (true, 0, true, !hasPlayer);
         await page.Finish();
 
         Assert.Equal((200, 1.5), page.Asked[^1]);
@@ -244,7 +262,7 @@ public class LateSeekTests
 
         (page.Address, page.Readable) = (watch + after, false);
         Assert.False(await page.Look());
-        (page.Readable, page.At, page.TakesTime) = (true, 900, true);
+        (page.Readable, page.At, page.TakesTime, page.NewDocument) = (true, 900, true, true);
         await page.Finish();
 
         Assert.Equal((seeksTo, 1.5), page.Asked[^1]);
@@ -303,6 +321,18 @@ public class LateSeekTests
         Assert.True(await page.Look(afterMs: 3000));
 
         Assert.Single(page.Asked);
+    }
+
+    [Fact]
+    public async Task A_stream_that_stands_at_the_place_during_an_ad_is_not_there_yet()
+    {
+        var page = new Page(seconds: 8705, rate: null) { Live = true, At = 8705, Speed = null, TakesTime = false };
+        Assert.False(await page.Look());
+
+        (page.At, page.Speed, page.TakesTime) = (8715, 1, true);
+        await page.Finish();
+
+        Assert.Equal(8705, page.At);
     }
 
     [Fact]
@@ -447,6 +477,37 @@ public class LateSeekTests
         Assert.Equal((200, stands), (page.At, page.Speed));
     }
 
+    [Fact]
+    public async Task Once_it_has_given_up_it_asks_the_page_nothing_more()
+    {
+        var page = new Page { TakesTime = false };
+        Assert.False(await page.Look());
+        Assert.True(await page.Look(afterMs: (int)LateSeek.Patience.TotalMilliseconds));
+        var reads = page.Reads;
+
+        page.TakesTime = true;
+        Assert.True(await page.Look());
+
+        Assert.Equal(reads, page.Reads);
+        Assert.Equal((200, 1.5), page.Late.Missed);
+    }
+
+    [Fact]
+    public async Task The_sound_goes_with_the_wait_until_the_page_takes_it()
+    {
+        var page = new Page(null, null) { TakesSound = false };
+        page.Late.Sound = (0.4, false);
+        Assert.False(await page.Look());
+        page.Readable = false;
+        Assert.False(await page.Look());   // no answer: nobody to give it to
+        Assert.Single(page.Sounds);
+
+        (page.Readable, page.TakesSound) = (true, true);
+        Assert.True(await page.Look());
+
+        Assert.Equal([(0.4, false), (0.4, false)], page.Sounds);
+    }
+
     // --- A video that was paused in the Popout, on a page that starts it by itself ---
 
     [Fact]
@@ -465,6 +526,16 @@ public class LateSeekTests
     }
 
     [Fact]
+    public async Task A_page_that_does_not_start_by_itself_has_the_pause_already()
+    {
+        var page = new Page(null, null, pause: true) { Paused = true };   // it has a picture
+
+        Assert.True(await page.Look());
+
+        Assert.Equal(0, page.Pauses);
+    }
+
+    [Fact]
     public async Task Someone_who_plays_it_first_is_not_paused()
     {
         var page = new Page(null, null, pause: true) { Started = false, Paused = true };
@@ -479,11 +550,11 @@ public class LateSeekTests
     [Fact]
     public async Task Someone_who_plays_it_afterwards_is_not_paused_again()
     {
-        var page = new Page(pause: true) { At = 60, TakesTime = false };
+        var page = new Page(pause: true) { At = 60, HoldsTime = false };
         Assert.False(await page.Look());
         Assert.Equal(1, page.Pauses);
 
-        page.Paused = false;
+        page.Paused = false;   // with the keyboard's media key, which the page does not see
         Assert.False(await page.Look());
 
         Assert.Equal(1, page.Pauses);

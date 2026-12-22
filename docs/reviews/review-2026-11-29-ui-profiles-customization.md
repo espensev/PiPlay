@@ -8,7 +8,6 @@ The owner retained three presets, three Settings tabs, the accent dial and color
 
 | ID | Evidence | Open decision |
 |---|---|---|
-| M-11 | Settings tabs are named `RadioButton` controls that follow the arrow keys (`SettingsWindow.xaml`, `ChoiceRow`). A screen reader calls them radio buttons. | Expose them as tab items to UI Automation? |
 | M-13 | In 0.15.1 renders, moving intensity from 50 to 100 changed no header pixel by more than 24/255. Glyphs reach full accent at 50. | Should the upper half affect more than the wash and edge? |
 | M-14 | `PlayerWindow.xaml` fixes the strip at 38 DIP and its buttons at 30 × 30 DIP across all presets. | Use `DensityIconButtonSize` for the strip or limit density to Source and Settings? |
 
@@ -38,7 +37,7 @@ The owner retained three presets, three Settings tabs, the accent dial and color
 ## 8. Verification
 
 - Check browser-process recovery with a playing Popout open. Use the Default channel and a fresh `PIPLAY_DATA_ROOT`. Headless tests cannot exercise a dead WebView2 control's native getters.
-- The live Focused overlay can fail while every test passes. After a Focused launch, look for `could not authorize the current document` in `piplay.log`. `Test-UiSmoke.ps1` does not open a Popout.
+- The live Focused overlay can fail while every unit test passes. Only `Test-UiSmoke.ps1` opens it, on the deployed build.
 - Check native corners, screen readers and scales other than 150%. For off-screen measurements see the [UI review tool](../../tests/PiPlay.UiReview/README.md).
 - Account for queued `SizeChanged` events that can correct a WPF layout before its assertion.
 - Test modal Settings invisibly by applying `Opacity` 0 and `ShowActivated` false in its implicit style before construction. `Loaded` runs after rendering and WPF can pull an off-screen dialog back onto a monitor.

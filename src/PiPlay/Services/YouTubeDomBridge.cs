@@ -35,11 +35,10 @@ public sealed record PlayerState(
     /// <summary>A live stream. One that cannot be rewound has no place.</summary>
     internal bool IsLive { get; init; }
 
-    /// <summary>Whether someone used YouTube's own controls to move this video, to change its speed or its
-    /// sound, or to play or pause it, since a returned position began to wait.</summary>
+    /// <summary>Whether someone used YouTube's own controls to move this video, to change its speed, or to
+    /// play or pause it, since PiPlay began to listen.</summary>
     internal bool TimePicked { get; init; }
     internal bool SpeedPicked { get; init; }
-    internal bool SoundPicked { get; init; }
     internal bool PlayPicked { get; init; }
 
     /// <summary>The number of this look in its document. A write rests on the last one.</summary>
@@ -115,7 +114,7 @@ public static class YouTubeDomBridge
     // paused before it played can take a time once it has a picture.
     //
     // The element's clock is not always the video's. An ad plays in the same element on a clock of its own,
-    // a video that has not played yet may tell zero, and for a live stream each page counts from its own
+    // a zero before the start says nothing, and for a live stream each page counts from its own
     // start: after 13 hours of stream the two are hours apart. The player's clock is the same in every page,
     // and it is the one that a t in the address means. A stream that cannot be rewound has no place at all.
     // While an ad shows nobody can tell: the player's progress is the ad's then, and an ad cannot be rewound.
@@ -126,7 +125,7 @@ public static class YouTubeDomBridge
         "const told = live && !adShowing && ask(() => player.getProgressState().allowSeeking) === false ? null" +
         " : played && !adShowing && !live ? v.currentTime" +
         " : adShowing || v.readyState > 0 ? ask(() => player.getCurrentTime()) : null;" +
-        "const place = Number.isFinite(told) ? told : null;";
+        "const place = Number.isFinite(told) && (told > 0 || started && !adShowing) ? told : null;";
 
     internal static readonly string ReadStateScript = $@"
 (() => {{
@@ -160,6 +159,10 @@ public static class YouTubeDomBridge
   if (isNew) {
     if (window.__piplayWait) window.__piplayWait.end();
     const menu = '.ytp-settings-menu,.ytp-popup', volume = '.ytp-volume-area,.ytp-volume-panel,.ytp-mute-button';
+    const bar = '.ytp-progress-bar-container,.ytPlayerProgressBarHost,#progress-bar';
+    // A press on the picture or on one of these plays and pauses. The player's other controls do not.
+    const plays = '.ytp-play-button,.ytp-large-play-button,#play-pause-button';
+    const others = 'button,a,.ytp-button,.ytp-chrome-top,.ytp-chrome-bottom,.caption-window,' + bar;
     let speedAt = -Infinity, menuIsHeld = false;
     const mark = { id, looks: 0, time: false, speed: false, sound: false, play: false };
     const adShowing = () => { const v = {{VideoSelector}}; if (!v) return false; {{AskForAd}} return adShowing; };
@@ -174,9 +177,9 @@ public static class YouTubeDomBridge
       if (at(event, volume)) { mark.sound = true; return; }
       // During an ad YouTube's bar and keys do not move the video. A link that names a time still does.
       const ad = adShowing();
-      if (at(event, {{PlayerSelector}}) && !ad) mark.play = true;
+      if (!ad && (at(event, plays) || at(event, {{PlayerSelector}}) && !at(event, others))) mark.play = true;
       if (event.type !== 'click') {
-        if (at(event, '.ytp-progress-bar-container,.ytPlayerProgressBarHost,#progress-bar') && !ad) mark.time = true;
+        if (at(event, bar) && !ad) mark.time = true;
         return;
       }
       const link = at(event, 'a[href]') && event.target.closest('a[href]');
@@ -185,19 +188,22 @@ public static class YouTubeDomBridge
         if (start && (start.has('t') || start.has('start'))) mark.time = true;
       } catch (e) { /* no address */ }
     };
+    // YouTube asks which key it is, not what it writes. That depends on the keyboard.
+    const [enter, space, pageUp, end, home, left, up, right, down, J, K, L, M, comma, period] =
+      [13, 32, 33, 35, 36, 37, 38, 39, 40, 74, 75, 76, 77, 188, 190];
     const key = event => {
       if (!event.isTrusted) return;
+      const code = event.keyCode, digit = code >= 48 && code <= 57 || code >= 96 && code <= 105;
       if (at(event, menu)) { speedAt = performance.now(); return; }
       if (event.ctrlKey || event.altKey || event.metaKey) return;
       if (at(event, volume)) { mark.sound = true; return; }
       if (at(event, 'input,textarea,select,[contenteditable]')) return;
-      const inPlayer = at(event, {{PlayerSelector}});
-      // YouTube asks which key it is, not what it writes: ';' and ':' on many keyboards.
-      if (event.key === '<' || event.key === '>' || event.shiftKey && (event.keyCode === 188 || event.keyCode === 190)) speedAt = performance.now();
-      else if (/^m$/i.test(event.key) || inPlayer && /^Arrow(Up|Down)$/.test(event.key)) mark.sound = true;
+      const inPlayer = at(event, {{PlayerSelector}}), onBar = at(event, bar);
+      if (event.shiftKey && (code === comma || code === period)) speedAt = performance.now();
+      else if (code === M || inPlayer && !onBar && (code === up || code === down)) mark.sound = true;
       else if (adShowing()) return;
-      else if (/^[k ]$/i.test(event.key) || inPlayer && event.key === 'Enter') mark.play = true;
-      else if (/^([0-9jl]|ArrowLeft|ArrowRight)$/i.test(event.key) || inPlayer && /^(Home|End)$/.test(event.key)) mark.time = true;
+      else if (code === K || code === space && !at(event, 'button,a') || (code === space || code === enter) && at(event, plays)) mark.play = true;
+      else if (digit || [J, L, left, right].includes(code) || onBar && code >= pageUp && code <= down || inPlayer && (code === home || code === end)) mark.time = true;
     };
     const speed = () => { if ((menuIsHeld || performance.now() - speedAt < 1000) && !adShowing()) mark.speed = true; };
     const listen = [['pointerdown', press], ['pointerup', press], ['pointercancel', press], ['click', press], ['keydown', key]];
@@ -215,7 +221,7 @@ public static class YouTubeDomBridge
   mark.unread = !state;
   mark.looks++;
   mark.seen = state && { place: state.place, rate: state.playbackRate, at: performance.now() };
-  return state && { ...state, timePicked: mark.time, speedPicked: mark.speed, soundPicked: mark.sound, playPicked: mark.play, newDocument, look: mark.looks };
+  return state && { ...state, timePicked: mark.time, speedPicked: mark.speed, playPicked: mark.play, newDocument, look: mark.looks };
 })()
 """;
 
@@ -223,22 +229,24 @@ public static class YouTubeDomBridge
         $"(() => {{ const mark = window.__piplayWait; if (mark && mark.id === {JsonSerializer.Serialize(wait)}) mark.end(); }})()";
 
     /// <summary>
-    /// The one script that writes time and speed. Looking and writing are two scripts, and a busy page can
-    /// put seconds between them. So this one asks again, in the same breath as it writes: same document,
-    /// address and video as in <paramref name="seen"/>, nobody has picked anything, no ad shows (moving or
-    /// speeding up playback can skip one), YouTube has started the video, and only playing has moved it since.
+    /// The one script that writes time and speed, and pauses. Looking and writing are two scripts, and a busy
+    /// page can put seconds between them. So this one asks again, in the same breath as it writes: same
+    /// document, address and video as in <paramref name="seen"/>, nobody has picked anything, no ad shows
+    /// (moving, speeding up or stopping playback touches it), YouTube has started the video, and only playing
+    /// has moved it since.
     /// </summary>
-    internal static string BuildRetimeScript(string wait, PlayerState seen, int? seconds, double? playbackRate) => $$"""
+    internal static string BuildRetimeScript(
+        string wait, PlayerState seen, int? seconds, double? playbackRate, bool pause = false) => $$"""
 (() => {
   const v = {{VideoSelector}};
   const refuse = why => ({ refused: why });
   if (!v) return refuse('no video');
   {{AskPlayer}}
   if (!player) return refuse('no player');
-  const mark = window.__piplayWait, seconds = {{seconds?.ToString(CultureInfo.InvariantCulture) ?? "null"}}, rate = {{(playbackRate is { } r ? Js(r) : "null")}};
+  const mark = window.__piplayWait, seconds = {{seconds?.ToString(CultureInfo.InvariantCulture) ?? "null"}}, rate = {{(playbackRate is { } r ? Js(r) : "null")}}, pause = {{(pause ? "true" : "false")}};
   if (!mark || mark.id !== {{JsonSerializer.Serialize(wait)}} || mark.looks !== {{seen.Look.ToString(CultureInfo.InvariantCulture)}} || !mark.seen
     || location.href !== {{JsonSerializer.Serialize(seen.DocumentUrl)}} || inPlayer !== {{JsonSerializer.Serialize(seen.InPlayer)}}) return refuse('the page has moved on');
-  if (seconds !== null && mark.time || rate !== null && mark.speed) return refuse('someone has picked another');
+  if (seconds !== null && mark.time || rate !== null && mark.speed || pause && mark.play) return refuse('someone has picked another');
   if (adShowing) return refuse('an ad is showing');
   if (!started) return refuse('the video is still starting');
   if (seconds !== null && live && place === null) return refuse('the stream tells no place');
@@ -250,6 +258,7 @@ public static class YouTubeDomBridge
   const aim = seconds === null ? null : last < 0 ? seconds : Math.min(Math.max(seconds, reach.start(0) + ahead), reach.end(last) + ahead);
   if (seconds !== null) { try { v.currentTime = seconds - ahead; } catch (e) { errors.push(String(e)); } }
   if (rate !== null) { try { v.playbackRate = rate; } catch (e) { errors.push(String(e)); } }
+  if (pause) v.pause();
   return { error: errors.length ? errors.join('; ') : null, from: place, aim, fromRate };
 })()
 """;
@@ -339,7 +348,6 @@ public static class YouTubeDomBridge
                 IsLive = Says("isLive"),
                 TimePicked = Says("timePicked"),
                 SpeedPicked = Says("speedPicked"),
-                SoundPicked = Says("soundPicked"),
                 PlayPicked = Says("playPicked"),
                 NewDocument = Says("newDocument"),
                 Look = root.TryGetProperty("look", out var look) ? look.GetInt32() : 0,
@@ -352,9 +360,6 @@ public static class YouTubeDomBridge
             return null;
         }
     }
-
-    public static Task PauseAsync(CoreWebView2 webView) =>
-        ExecuteVoidAsync(webView, $"(() => {{ const v = {VideoSelector}; if (v) v.pause(); }})()", "pause");
 
     /// <summary>
     /// Mute and pause Source playback. True means the script found a video and observed both
@@ -380,17 +385,19 @@ public static class YouTubeDomBridge
         catch { return false; }
     }
 
+    /// <summary>Plays the video, unless a returned one was played or paused by someone meanwhile.</summary>
     /// <param name="unlessPlayed">A new page starts its video itself. If it has played and stands still by
     /// now, somebody paused it.</param>
     public static Task PlayAsync(CoreWebView2 webView, bool unlessPlayed = false) =>
         ExecuteVoidAsync(webView,
-            $"(() => {{ const v = {VideoSelector}; if (v{(unlessPlayed ? " && !v.played.length" : "")}) {{ const p = v.play(); if (p && p.catch) p.catch(() => {{}}); }} }})()",
+            $"(() => {{ const v = {VideoSelector}, mark = window.__piplayWait; if (v && !(mark && mark.play){(unlessPlayed ? " && !v.played.length" : "")}) {{ const p = v.play(); if (p && p.catch) p.catch(() => {{}}); }} }})()",
             "play");
 
-    /// <summary>Sets a returned video's time and speed, if its page is still the one in <paramref name="seen"/>.</summary>
+    /// <summary>Sets a returned video's time and speed and pauses it, if its page is still the one in
+    /// <paramref name="seen"/>.</summary>
     internal static async Task<RetimeResult> RetimeAsync(
-        CoreWebView2 webView, string wait, PlayerState seen, int? seconds, double? playbackRate) =>
-        ParseRetimeResult(await ExecuteAsync(webView, BuildRetimeScript(wait, seen, seconds, playbackRate), "retime"));
+        CoreWebView2 webView, string wait, PlayerState seen, int? seconds, double? playbackRate, bool pause) =>
+        ParseRetimeResult(await ExecuteAsync(webView, BuildRetimeScript(wait, seen, seconds, playbackRate, pause), "retime"));
 
     internal static RetimeResult ParseRetimeResult(string? raw)
     {
@@ -411,16 +418,18 @@ public static class YouTubeDomBridge
 
     private static string Js(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 
-    /// <summary>Give the Source its sound back. The speed goes with the position, see <see cref="RetimeAsync"/>.</summary>
-    public static Task ApplySoundAsync(CoreWebView2 webView, double? volume, bool? muted) =>
-        volume is null && muted is null ? Task.CompletedTask
-            : ExecuteVoidAsync(webView, BuildApplySoundScript(volume, muted), "sound apply");
+    /// <summary>Give the Source its sound back, unless someone has set it meanwhile. The speed goes with the
+    /// position, see <see cref="RetimeAsync"/>.</summary>
+    /// <returns>False when the page has no video, or did not answer.</returns>
+    public static async Task<bool> ApplySoundAsync(CoreWebView2 webView, double? volume, bool? muted) =>
+        volume is null && muted is null
+            || IsTrue(await ExecuteAsync(webView, BuildApplySoundScript(volume, muted), "sound apply"));
 
     internal static string BuildApplySoundScript(double? volume, bool? muted)
     {
         var volumeScript = volume is null ? string.Empty : $"v.volume = {Js(Math.Clamp(volume.Value, 0.0, 1.0))};";
         var mutedScript = muted is null ? string.Empty : $"v.muted = {(muted.Value ? "true" : "false")};";
-        return $"(() => {{ const v = {VideoSelector}; if (!v) return; {volumeScript} {mutedScript} }})()";
+        return $"(() => {{ const v = {VideoSelector}, mark = window.__piplayWait; if (!v) return false; if (!mark || !mark.sound) {{ {volumeScript} {mutedScript} }} return true; }})()";
     }
 
     /// <summary>Read the page's canonical URL (or location.href) for the currently playing item.</summary>

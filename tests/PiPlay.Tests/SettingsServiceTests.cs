@@ -421,38 +421,114 @@ public class SettingsServiceTests : IDisposable
         if (atStart == "whole") Assert.True(new SettingsService(_path).Save(new AppSettings()));
         var svc = new SettingsService(_path);
         var settings = svc.Load();
+        settings.Profiles.Add(new Profile { Name = "Mine" });
         if (savedBefore) Assert.True(svc.Save(settings));
         var restored = SaveProfile();
 
         Assert.False(svc.Save(settings));
+        Assert.False(svc.Save(settings));
 
+        Assert.True(settings.IsStandIn);           // so the user is told
         Assert.Equal(restored, File.ReadAllBytes(_path));
         Assert.DoesNotContain(_path + ".tmp", Directory.GetFiles(_dir));
-        File.Delete(_path);
-        Assert.False(svc.Save(settings));          // gone again: still not PiPlay's to write
+
+        File.Delete(_path);                        // gone again: what PiPlay has is all there is
+        Assert.True(svc.Save(settings));
+        Assert.False(settings.IsStandIn);
+        Assert.Equal("Mine", OnlyProfile());
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void An_empty_file_put_there_while_PiPlay_runs_is_not_replaced_either(bool fileAtStart)
+    [InlineData(true, "")]
+    [InlineData(false, "")]
+    [InlineData(true, "null")]
+    [InlineData(true, "\0\0\0\0")]                                              // what a power cut can leave
+    [InlineData(true, "{\"schemaVersion\":5,\"profiles\":[{\"name\":\"Mi")]        // cut off
+    [InlineData(true, "{\"schemaVersion\":5 \"profiles\":[{\"name\":\"Mine\"}]}")]   // edited by hand, a comma missing
+    public void A_file_that_is_spoiled_while_PiPlay_runs_goes_aside_and_the_profiles_stay(bool fileAtStart, string spoiled)
     {
         if (fileAtStart) SaveProfile();
         var svc = new SettingsService(_path);
         var settings = svc.Load();
-        File.WriteAllText(_path, "");
+        if (!fileAtStart) settings.Profiles.Add(new Profile { Name = "Saved" });
+        File.WriteAllText(_path, spoiled);
 
-        Assert.False(svc.Save(settings));
+        Assert.True(svc.Save(settings));
 
-        Assert.True(settings.IsStandIn);
-        Assert.Empty(File.ReadAllBytes(_path));
+        Assert.Equal("Saved", OnlyProfile());
+        var aside = Assert.Single(Directory.GetFiles(_dir), f => f != _path);
+        Assert.Contains(".corrupt.", aside);
+        Assert.Equal(spoiled, File.ReadAllText(aside));
+    }
+
+    [Fact]
+    public void A_spoiled_file_that_cannot_go_aside_is_not_written_over()
+    {
+        SaveProfile();
+        var svc = new SettingsService(_path) { WritePatience = TimeSpan.Zero };
+        var settings = svc.Load();
+        File.WriteAllText(_path, "{");
+
+        using (Hold(FileShare.Read)) Assert.False(svc.Save(settings));
+
+        Assert.False(settings.IsStandIn);   // a write that failed, and the next one makes it good
+        Assert.Equal("{", File.ReadAllText(_path));
+        Assert.True(svc.Save(settings));
+        Assert.Equal("Saved", OnlyProfile());
+    }
+
+    [Fact]
+    public void A_file_that_turns_up_just_as_PiPlay_creates_its_own_stays()
+    {
+        const string restored = "{\"schemaVersion\":5,\"profiles\":[{\"name\":\"Restored\"}]}";
+        var svc = new SettingsService(_path) { BeforeSwap = () => File.WriteAllText(_path, restored) };
+        var settings = svc.Load();
+
+        Assert.False(svc.Save(settings, wait: true));
+
+        Assert.Equal(restored, File.ReadAllText(_path));
+    }
+
+    // --- PiPlay ends while it saves. A kill between the two steps of the swap leaves exactly these files. ---
+
+    [Fact]
+    public void A_save_that_was_cut_off_in_the_swap_is_finished_at_the_next_start()
+    {
+        SaveProfile();
+        File.Move(_path, _path + ".tmp");
+        var displaced = _path + "~RF31d7a4.TMP";
+        File.WriteAllText(displaced, "{}");
+        var svc = new SettingsService(_path);
+
+        var settings = svc.LoadForStart(() => throw new InvalidOperationException("The user was asked."));
+
+        Assert.Equal("Saved", Assert.Single(settings!.Profiles).Name);
+        Assert.Equal([_path, displaced], Directory.GetFiles(_dir).Order(StringComparer.Ordinal));
+        Assert.True(svc.Save(settings));
+        File.SetLastWriteTime(displaced, DateTime.Now.AddDays(-31));
+        Assert.Equal("Saved", OnlyProfile());
+        Assert.Equal([_path], Directory.GetFiles(_dir));
+    }
+
+    [Theory]
+    [InlineData(false, "{\"schemaVersion\":5,\"profiles\":[{\"name\":\"Unf", 0)]             // cut off while it was written
+    [InlineData(true, "{\"schemaVersion\":5,\"profiles\":[{\"name\":\"Unfinished\"}]}", 1)]   // the swap never began
+    public void What_did_not_get_as_far_as_the_swap_does_not_count(bool hasFile, string unfinished, int profiles)
+    {
+        if (hasFile) SaveProfile();
+        File.WriteAllText(_path + ".tmp", unfinished);
+
+        var settings = new SettingsService(_path).Load();
+
+        Assert.Equal(Enumerable.Repeat("Saved", profiles), settings.Profiles.Select(p => p.Name));
+        Assert.False(settings.IsStandIn);
     }
 
     [Theory]
     [InlineData("writes into it", true)]
     [InlineData("deletes it", false)]                    // PiPlay's own file takes its place
     [InlineData("moves another over it", true)]
-    [InlineData("exchanges it as PiPlay does", false)]   // the known gap, spec 12.6
+    [InlineData("exchanges it as PiPlay does", false)]   // the gap in spec 12.6; some ways to move a file pass too
     public void Between_the_last_look_at_the_file_and_the_swap_another_program(string does, bool isRefused)
     {
         SaveProfile();
@@ -615,6 +691,25 @@ public class SettingsServiceTests : IDisposable
         Assert.Empty(Directory.GetFiles(_dir));
     }
 
+    [Fact]
+    public async Task At_start_PiPlay_waits_for_a_program_that_lets_go_before_it_asks()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(2), new SettingsService(_path).StartPatience);
+        SaveProfile();
+        var held = Hold();
+        var letGo = Task.Run(async () =>
+        {
+            await Task.Delay(200);
+            held.Dispose();
+        });
+
+        var settings = new SettingsService(_path) { StartPatience = TimeSpan.FromSeconds(20) }
+            .LoadForStart(() => throw new InvalidOperationException("The user was asked."));
+
+        await letGo;
+        Assert.Equal("Saved", Assert.Single(settings!.Profiles).Name);
+    }
+
     [Theory]
     [InlineData(MessageBoxResult.TryAgain, 2)]
     [InlineData(MessageBoxResult.Continue, 1)]
@@ -756,6 +851,10 @@ public class SettingsServiceTests : IDisposable
         // Stale corrupt quarantine file to be cleaned up.
         var corrupt = Path.Combine(_dir, "settings.json.corrupt.20200101-000000.json");
         File.WriteAllText(corrupt, "{}");
+        // What a save that was cut off can leave, old settings included.
+        var displaced = Path.Combine(_dir, "settings.json~RF31d7a4.TMP");
+        File.WriteAllText(displaced, "{}");
+        File.WriteAllText(_path + ".tmp", "{}");
 
         // The sacred invariant: reset never touches the browser session (login) or logs.
         var logsDir = Path.Combine(_dir, "logs");
@@ -782,6 +881,7 @@ public class SettingsServiceTests : IDisposable
 
         // Quarantine cleaned up, sibling logs and WebView2 session preserved.
         Assert.False(File.Exists(corrupt), "Reset should clean up stale quarantines for a clean slate.");
+        Assert.Equal([_path], Directory.GetFiles(_dir));
         Assert.True(File.Exists(logFile), "Reset must not delete logs.");
         Assert.True(File.Exists(sessionFile), "Reset must not delete the WebView2 session (login).");
         Assert.Equal("logged-in", File.ReadAllText(sessionFile));

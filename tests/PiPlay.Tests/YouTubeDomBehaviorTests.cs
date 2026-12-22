@@ -81,6 +81,7 @@ public class YouTubeDomBehaviorTests
             {
                 retime = YouTubeDomBridge.BuildRetimeScript("wait-1", Seen, 95, 1.5),
                 retimeSpeedOnly = YouTubeDomBridge.BuildRetimeScript("wait-1", Seen, null, 1.5),
+                pause = YouTubeDomBridge.BuildRetimeScript("wait-1", Seen, null, null, pause: true),
                 sound = YouTubeDomBridge.BuildApplySoundScript(0.4, true),
             },
         });
@@ -196,18 +197,21 @@ public class YouTubeDomBehaviorTests
         Assert.Null(YouTubeDomBridge.ParsePlayerState(raw));
 
     [Fact]
-    public void Time_and_speed_are_written_in_one_script_after_all_its_questions()
+    public void Time_speed_and_pause_are_written_in_one_script_after_all_its_questions()
     {
         // What the script does is tested in the harness. This holds that no other one appears beside it.
-        var writes = Directory.EnumerateFiles(XamlTestFiles.SrcDir, "*.cs", SearchOption.AllDirectories)
+        var lines = Directory.EnumerateFiles(XamlTestFiles.SrcDir, "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"))
             .SelectMany(path => File.ReadLines(path))
-            .Where(line => Regex.IsMatch(line, @"\.(currentTime|playbackRate)\s*=(?!=)"))
+            .Select(line => line.Trim())
             .ToArray();
-        Assert.Equal(2, writes.Length);
+        const string pause = "if (pause) v.pause();";
+        Assert.Equal([pause, "v.pause();"], lines.Where(line => line.Contains(".pause()")));   // the other silences the Source
+        string[] writes = [.. lines.Where(line => Regex.IsMatch(line, @"\.(currentTime|playbackRate)\s*=(?!=)")), pause];
+        Assert.Equal(3, writes.Length);
 
-        var script = YouTubeDomBridge.BuildRetimeScript("wait-1", Seen, 95, 1.5);
-        Assert.All(writes, line => Assert.True(script.IndexOf(line.Trim(), StringComparison.Ordinal) > script.LastIndexOf("refuse(", StringComparison.Ordinal)));
+        var script = YouTubeDomBridge.BuildRetimeScript("wait-1", Seen, 95, 1.5, pause: true);
+        Assert.All(writes, line => Assert.True(script.IndexOf(line, StringComparison.Ordinal) > script.LastIndexOf("refuse(", StringComparison.Ordinal)));
     }
 
     [Fact]

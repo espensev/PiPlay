@@ -11,6 +11,7 @@
 - A profile with its own window now remembers where you leave its Popout. Closing it no longer changes where other videos open.
 - Opening a profile without its own window moves the Popout back from another profile's window to your default one.
 - Settings has a new layout: underlined tabs, theme cards that show each theme's corners and see-through level, picture cards for the Standard and Focused views, and a switch for hiding the top bar.
+- Screen readers announce the Settings tabs as tabs, with their position. They called them radio buttons.
 - Settings has a Cancel button, which does what closing does. Reset to theme defaults moved to the bottom left and no longer shows on the Privacy tab.
 - In Settings, trying another theme and coming back keeps your corners, hide delay, top-bar choice and opacity. Switching used to reset them.
 - A selected card stays readable when the accent is a very pale color of your own.
@@ -49,7 +50,7 @@
 - With very large Windows text and a very small Popout, the Focused view keeps only Standard view, Pin and Close. Its six buttons covered all of YouTube's progress bar.
 - Screen readers read the error under a field in the profile dialogs when it appears.
 - On YouTube Music, Pop out video takes the song that is playing, also after you closed its page. It could open the song before. On the page of a playlist it opens that playlist.
-- Your profiles and settings are no longer lost when another program has the settings file open as PiPlay starts. PiPlay waits a moment, then asks whether to try again or go on without them. A settings file that you put back or edit while PiPlay runs is kept too: PiPlay then saves nothing until you restart it, and says so at your next change.
+- Your profiles and settings are no longer lost when another program has the settings file open as PiPlay starts. PiPlay waits a moment, then asks whether to try again or go on without them. A settings file that you put back or edit while PiPlay runs is kept too: PiPlay then saves nothing until you restart it, and says so at your next change. A file that is emptied or damaged meanwhile is put aside, and your profiles stay. They also survive when PiPlay is cut off in the middle of a save.
 - Editing or deleting a profile, Done in Settings and Reset app state say so when PiPlay cannot save. They looked done.
 - A message or question of PiPlay no longer opens behind a pinned Popout.
 - The Settings button works again right after Reset app state.
