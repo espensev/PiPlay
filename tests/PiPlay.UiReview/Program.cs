@@ -13,6 +13,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using PiPlay.Controls;
 using PiPlay.Models;
 using PiPlay.Services;
 using PiPlay.Theme;
@@ -277,7 +278,7 @@ internal static class Program
 
     /// <summary>Content plus an open popup (a separate visual tree) drawn where the popup belongs.</summary>
     private static void SaveWithPopup(FrameworkElement content, FrameworkElement anchor, FrameworkElement popupContent,
-        double offsetY, string name)
+        double offsetY, string name, double offsetX = 0)
     {
         content.UpdateLayout();
         popupContent.UpdateLayout();
@@ -298,11 +299,44 @@ internal static class Program
                 ViewboxUnits = BrushMappingMode.Absolute,
                 Viewbox = new Rect(0, 0, pw, ph),
                 Stretch = Stretch.None,
-            }, null, new Rect(origin.X, origin.Y + offsetY, pw, ph));
+            }, null, new Rect(origin.X + offsetX, origin.Y + offsetY, pw, ph));
         }
         bitmap.Render(popupLayer);
         Write(bitmap, name);
     }
+
+    /// <summary>
+    /// The profile panel under its button. A real popup is moved back onto the screen, so the panel is
+    /// taken out of it and hosted off-screen like everything else.
+    /// </summary>
+    private static void ProfilePanelShot(string name, AppSettings settings, double width = 1180) =>
+        MainShot(name, settings, width: width, height: 600, prepare: w =>
+        {
+            w.SourceAddressChangedForTests("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+            w.ApplySourceToolbarLayout(width);
+        }, after: h =>
+        {
+            var button = (Button)h.Source.FindName("ProfilesButton")!;
+            var popup = (Popup)h.Source.FindName("ProfilesPopup")!;
+            var panel = (ProfilePanel)popup.Child;
+            popup.Child = null;
+            var active = settings.Profiles.FirstOrDefault(p => p.Name == settings.ActiveProfileName);
+            panel.Load(settings.Profiles, active, null);
+            panel.MaxListHeight = 460;
+            var host = new Window
+            {
+                Content = panel, SizeToContent = SizeToContent.WidthAndHeight, WindowStyle = WindowStyle.None,
+                ResizeMode = ResizeMode.NoResize, AllowsTransparency = true, Background = Brushes.Transparent,
+                ShowInTaskbar = false, ShowActivated = false,
+                WindowStartupLocation = WindowStartupLocation.Manual, Left = -30000, Top = 30000,
+            };
+            host.Show();
+            panel.FocusHighlight();
+            button.Tag = "Open";
+            SaveWithPopup(h.Content, button, panel, button.ActualHeight + 2, name,
+                (double)Application.Current.FindResource("PopupHorizontalOffset"));
+            host.Close();
+        });
 
     private static RenderTargetBitmap NewBitmap(double width, double height) => new(
         (int)Math.Round(width * _scale), (int)Math.Round(height * _scale), 96 * _scale, 96 * _scale, PixelFormats.Pbgra32);
@@ -536,23 +570,20 @@ internal static class Program
             width: 760, height: 480, prepare: w => w.ApplySourceToolbarLayout(760))));
         list.Add(("M14-main-sharp-900-compact-toolbar", () => MainShot("M14-main-sharp-900-compact-toolbar", width: 900, height: 600,
             prepare: w => w.ApplySourceToolbarLayout(900))));
-        list.Add(("M15-main-combo-dropdown", () => MainShot("M15-main-combo-dropdown", Settings(profiles: SampleProfiles()), after: h =>
-        {
-            var combo = (ComboBox)h.Source.FindName("ProfilesCombo")!;
-            var popup = (Popup)combo.Template.FindName("Popup", combo);
-            combo.IsDropDownOpen = true;
-            SaveWithPopup(h.Content, combo, (FrameworkElement)popup.Child, combo.ActualHeight, "M15-main-combo-dropdown");
-            combo.IsDropDownOpen = false;
-        })));
-        list.Add(("M16-main-profile-actions-menu", () => MainShot("M16-main-profile-actions-menu",
-            Settings(profiles: SampleProfiles(), activeProfile: "Lo-fi mixes"), after: h =>
-        {
-            var button = (Button)h.Source.FindName("ProfileActionsButton")!;
-            var menu = button.ContextMenu!;
-            menu.IsOpen = true;
-            SaveWithPopup(h.Content, button, menu, button.ActualHeight + 4, "M16-main-profile-actions-menu");
-            menu.IsOpen = false;
-        })));
+        list.Add(("M15-main-profile-panel", () => ProfilePanelShot("M15-main-profile-panel",
+            Settings(profiles: [.. SampleProfiles(), new() { Name = "Blender Studio", Url = "https://www.youtube.com/@blender", AccentColor = "#9E84F0" }],
+                activeProfile: "Lo-fi mixes"))));
+        list.Add(("M16-main-profile-panel-empty", () => ProfilePanelShot("M16-main-profile-panel-empty", Settings())));
+        list.Add(("M19-main-minimal-profile-panel", () => ProfilePanelShot("M19-main-minimal-profile-panel",
+            Settings(themeId: "minimal", profiles: SampleProfiles(), activeProfile: "Ambient playlist"))));
+        list.Add(("M20-main-softglass-profile-panel", () => ProfilePanelShot("M20-main-softglass-profile-panel",
+            Settings(themeId: "soft-glass", profiles: SampleProfiles(), activeProfile: "Deep house 24/7"))));
+        list.Add(("M21-main-sharp-profile-panel-760-long-name", () => ProfilePanelShot(
+            "M21-main-sharp-profile-panel-760-long-name",
+            Settings(profiles: SampleProfiles(), activeProfile: SampleProfiles()[^1].Name), width: 760)));
+        list.Add(("M22-main-softglass-profile-panel-many", () => ProfilePanelShot("M22-main-softglass-profile-panel-many",
+            Settings(themeId: "soft-glass", activeProfile: "Profile 18", profiles: Enumerable.Range(1, 24)
+                .Select(i => new Profile { Name = $"Profile {i}", Url = SampleProfiles()[i % 3].Url }).ToList()))));
         list.Add(("M17-main-minimal-active-amber", () => MainShot("M17-main-minimal-active-amber",
             Settings(themeId: "minimal", profiles: SampleProfiles(), activeProfile: "Ambient playlist"))));
         list.Add(("M18-main-softglass-active-green", () => MainShot("M18-main-softglass-active-green",

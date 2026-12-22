@@ -36,26 +36,6 @@ public class DialogsCopyTests : IDisposable
         Assert.Equal("#38D996", picker.SelectedColor);
     });
 
-    [Fact]
-    public void Save_profile_button_is_disabled_with_a_reason_when_no_savable_page_is_open() =>
-        StaTestThread.Invoke(() =>
-        {
-            var w = new MainWindow();
-            var star = (Button)w.FindName("SaveProfileButton")!;
-            var menu = (System.Windows.Controls.MenuItem)w.FindName("SaveProfileMenuItem")!;
-
-            w.SetLastUrlForTests("https://example.com/");
-            w.UpdateSourceCommandAvailabilityForTests();
-            Assert.False(star.IsEnabled, "the save-profile star must be disabled on an unsavable page");
-            Assert.Equal("Open a video to save a profile", star.ToolTip);
-            Assert.False(menu.IsEnabled);
-
-            w.SetLastUrlForTests("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
-            w.UpdateSourceCommandAvailabilityForTests();
-            Assert.True(star.IsEnabled);
-            Assert.NotEqual("Open a video to save a profile", star.ToolTip);
-        });
-
     public void Dispose() => StaTestThread.Invoke(() =>
     {
         foreach (var w in Application.Current.Windows.Cast<Window>().ToArray())

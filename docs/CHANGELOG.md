@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Profiles open in a panel with a button that names the active one. Each row shows what the profile opens, and the "..." menu is gone.
+- Picking the active profile opens it again. Arrow keys now only move the highlight; Enter or a click opens, and F2 edits.
+- The star is filled when the open page is saved, and then edits that profile. Home can no longer be saved.
 - A profile with its own window now remembers where you leave its Popout. Closing it no longer changes where other videos open.
 - Opening a profile without its own window moves the Popout back from another profile's window to your default one.
 - The Focused overlay shows its controls again. YouTube blocked the way PiPlay added them, so a Focused Popout kept the top bar and offered neither Save as profile nor Settings.
