@@ -110,6 +110,26 @@ public class ProfileDialogFlowTests
         });
 
     [Fact]
+    public void Editing_a_profile_that_is_not_active_previews_no_color() => StaTestThread.Invoke(() =>
+    {
+        var stage = new Stage(Watch(SecondId));
+        stage.Settings.Profiles.Add(new Profile { Name = "Other", Url = Watch(SecondId) });
+        stage.Main.SourceAddressChangedForTests(Watch(SecondId));
+        EditProfileRequest? asked = null;
+        stage.Main.AskEditProfile = (_, request) =>
+        {
+            asked = request;
+            return null;
+        };
+
+        stage.Star(_ => null);
+
+        Assert.Equal("Other", asked!.Profile.Name);
+        Assert.Null(asked.AccentPreview);
+        Assert.Equal(2, stage.Settings.Profiles.Count);      // cancelled
+    });
+
+    [Fact]
     public void The_star_edits_a_saved_page_with_the_current_defaults() => StaTestThread.Invoke(() =>
     {
         var stage = new Stage(Watch(FirstId), popout: true);

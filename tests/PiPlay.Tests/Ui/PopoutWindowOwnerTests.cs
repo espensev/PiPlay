@@ -199,6 +199,22 @@ public class PopoutWindowOwnerTests
     });
 
     [Fact]
+    public void A_renamed_owner_still_takes_the_Popouts_place() => StaTestThread.Invoke(() =>
+    {
+        var stage = Launch(OwnId, "Own");
+        var renamed = new Profile
+        {
+            Name = "Renamed", Url = stage.Own.Url, Topmost = stage.Own.Topmost, Bounds = stage.Own.Bounds,
+        };
+
+        var before = renamed.Bounds;
+        stage.Main.ApplyProfileEdit(stage.Own, renamed, () => true);
+        Close(stage);
+
+        Assert.NotSame(before, stage.Settings.Profiles.Single(p => p.Name == "Renamed").Bounds);
+    });
+
+    [Fact]
     public void Opening_the_owner_again_after_it_dropped_its_window_returns_to_the_default() =>
         StaTestThread.Invoke(() =>
         {
