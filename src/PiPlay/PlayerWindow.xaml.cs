@@ -86,6 +86,7 @@ public partial class PlayerWindow : Window
     private bool _surfaceDragAvailable;
     private bool _focusedOverlayReady;
     private bool _focusedSurfaceActive;
+    private bool _pageSaved;
 
     private PopoutPresentation _presentation;
 
@@ -676,14 +677,14 @@ public partial class PlayerWindow : Window
     {
         try
         {
-            var bridge = await PlayerFirstSurfaceBridge.CreateAsync(core, _accentColor, _fadeEnabled,
-                (int)_idleTimer.Interval.TotalMilliseconds, Topmost, WindowState == WindowState.Maximized);
+            var bridge = await PlayerFirstSurfaceBridge.CreateAsync(core, FocusedSurfaceAppearance);
             if (_closing)
             {
                 bridge.Dispose();
                 return;
             }
             _playerFirstSurfaceBridge = bridge;
+            RefreshFocusedSurfaceAppearance();   // what changed while the bridge was being made
             bridge.ActionRequested += PlayerFirstSurfaceBridge_ActionRequested;
             bridge.ActiveChanged += PlayerFirstSurfaceBridge_ActiveChanged;
             if (_presentation == PopoutPresentation.Standard) await bridge.DeactivateLiveDocumentAsync();
@@ -893,6 +894,18 @@ public partial class PlayerWindow : Window
         var action = pinned ? "Unpin popout from top" : "Pin popout on top";
         PinToggle.ToolTip = action;
         System.Windows.Automation.AutomationProperties.SetName(PinToggle, action);
+    }
+
+    /// <summary>Whether the open page is a saved profile. The main window owns the profiles and says so.</summary>
+    internal void ShowPageSaved(bool saved)
+    {
+        if (_pageSaved == saved) return;
+        _pageSaved = saved;
+        var label = saved ? "Saved. Edit this profile" : "Save as profile";
+        SaveProfileButton.Tag = saved ? "Saved" : null;
+        SaveProfileButton.ToolTip = label;
+        System.Windows.Automation.AutomationProperties.SetName(SaveProfileButton, label);
+        RefreshFocusedSurfaceAppearance();
     }
 
     private void SaveProfileButton_Click(object sender, RoutedEventArgs e) =>
@@ -1110,10 +1123,13 @@ public partial class PlayerWindow : Window
         UpdatePopoutEdgeBorder();
     }
 
+    /// <summary>What the Focused view's page controls are told, on creation and on every change.</summary>
+    internal PlayerFirstSurfaceAppearance FocusedSurfaceAppearance => new(
+        _accentColor, _fadeEnabled, (int)_idleTimer.Interval.TotalMilliseconds, Topmost,
+        WindowState == WindowState.Maximized, _pageSaved);
+
     private void RefreshFocusedSurfaceAppearance() =>
-        _playerFirstSurfaceBridge?.ApplyAppearance(
-            _accentColor, _fadeEnabled, (int)_idleTimer.Interval.TotalMilliseconds, Topmost,
-            WindowState == WindowState.Maximized);
+        _playerFirstSurfaceBridge?.ApplyAppearance(FocusedSurfaceAppearance);
 
     /// <summary>True when the effective idle opacity is a step below the active level, so the
     /// window has an idle dip to ease to. Independent of <see cref="_fadeEnabled"/>:

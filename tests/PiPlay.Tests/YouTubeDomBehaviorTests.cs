@@ -57,9 +57,17 @@ public class YouTubeDomBehaviorTests
             focusedAuthorizeScript = YouTubeDomBridge.BuildPlayerFirstDocumentTokenScript(DocumentToken),
             focusedStateRequestScript = YouTubeDomBridge.BuildPlayerFirstStateRequestScript(),
             focusedConfigurePinnedMaxScript = YouTubeDomBridge.BuildPlayerFirstConfigurationScript(
-                "#FF5500", fadeEnabled: true, fadeDelayMs: 1800, topmost: true, maximized: true),
+                "#FF5500", fadeEnabled: true, fadeDelayMs: 1800, topmost: true, maximized: true, pageSaved: false),
             focusedConfigureUnpinnedRestoreScript = YouTubeDomBridge.BuildPlayerFirstConfigurationScript(
-                "#2BAED0", fadeEnabled: true, fadeDelayMs: 2500, topmost: false, maximized: false),
+                "#2BAED0", fadeEnabled: true, fadeDelayMs: 2500, topmost: false, maximized: false, pageSaved: false),
+            focusedSavedScript = YouTubeDomBridge.BuildPlayerFirstSurfaceScript(
+                Nonce, "#2BAED0", fadeEnabled: true, fadeDelayMs: 2500, pageSaved: true),
+            focusedConfigureSavedScript = YouTubeDomBridge.BuildPlayerFirstConfigurationScript(
+                "#2BAED0", fadeEnabled: true, fadeDelayMs: 2500, topmost: false, maximized: false, pageSaved: true),
+            focusedConfigureUnsavedScript = YouTubeDomBridge.BuildPlayerFirstConfigurationScript(
+                "#2BAED0", fadeEnabled: true, fadeDelayMs: 2500, topmost: false, maximized: false, pageSaved: false),
+            focusedConfigureSavedPinnedScript = YouTubeDomBridge.BuildPlayerFirstConfigurationScript(
+                "#2BAED0", fadeEnabled: true, fadeDelayMs: 2500, topmost: true, maximized: false, pageSaved: true),
             titleCases = TitleCases.Select(row => new[] { (string)((object[])row)[0], (string)((object[])row)[1] }),
             suppressScript = YouTubeDomBridge.SuppressPlaybackScript,
             readStateScript = YouTubeDomBridge.ReadStateScript,
@@ -142,7 +150,7 @@ public class YouTubeDomBehaviorTests
         var focusedLowFade = YouTubeDomBridge.BuildPlayerFirstSurfaceScript(
             nonce, "#2BAED0", fadeEnabled: true, fadeDelayMs: 100);
         var focusedHighFade = YouTubeDomBridge.BuildPlayerFirstConfigurationScript(
-            "#2BAED0", fadeEnabled: false, fadeDelayMs: 25_000, topmost: true, maximized: true);
+            "#2BAED0", fadeEnabled: false, fadeDelayMs: 25_000, topmost: true, maximized: true, pageSaved: false);
         var focusedAuthorize = YouTubeDomBridge.BuildPlayerFirstDocumentTokenScript(documentToken);
 
         Assert.Contains($"const nonce = {JsonSerializer.Serialize(nonce)};", passiveScript);

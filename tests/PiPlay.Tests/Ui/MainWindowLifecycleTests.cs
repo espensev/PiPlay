@@ -63,6 +63,7 @@ public class MainWindowLifecycleTests : IDisposable
             var label = (TextBlock)window.FindName("PopOutButtonText")!;
             var settings = (Button)window.FindName("SettingsButton")!;
 
+            window.SourceAddressChangedForTests("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
             window.SetBrowserReadyForTests(true);
             Assert.True(window.CanStartVideoPopoutForTests);
             Assert.True(button.IsEnabled);

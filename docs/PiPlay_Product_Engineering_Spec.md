@@ -18,6 +18,8 @@ See [architecture decisions](DECISIONS.md), [theme values](Theme_Preset_Differen
 ## 5. Visual and interaction identity
 
 - Source controls cover navigation, URL/search, the profile button and its panel, the Save as profile star, Pin, Auto, Settings, Pop out video and Show Popout.
+- The address box shows the address of the open page, in-page navigation included. On Home it is empty and says what it takes. An address that arrives while someone types there leaves the text alone, also while they visit another app. An address PiPlay opens in the browser instead leaves the box showing the open page. While the video plays in the Popout the box is empty and off, and says so. (`SourceAddressTests`.)
+- Pop out video is on when the address names a video or playlist, on a channel's `/live` page, and on YouTube Music, where a song plays on under any page. There the canonical link names the video. Elsewhere, clips included, it is off and its tooltip says why. Auto and profile launches do not go through this rule. (`PopoutTargetResolver`, `PopoutTargetResolverTests`.)
 - The Popout strip offers move, the video title, Save as profile, Settings, view, Fade, Pin, Expand/Restore and Close. The title trims with an ellipsis and hovering the drag area shows all of it. To keep the title at least `200 DIP` wide, Save and Settings go first, then Fade; view, Pin, Expand and Close always stay.
 - Focused view shows the video title and Save as profile, Settings, Standard view, Pin, Expand/Restore and Close. Play, seek, volume, captions and next are YouTube's own controls.
 - Apply the dark theme to popups, menus, dropdowns, item containers and tooltips.
@@ -128,7 +130,7 @@ Capture the Source state and target. For a video, require acknowledged mute and 
 
 ### 13.3 Source Placeholder
 
-Hide the WebView, disable Source navigation and URL commands, and update the title as tracks advance. Keep the profile panel, **Save as profile**, Auto-off, **Show Popout** and **Bring video back** available. Prompt for return before opening a browse-only profile.
+Hide the WebView and disable Source navigation and URL commands. The card in its place shows the video title, once known, and the Popout's view and Pin. It follows tracks, view and Pin as they change. Keep **Bring video back**, **Show Popout**, **Save as profile** (**Edit profile** for a saved page), the profile panel and Auto-off available. Prompt for return before opening a browse-only profile. (`SourceCardTests`.)
 
 ### 13.4 Race gate
 
@@ -154,7 +156,7 @@ Failure keeps a safe URL and exposes retry behavior. (`MainWindow.xaml.cs`.)
 
 ### 15.4 Runtime failure
 
-Missing or failed WebView2 exposes install/retry recovery. (`WebViewEnvironmentService`, `RuntimeFailurePolicyTests`.) A WebView2 process failure after startup is routed to the same recovery panel with Retry, and Source commands are disabled until it recovers; only browser- and render-process exits count (the rest recover inside WebView2), and Retry rebuilds the browser after a browser-process exit or reloads after a render-process exit. Retry returns to the page the Source was on when it failed (the live core's address after a render exit, else the address bar — never a fresh core's `Source`, which is `about:blank`); a Popout reloads its page automatically once per window after a render-process exit, then leaves the crash page to the user. (`MainWindow.xaml.cs`, `BrowserFailurePolicy`, `BrowserFailurePolicyTests`, `BrowserRecoveryTests`.)
+Missing or failed WebView2 exposes install/retry recovery. (`WebViewEnvironmentService`, `RuntimeFailurePolicyTests`.) A WebView2 process failure after startup is routed to the same recovery panel with Retry, and Source commands are disabled until it recovers; only browser- and render-process exits count (the rest recover inside WebView2), and Retry rebuilds the browser after a browser-process exit or reloads after a render-process exit. Retry returns to the page the Source was on when it failed (the live core's address after a render exit, else the last address the Source reported — never the address box, nor a fresh core's `Source`, which is `about:blank`); a Popout reloads its page automatically once per window after a render-process exit, then leaves the crash page to the user. (`MainWindow.xaml.cs`, `BrowserFailurePolicy`, `BrowserFailurePolicyTests`, `BrowserRecoveryTests`.)
 
 An unhandled dispatcher exception is logged and recovered from behind at most one message box at a time; a repeat of the same fault signature (exception type plus throw site) within `10 s` of the last dialog is logged only. Out-of-memory, stack-overflow, access-violation, and SEH faults are logged, get one dialog, and are then left to terminate the process rather than marked handled. A fault raised once shutdown has started is logged without a dialog and does not block the exit. (`DispatcherFaultPolicy`, `App`, `RuntimeFailurePolicyTests`.)
 
@@ -188,7 +190,7 @@ Expand the Popout to exactly its monitor, including the taskbar, without a windo
 - A Popout belongs to the profile it was opened for: the matching active profile at launch, the profile opened into it, or one saved from it with its window and pin. A rename keeps that; **No profile** changes nothing. When the Popout closes or changes hands, each value goes back to where it came from: what the default window or Pin supplied returns to them, and a place a profile supplied returns to that profile while it has its own window. Editing, deleting or saving over the profile meanwhile never turns its values into the defaults. The Popout's Pin button never changes a profile's Pin. (`ProfileServiceTests`, `PopoutWindowOwnerTests`.)
 - Opening a profile in an open Popout resolves Pin and place as a launch does. The Popout moves only to a profile's own window, or from one back to the default window.
 - The profile button names the active profile and opens a panel: one row per profile, then **No profile**. One highlight follows the arrow keys, Home, End, typed letters and the pointer, and moving it opens nothing. Enter or a click opens the row, also the active one. F2 or the pencil edits without opening. Escape closes. A UI Automation selection opens nothing. (`ProfilePanelTests`, `ProfileHeaderTests`.)
-- The star follows the open page (the Popout's when open) through in-page navigation. A saved page fills it and it edits that profile; another savable page saves; anything else disables it with a reason. The Popout's Save button does the same.
+- The star follows the open page (the Popout's when open) through in-page navigation. A saved page fills it and it edits that profile; another savable page saves; anything else disables it with a reason. The button on the Source card does the same, and so does the Popout's star in its top bar and in Focused view, which stays enabled. A page becoming saved or not never brings up faded Focused controls. (`ProfileHeaderTests`, `PopoutStripTests`, `YouTubeDomBehaviorTests`.)
 - Apply the active profile's accent. Navigate Source to its edited address when no Popout is open. Deselect the profile to restore global settings.
 - **Save as profile** suggests a short name and a distinct curated accent. With an open Popout, **Remember this Popout's window and pin** (checked) stores both; unchecked or without one, a new profile leaves both unset and a replaced one keeps its own. Replacing keeps the old view, and the old color unless one was picked. **Update instead**, offered when the active profile holds another page, changes only its page. (`ProfileDialogsTests`, `ProfileDialogFlowTests`.)
 - **Edit profile** holds name, address, color, and what happens on pop out: View, Pin and Window, each naming its global default. A window of its own starts from the stored place, else the open Popout, else the default window. **Delete...** asks first. The accent previews only while editing the active profile.
@@ -213,7 +215,7 @@ No telemetry, analytics, crash upload, or credential collection (`PrivacyService
 ## 20. Accessibility and usability
 
 - Give icon-only controls keyboard focus and accessible names. Name Pin and Pop out video for the next action.
-- While Source commands are available, focus the URL with `Ctrl+L` (Control only, excluding `AltGr+L`) or unmodified `F6`. In `UrlBox`, `Escape` reverts unsubmitted edits and focuses the browser.
+- While Source commands are available, focus the URL with `Ctrl+L` (Control only, excluding `AltGr+L`), `Alt+D` or unmodified `F6`. In `UrlBox`, `Escape` leaves the box and shows the address of the open page again, or nothing on Home.
 - Require 3:1 for toolbar glyphs on the title tint at every intensity. Require 4.5:1 for small accent text and for accent/destructive button labels on their state fills, disabled included.
 
 ## 21. Packaging and release

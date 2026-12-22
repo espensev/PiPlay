@@ -61,6 +61,20 @@ public class MainWindowProfileAccentTests : IDisposable
         });
 
     [Fact]
+    public void Settings_is_told_about_the_color_it_edits_only_when_that_is_a_profiles() => StaTestThread.Invoke(() =>
+    {
+        var w = new MainWindow();
+        w.ReplaceSettingsForTests(SettingsWithProfiles());
+        Assert.Null(w.AccentEditContext);
+
+        w.SelectProfileForTests("Violet");
+        Assert.Contains("“Violet”", w.AccentEditContext);
+
+        w.SelectProfileForTests("Plain");   // has no color, so the app accent is showing
+        Assert.Null(w.AccentEditContext);
+    });
+
+    [Fact]
     public void Settings_done_preserves_the_global_fallback_and_repaints_the_profile_accent() =>
         StaTestThread.Invoke(() =>
         {

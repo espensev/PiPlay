@@ -338,6 +338,26 @@ internal static class Program
             host.Close();
         });
 
+    /// <summary>
+    /// The Source while the video plays in the Popout. The Popout is real and never shown: the card
+    /// reads its title, view and pin.
+    /// </summary>
+    private static void PoppedOutShot(string name, AppSettings? settings = null,
+        string? title = "Slowdown 24/7 — lo-fi beats to relax/study to - YouTube", bool pinned = false,
+        PopoutPresentation view = PopoutPresentation.Standard, string? note = null,
+        double width = 1180, double height = 760) =>
+        MainShot(name, settings, width: width, height: height, prepare: w =>
+        {
+            var player = new PlayerWindow(null!, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", pinned, null,
+                PlayerWindow.DefaultWidth, PlayerWindow.DefaultHeight, presentation: view);
+            w.SetBrowserReadyForTests(true);
+            w.AttachPlayerForTests(player);
+            player.SetStageTitle(title);
+            w.ApplyPopoutActionState(true);
+            w.ShowSourcePlaceholder(true, note);
+            w.ApplySourceToolbarLayout(width);
+        });
+
     private static RenderTargetBitmap NewBitmap(double width, double height) => new(
         (int)Math.Round(width * _scale), (int)Math.Round(height * _scale), 96 * _scale, 96 * _scale, PixelFormats.Pbgra32);
 
@@ -532,21 +552,11 @@ internal static class Program
         list.Add(("M04-main-sharp-profiles", () => MainShot("M04-main-sharp-profiles", Settings(profiles: SampleProfiles()))));
         list.Add(("M05-main-sharp-active-profile", () => MainShot("M05-main-sharp-active-profile",
             Settings(profiles: SampleProfiles(), activeProfile: "Lo-fi mixes"))));
-        list.Add(("M06-main-sharp-placeholder", () => MainShot("M06-main-sharp-placeholder", prepare: w =>
-        {
-            w.SetBrowserReadyForTests(true);
-            w.ApplyPopoutActionState(true);
-            ((TextBlock)w.FindName("PlaceholderTitleText")!).Text = "Slowdown 24/7 — lo-fi beats to relax/study to";
-            w.ShowSourcePlaceholder(true);
-        })));
-        list.Add(("M07-main-sharp-placeholder-note", () => MainShot("M07-main-sharp-placeholder-note",
-            Settings(profiles: SampleProfiles(), activeProfile: "Deep house 24/7"), prepare: w =>
-        {
-            w.SetBrowserReadyForTests(true);
-            w.ApplyPopoutActionState(true);
-            ((TextBlock)w.FindName("PlaceholderTitleText")!).Text = "Deep house 24/7 — live radio";
-            w.ShowSourcePlaceholder(true, "Bring video back before opening a browsing profile.");
-        })));
+        list.Add(("M06-main-sharp-placeholder", () => PoppedOutShot("M06-main-sharp-placeholder")));
+        list.Add(("M07-main-sharp-placeholder-note", () => PoppedOutShot("M07-main-sharp-placeholder-note",
+            Settings(profiles: SampleProfiles(), activeProfile: "Deep house 24/7"),
+            title: "Deep house 24/7 — live radio", pinned: true, view: PopoutPresentation.Focused,
+            note: "Bring the video back before opening a browse-only profile.")));
         list.Add(("M08-main-sharp-runtime-error", () => MainShot("M08-main-sharp-runtime-error", prepare: w =>
         {
             // The one private member the tool reaches by reflection: the recovery panel's only writer.
@@ -584,6 +594,25 @@ internal static class Program
         list.Add(("M22-main-softglass-profile-panel-many", () => ProfilePanelShot("M22-main-softglass-profile-panel-many",
             Settings(themeId: "soft-glass", activeProfile: "Profile 18", profiles: Enumerable.Range(1, 24)
                 .Select(i => new Profile { Name = $"Profile {i}", Url = SampleProfiles()[i % 3].Url }).ToList()))));
+        list.Add(("M23-main-sharp-video-open", () => MainShot("M23-main-sharp-video-open", prepare: w =>
+        {
+            w.SourceAddressChangedForTests("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+            w.SetBrowserReadyForTests(true);
+        })));
+        list.Add(("M24-main-sharp-placeholder-title-unknown", () => PoppedOutShot(
+            "M24-main-sharp-placeholder-title-unknown", title: null)));
+        // The longest title, both button labels and the note, at the smallest window, under each preset.
+        foreach (var theme in Themes)
+        {
+            foreach (var saved in new[] { false, true })
+            {
+                var name = $"M25-main-{theme}-placeholder-760-{(saved ? "saved" : "unsaved")}";
+                list.Add((name, () => PoppedOutShot(name, Settings(themeId: theme, profiles: saved ? SampleProfiles() : null),
+                    title: "BEST OF 1990s UK GARAGE: two hours of old school classics, remastered and mixed",
+                    pinned: saved, note: saved ? "Bring the video back before opening a browse-only profile." : null,
+                    width: 760, height: 480)));
+            }
+        }
         list.Add(("M17-main-minimal-active-amber", () => MainShot("M17-main-minimal-active-amber",
             Settings(themeId: "minimal", profiles: SampleProfiles(), activeProfile: "Ambient playlist"))));
         list.Add(("M18-main-softglass-active-green", () => MainShot("M18-main-softglass-active-green",
@@ -644,6 +673,7 @@ internal static class Program
             settings: Settings(themeId: "soft-glass"))));
         list.Add(("P09-popout-sharp-intensity-0", () => PlayerShot("P09-popout-sharp-intensity-0", settings: Settings(intensity: 0))));
         list.Add(("P10-popout-sharp-intensity-100", () => PlayerShot("P10-popout-sharp-intensity-100", settings: Settings(intensity: 100))));
+        list.Add(("P12-popout-sharp-page-saved", () => PlayerShot("P12-popout-sharp-page-saved", prepare: p => p.ShowPageSaved(true))));
         // A long title beside the bar's full, middle and smallest button sets, under each preset.
         foreach (var theme in Themes)
         {

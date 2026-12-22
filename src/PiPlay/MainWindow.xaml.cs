@@ -31,7 +31,7 @@ internal enum SourceToolbarTier
     Compact = 1,
     /// <summary>Brand title text, channel tag and the pinned hint hidden; the icon remains.</summary>
     Narrow = 2,
-    /// <summary>Whole brand column hidden and the profile button narrows further.</summary>
+    /// <summary>Whole brand column hidden, the profile button narrows further and the stage buttons close up.</summary>
     Tight = 3,
 }
 
@@ -65,6 +65,12 @@ public partial class MainWindow : Window
     // The page Retry returns to after a WebView2 process failure (spec 15.4), or null for the last
     // saved address. Cleared as soon as an initialization consumes it.
     private string? _retrySourceUrl;
+    // The address the Source reported last. The address box is no record of it: people type there, and
+    // it stays empty on Home and while the Popout has the video.
+    private string? _sourceAddress;
+    // What the box holds when nothing in it waits to be sent. Any other text was typed there since.
+    private string _settledBoxText = string.Empty;
+    private bool _deactivated;
     private bool _placementRestored;
     // The profile that already holds the open page, which the star edits instead of saving again.
     private Profile? _savedProfile;
@@ -204,6 +210,9 @@ public partial class MainWindow : Window
         WireProfilePanel();
         RefreshProfiles();
         ApplyChannelTitle();
+        Activated += (_, _) => _deactivated = false;
+        Deactivated += (_, _) => _deactivated = true;
+        ShowAddressInBox();
         UpdatePopoutActionState();
         ApplySourceToolbarLayout(Width);
     }
@@ -377,9 +386,9 @@ public partial class MainWindow : Window
         var rebuild = BrowserFailurePolicy.RequiresBrowserRebuild(kind);
 
         // Retry returns to the page the Source was on when it failed. After a render-process exit
-        // the core is alive and still reports it; after a browser-process exit the core is dead
-        // and the address bar is the only record of it.
-        _retrySourceUrl = RetryAddress(rebuild ? UrlBox.Text : Browser.CoreWebView2?.Source);
+        // the core is alive and still reports it; after a browser-process exit the core is dead,
+        // and what it reported last is the only record.
+        _retrySourceUrl = RetryAddress(rebuild ? _sourceAddress : Browser.CoreWebView2?.Source);
 
         if (rebuild)
         {
@@ -399,8 +408,7 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// The address Retry can return to, taken from what the browser side has on record. Only a real
-    /// page counts: WebView2 reports "about:blank" for a document that is not one, and an address
-    /// bar can hold something half typed.
+    /// page counts: WebView2 reports "about:blank" for a document that is not one.
     /// </summary>
     internal static string? RetryAddress(string? candidate) =>
         candidate is not null && Uri.TryCreate(candidate, UriKind.Absolute, out var uri)
@@ -461,11 +469,13 @@ public partial class MainWindow : Window
 
         e.Cancel = true;
         Log.Info($"Source navigation blocked, opening externally: {Log.RedactUrl(e.Uri)}");
+        SettleAddressBox();   // the page stays, whatever the box asked for
         ExternalLinks.Open(e.Uri);
     }
 
     private async void Core_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
+        SettleAddressBox();   // opening the page that is already open reports no new address
         if (await CompleteProfileNavigationAsync(e.NavigationId, e.IsSuccess,
                 () => TryGetSourceCore()?.Source, WaitForProfileVideoAsync, target => StartVideoPopoutAsync(target)))
             return;
@@ -654,12 +664,41 @@ public partial class MainWindow : Window
         ShowSourceAddress(Browser.CoreWebView2.Source);
     }
 
-    // YouTube moves between pages without loading one, so the star follows the address.
+    // YouTube moves between pages without loading one, so the box, Pop out video and the star follow
+    // the address. It also does so by itself, which must not overwrite what someone is typing.
     private void ShowSourceAddress(string url)
     {
-        // Display the real URL for usability; we never *log* the query (see Log.RedactUrl).
-        UrlBox.Text = url;
+        _sourceAddress = url;
+        SettleAddressBox();
+        UpdatePopoutActionState();
         UpdateSourceCommandAvailability();
+    }
+
+    /// <summary>Show the open page's address, unless someone is in the middle of typing another.</summary>
+    private void SettleAddressBox()
+    {
+        // Switching to another app takes the keyboard but not the box's place: the text is still wanted.
+        var inUse = UrlBox.IsKeyboardFocused || (_deactivated && UrlBox.IsFocused);
+        if (inUse && UrlBox.Text != _settledBoxText) return;
+        var shown = UrlBox.Text;
+        ShowAddressInBox();
+        // Typing must replace the new address like it would have replaced the old one.
+        if (inUse && UrlBox.Text != shown) UrlBox.SelectAll();
+    }
+
+    /// <summary>
+    /// What the address box holds while nobody types in it: the open page, for usability (we never
+    /// *log* the query, see Log.RedactUrl). Home and a document that is no page leave it empty, so the
+    /// hint shows what it takes. While the video plays in the Popout the hint says that instead.
+    /// </summary>
+    private void ShowAddressInBox()
+    {
+        var page = _sourceNavigationSuspended ? null : RetryAddress(_sourceAddress);
+        _settledBoxText = page is null || ProfilePage.KindOf(page) == ProfilePageKind.Home ? string.Empty : page;
+        UrlBox.Text = _settledBoxText;
+        TextBoxHint.SetText(UrlBox, _sourceNavigationSuspended
+            ? "Playing in the Popout"
+            : "Search YouTube or paste a link");
     }
 
     internal void SourceAddressChangedForTests(string url)
@@ -709,12 +748,16 @@ public partial class MainWindow : Window
     {
         if (e.Key == Key.Escape)
         {
-            UrlBox.Text = Browser.CoreWebView2?.Source ?? _settings.LastUrl ?? string.Empty;
-            Keyboard.ClearFocus();
+            ShowAddressInBox();
+            // With nothing focused no key reaches the window, and F6 or Ctrl+L would be dead.
+            // The window itself takes the keyboard; it would hand it back to the box it remembers.
+            FocusManager.SetFocusedElement(this, this);
+            if (Keyboard.Focus(this) != this) Keyboard.ClearFocus();
             e.Handled = true;
             return;
         }
         if (e.Key != Key.Enter) return;
+        _settledBoxText = UrlBox.Text;   // sent: the page it opens may show its own address
         NavigateInternal(UrlBox.Text);
         e.Handled = true;
     }
@@ -822,6 +865,12 @@ public partial class MainWindow : Window
         // grows with it, so the header keeps its steps.
         var star = TryFindResource("DensityIconButtonSize") is double size ? size : 30;
         SourceProfileGroup.Margin = new Thickness(2, 0, Math.Max(2, star - 28), 0);
+        // An open Popout adds a button. At 760 the 36 DIP buttons of Soft Glass have room for it only
+        // without gaps.
+        var tight = tier >= SourceToolbarTier.Tight;
+        PinToggle.Margin = AutoToggle.Margin = tight ? new Thickness(0) : new Thickness(4, 0, 4, 0);
+        ShowPopoutButton.Margin = tight ? new Thickness(0) : new Thickness(2, 0, 2, 0);
+        PopOutButton.Margin = tight ? new Thickness(2, 6, 2, 6) : new Thickness(4, 6, 6, 6);
         PopOutButtonText.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         PopOutButtonIcon.Margin = compact ? new Thickness(0) : new Thickness(0, 0, 8, 0);
         if (compact)
@@ -1300,7 +1349,7 @@ public partial class MainWindow : Window
         await SaveOrEditOpenPageAsync(this);
 
     private async void PlaceholderSaveProfileButton_Click(object sender, RoutedEventArgs e) =>
-        await SaveProfileCoreAsync(this);
+        await SaveOrEditOpenPageAsync(this);
 
     private async void Player_SaveProfileRequested(object? sender, EventArgs e) =>
         await SaveOrEditOpenPageAsync(_player ?? (Window)this);
@@ -1331,11 +1380,17 @@ public partial class MainWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(SaveProfileButton,
             _savedProfile is not null ? SavedProfileTooltip : SaveProfileTooltip);
 
-        PlaceholderSaveProfileButton.IsEnabled = profileEnabled && refusal is null;
-        PlaceholderSaveProfileButton.ToolTip = refusal ?? PlaceholderSaveProfileTooltip;
+        var label = _savedProfile is not null ? "Edit profile" : SaveProfileTooltip;
+        PlaceholderSaveProfileButton.Content = label;
+        System.Windows.Automation.AutomationProperties.SetName(PlaceholderSaveProfileButton, label);
+        PlaceholderSaveProfileButton.IsEnabled = SaveProfileButton.IsEnabled;
+        PlaceholderSaveProfileButton.ToolTip =
+            _savedProfile is not null ? SavedProfileTooltip : refusal ?? PlaceholderSaveProfileTooltip;
+
+        _player?.ShowPageSaved(_savedProfile is not null);
     }
 
-    /// <summary>The star, and the Popout's own Save button.</summary>
+    /// <summary>The star, the card's button and the Popout's own Save button.</summary>
     private async Task SaveOrEditOpenPageAsync(Window dialogOwner)
     {
         if (!ProfileCommandsAvailable) return;
@@ -1783,15 +1838,16 @@ public partial class MainWindow : Window
         ProfileAccentService.ResolvedAccentColor(_settings, EffectiveAccentColor);
 
     /// <summary>
-    /// Tells Settings which color its accent picker is about to edit. The picker
-    /// always edits whatever is painting the app, so it must say which — otherwise a user editing "the
-    /// app accent" while a colored profile is active would not know they were changing that profile.
+    /// Tells Settings that its accent picker is about to edit a profile's color, or null when it edits
+    /// the app accent. The picker always edits whatever is painting the app — without this, a user
+    /// editing "the app accent" while a colored profile is active would not know they were changing
+    /// that profile.
     /// </summary>
-    internal string AccentEditContext =>
+    internal string? AccentEditContext =>
         ProfileAccentService.AccentOverridingProfile(_settings) is { } profile
             ? $"Editing the color for profile “{profile.Name}” — it is driving the app accent. "
               + "Deselect the profile to edit the default accent instead."
-            : "Editing the app accent.";
+            : null;
 
     internal void LivePreviewAccent(string hex)
     {
@@ -1852,11 +1908,16 @@ public partial class MainWindow : Window
         _lastAppliedAccentIntensityPreview = _previewAccentIntensity;
     }
 
-    private void CancelQueuedAccentPreview()
+    private void DropPendingAccentPreview()
     {
         _accentPreviewTimer.Stop();
         _pendingAccentPreview = null;
         _pendingAccentIntensityPreview = null;
+    }
+
+    private void CancelQueuedAccentPreview()
+    {
+        DropPendingAccentPreview();
         _lastAppliedAccentPreview = null;
         _lastAppliedAccentIntensityPreview = null;
         _previewAccentIntensity = null;   // stop overriding: rendering follows persisted settings again
@@ -1907,6 +1968,11 @@ public partial class MainWindow : Window
 
     private void PreviewTheme(SettingsWindow dialog)
     {
+        // This paints the dialog's own values past the queue. A pick still waiting there would paint
+        // over them, and the next pick is compared with what is showing.
+        DropPendingAccentPreview();
+        _lastAppliedAccentPreview = dialog.AccentColor;
+        _lastAppliedAccentIntensityPreview = dialog.AccentIntensity;
         _previewThemeId = dialog.ThemeId;
         _previewAccentIntensity = dialog.AccentIntensity;
         var previewTheme = new ThemeSettings
@@ -2025,13 +2091,16 @@ public partial class MainWindow : Window
         {
             _player.StageTitleChanged -= SetPlaceholderTitle;
             _player.AddressChanged -= Player_AddressChanged;
+            _player.ViewOrPinChanged -= Player_ViewOrPinChanged;
         }
         _player = player;
         SetPlaceholderTitle(null);
+        ShowPlaceholderState();
         if (player is not null)
         {
             player.StageTitleChanged += SetPlaceholderTitle;
             player.AddressChanged += Player_AddressChanged;
+            player.ViewOrPinChanged += Player_ViewOrPinChanged;
         }
         UpdateSourceCommandAvailability();
     }
@@ -2047,8 +2116,24 @@ public partial class MainWindow : Window
 
     internal void HostPlayerForTests(PlayerWindow player) => HostPlayer(player);
 
-    private void SetPlaceholderTitle(string? title) =>
-        PlaceholderTitleText.Text = string.IsNullOrEmpty(title) ? "Playing in Video Popout" : title;
+    private void SetPlaceholderTitle(string? title)
+    {
+        PlaceholderTitleText.Text = title ?? string.Empty;
+        PlaceholderTitleText.ToolTip = title;
+        PlaceholderTitleText.Visibility = string.IsNullOrEmpty(title) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void Player_ViewOrPinChanged(object? sender, EventArgs e) => ShowPlaceholderState();
+
+    /// <summary>How the Popout shows the video: its view, and whether it stays on top.</summary>
+    private void ShowPlaceholderState()
+    {
+        PlaceholderStateText.Text = _player is null
+            ? string.Empty
+            : (_player.Presentation == PopoutPresentation.Focused ? "Focused" : "Standard")
+              + (_player.Topmost ? " · On top" : string.Empty);
+        PlaceholderStateText.Visibility = _player is null ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     internal void AttachPlayerForTests(PlayerWindow? player) => SetPlayer(player);
     internal void PrepareExistingSettingsDialogForTests(SettingsWindow dialog, Window requester) =>
@@ -2529,14 +2614,21 @@ public partial class MainWindow : Window
     internal void ApplyPopoutActionState(bool hasPlayer)
         => ApplyPopoutActionState(hasPlayer ? PopoutActionState.Open : PopoutActionState.Ready);
 
+    // A core rebuilt after a crash shows no page yet, whatever the last one reported.
+    private bool SourcePageHasVideo =>
+        PopoutTargetResolver.HasVideo(TryGetSourceCore()?.Source ?? _sourceAddress);
+
     private void ApplyPopoutActionState(PopoutActionState state)
     {
+        var hasVideo = state == PopoutActionState.Ready && SourcePageHasVideo;
         var label = state switch
         {
             PopoutActionState.Open => "Bring video back",
             PopoutActionState.Returning => "Returning video...",
             _ => "Pop out video",
         };
+        // The label and the Show Popout button take header width, and no resize follows.
+        var refit = PopOutButtonText.Text != label;
         PopOutButtonIcon.Text = state == PopoutActionState.Ready ? GlyphPopOut : GlyphBringBack;
         PopOutButtonText.Text = label;
         System.Windows.Automation.AutomationProperties.SetName(PopOutButton, label);
@@ -2544,13 +2636,13 @@ public partial class MainWindow : Window
         {
             PopoutActionState.Open => "Return playback to the Source Window",
             PopoutActionState.Returning => "Returning playback to the Source Window",
-            _ => "Pop out the current video",
+            _ => hasVideo ? "Pop out the current video" : "Open a video first",
         };
         PopOutButton.IsEnabled = state switch
         {
             PopoutActionState.Open => !_popoutInProgress && IsSourceWindowCurrent,
             PopoutActionState.Returning => false,
-            _ => CanStartVideoPopout,
+            _ => CanStartVideoPopout && hasVideo,
         };
 
         var playerCanActivate = state == PopoutActionState.Open && !_popoutInProgress &&
@@ -2561,6 +2653,7 @@ public partial class MainWindow : Window
         ShowPopoutButton.IsEnabled = playerCanActivate;
         PlaceholderShowPopoutButton.IsEnabled = playerCanActivate;
         PlaceholderBringBackButton.IsEnabled = playerCanActivate;
+        if (refit) RefreshToolbarTier();
     }
 
     // --- Where the Popout's pin and place come from, and go back to (spec 17) ---
@@ -2637,7 +2730,13 @@ public partial class MainWindow : Window
         // near-black letterbox panel.
         Browser.Visibility = visible ? Visibility.Hidden : Visibility.Visible;
         SourcePlaceholder.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        _sourceNavigationSuspended = visible;
+        // A launch that failed before the card came up takes it down again. That changes nothing here,
+        // and must not wipe what is being typed.
+        if (_sourceNavigationSuspended != visible)
+        {
+            _sourceNavigationSuspended = visible;
+            ShowAddressInBox();
+        }
         UpdateSourceCommandAvailability();
 
         // Optional non-blocking note (Q-6), e.g. the mix/radio fallback reason. Cleared with the

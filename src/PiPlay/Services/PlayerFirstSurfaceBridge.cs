@@ -7,7 +7,8 @@ internal readonly record struct PlayerFirstSurfaceAppearance(
     bool FadeEnabled,
     int FadeDelayMs,
     bool Topmost,
-    bool Maximized = false);
+    bool Maximized,
+    bool PageSaved);
 
 /// <summary>
 /// Serializes Focused-surface configuration IPC. While one WebView call is in flight, subsequent
@@ -205,21 +206,14 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
     }
 
     internal static async Task<PlayerFirstSurfaceBridge> CreateAsync(
-        CoreWebView2 core,
-        string accentColor,
-        bool fadeEnabled,
-        int fadeDelayMs,
-        bool topmost,
-        bool maximized = false)
+        CoreWebView2 core, PlayerFirstSurfaceAppearance appearance)
     {
-        var appearance = new PlayerFirstSurfaceAppearance(
-            accentColor, fadeEnabled, fadeDelayMs, topmost, maximized);
         var bridge = new PlayerFirstSurfaceBridge(core, appearance);
         try
         {
             var script = YouTubeDomBridge.BuildPlayerFirstSurfaceScript(
                 bridge._nonce, appearance.AccentColor, appearance.FadeEnabled,
-                appearance.FadeDelayMs, appearance.Topmost, appearance.Maximized);
+                appearance.FadeDelayMs, appearance.Topmost, appearance.Maximized, appearance.PageSaved);
             // Registration must finish before navigation so Focused layout is present for the
             // first watch document, not merely later SPA transitions.
             bridge._scriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
@@ -232,16 +226,10 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
         }
     }
 
-    internal void ApplyAppearance(
-        string accentColor,
-        bool fadeEnabled,
-        int fadeDelayMs,
-        bool topmost,
-        bool maximized = false)
+    internal void ApplyAppearance(PlayerFirstSurfaceAppearance appearance)
     {
         if (_disposed) return;
-        _latestAppearance = new PlayerFirstSurfaceAppearance(
-            accentColor, fadeEnabled, fadeDelayMs, topmost, maximized);
+        _latestAppearance = appearance;
         _appearancePump.Enqueue(_latestAppearance);
     }
 
@@ -271,13 +259,13 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
         }
     }
 
-    private Task ApplyAppearanceAsync(PlayerFirstSurfaceAppearance appearance)
-    {
-        var script = YouTubeDomBridge.BuildPlayerFirstConfigurationScript(
+    private Task ApplyAppearanceAsync(PlayerFirstSurfaceAppearance appearance) =>
+        _core.ExecuteScriptAsync(ConfigurationScript(appearance));
+
+    internal static string ConfigurationScript(PlayerFirstSurfaceAppearance appearance) =>
+        YouTubeDomBridge.BuildPlayerFirstConfigurationScript(
             appearance.AccentColor, appearance.FadeEnabled,
-            appearance.FadeDelayMs, appearance.Topmost, appearance.Maximized);
-        return _core.ExecuteScriptAsync(script);
-    }
+            appearance.FadeDelayMs, appearance.Topmost, appearance.Maximized, appearance.PageSaved);
 
     private void Core_NavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
@@ -315,7 +303,7 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
             {
                 var script = YouTubeDomBridge.BuildPlayerFirstSurfaceScript(_nonce,
                     _latestAppearance.AccentColor, _latestAppearance.FadeEnabled, _latestAppearance.FadeDelayMs,
-                    _latestAppearance.Topmost, _latestAppearance.Maximized);
+                    _latestAppearance.Topmost, _latestAppearance.Maximized, _latestAppearance.PageSaved);
                 await _core.ExecuteScriptAsync(script);
                 if (!IsDocumentCurrent(navigationId, generation, token) || !IsCurrentTrustedDocument()) return;
             }

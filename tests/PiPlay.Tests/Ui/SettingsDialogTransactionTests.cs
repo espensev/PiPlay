@@ -216,6 +216,111 @@ public class SettingsDialogTransactionTests : IDisposable
             Assert.Equal(fileBefore, File.ReadAllBytes(AppPaths.SettingsFile));
         });
 
+    /// <summary>
+    /// Reset repaints the app past the preview queue. A color picked before it must not arrive late and
+    /// paint over the reset, nor be taken for still showing when it is picked again.
+    /// </summary>
+    [Theory]
+    [InlineData(true, ThemeCatalog.DefaultAccentIntensity)]    // the first pick was already on screen
+    [InlineData(false, ThemeCatalog.DefaultAccentIntensity)]   // it was still waiting for its preview frame
+    [InlineData(true, 80)]                                     // and the same with Intensity moved as well,
+    [InlineData(false, 80)]                                    // which repaints the accent on its own
+    public void Reset_to_theme_defaults_shows_and_the_same_pick_works_again_after_it(bool painted, int reach) =>
+        StaTestThread.Invoke(() =>
+        {
+            new SettingsService().Save(new AppSettings());
+            var w = new MainWindow();
+            new System.Windows.Interop.WindowInteropHelper(w).EnsureHandle();
+            const string pick = "#FF8A65";
+
+            (Color, Color) afterReset = default, afterSamePick = default;
+            OpenSettingsHidden(w, dialog =>
+            {
+                void Pick()
+                {
+                    ((AccentColorPicker)dialog.FindName("AccentPicker")!).SelectedColor = pick;
+                    ((Slider)dialog.FindName("AccentIntensitySlider")!).Value = reach;
+                }
+
+                Pick();
+                if (painted)
+                {
+                    w.FlushAccentPreviewForTests();
+                    Assert.Equal(PaintOf(pick, reach, "sharp-dark"), Painted());
+                }
+
+                ((Button)dialog.FindName("ResetPresetDefaultsButton")!).RaiseEvent(
+                    new RoutedEventArgs(ButtonBase.ClickEvent));
+                w.FlushAccentPreviewForTests();   // the next preview frame
+                afterReset = Painted();
+
+                Pick();
+                w.FlushAccentPreviewForTests();
+                afterSamePick = Painted();
+                dialog.Close();
+            });
+
+            Assert.Equal(PaintOf(ThemeCatalog.DefaultAccentColor, ThemeCatalog.DefaultAccentIntensity, "sharp-dark"), afterReset);
+            Assert.Equal(PaintOf(pick, reach, "sharp-dark"), afterSamePick);
+        });
+
+    /// <summary>
+    /// A theme card repaints the app past the preview queue as well, and can bring its own accent.
+    /// Intensity repaints the accent in force, which must be the one the dialog shows and Done keeps,
+    /// not the one saved before.
+    /// </summary>
+    [Theory]
+    [InlineData(null, null, "#3F84C0")]        // the theme's own accent changes with the card
+    [InlineData("#FF8A65", null, "#FF8A65")]   // a picked one stays
+    [InlineData(null, "#FF8A65", "#FF8A65")]   // and so does a profile's,
+    [InlineData(null, "#2BAED0", "#2BAED0")]   // even where it equals the accent of the theme left behind
+    public void Intensity_after_a_theme_card_paints_the_accent_the_dialog_shows(
+        string? pickedAccent, string? profileColor, string expected) => StaTestThread.Invoke(() =>
+    {
+        var settings = new AppSettings();
+        if (pickedAccent is not null) settings.Theme.AccentColor = pickedAccent;
+        if (profileColor is not null)
+        {
+            settings.Profiles.Add(new Profile
+            {
+                Name = "Mixes",
+                Url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                AccentColor = profileColor,
+            });
+            settings.ActiveProfileName = "Mixes";
+        }
+        new SettingsService().Save(settings);
+        var w = new MainWindow();
+        new System.Windows.Interop.WindowInteropHelper(w).EnsureHandle();
+
+        string? dialogShows = null;
+        (Color, Color) previewed = default;
+        OpenSettingsHidden(w, dialog =>
+        {
+            ((ToggleButton)dialog.FindName("ThemeMinimalPreset")!).IsChecked = true;
+            ((Slider)dialog.FindName("AccentIntensitySlider")!).Value = 80;
+            w.FlushAccentPreviewForTests();
+            dialogShows = ((AccentColorPicker)dialog.FindName("AccentPicker")!).SelectedColor;
+            previewed = Painted();
+            ((Button)dialog.FindName("DoneButton")!).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        });
+
+        Assert.Equal(expected, dialogShows);
+        Assert.Equal(PaintOf(expected, 80, "minimal"), previewed);
+        Assert.Equal(previewed, Painted());   // Done keeps what was on screen
+    });
+
+    // The fill follows the accent alone; the header tint also follows how far it reaches.
+    private static (Color Fill, Color Tint) Painted() =>
+        (((SolidColorBrush)Application.Current.Resources["AccentPrimary"]).Color,
+         ((SolidColorBrush)Application.Current.Resources["AccentShellTint"]).Color);
+
+    private static (Color Fill, Color Tint) PaintOf(string accent, int intensity, string themeId)
+    {
+        var set = ThemeColors.DeriveAccentSet(accent, ThemeCatalog.PresetFor(themeId), intensity);
+        return (set.Primary, set.ShellTint);
+    }
+
     // The interaction for the dialog about to open. Tests reach this only inside StaTestThread.Invoke,
     // which serializes every WPF test, so one static field is enough.
     private static Action<SettingsWindow>? s_interact;

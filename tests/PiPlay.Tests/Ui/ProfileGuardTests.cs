@@ -208,7 +208,7 @@ public class ProfileGuardTests
                     return null;
                 };
 
-                UiInput.Click(stage.Find<Button>("PlaceholderSaveProfileButton"));   // saves even a saved page
+                Raise(stage.Main, "SaveProfileCoreAsync", stage.Main);
 
                 Assert.Equal(offered, asked!.UpdatableProfile);
             }
