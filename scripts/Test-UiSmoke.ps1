@@ -84,8 +84,29 @@ function Start-PiPlay([string[]]$Arguments) {
     }
 }
 
+# The log lines about a page that refused PiPlay's script. PiPlay renames a full log to piplay.log.1 while it
+# runs. The current one is read first, so a line that moves in between is still found in the other.
+function Get-RefusalLine {
+    foreach ($name in 'piplay.log', 'piplay.log.1') {
+        $log = Join-Path $DataRoot "logs\$name"
+        if (Test-Path -LiteralPath $log) {
+            Select-String -LiteralPath $log -SimpleMatch 'could not authorize the current document' | ForEach-Object Line
+        }
+    }
+}
+
+# A data root that is used again still holds what earlier runs logged. Only a new line is about this run.
+function Assert-NoNewRefusal([string[]]$Earlier) {
+    if (-not (Test-Path -LiteralPath (Join-Path $DataRoot 'logs\piplay.log'))) {
+        throw 'PiPlay wrote no log, so a page that refused its script would go unnoticed.'
+    }
+    $new = @(Get-RefusalLine | Where-Object { $_ -notin $Earlier })
+    if ($new) { throw "YouTube's page refused PiPlay's script: $($new[0])" }
+}
+
 $proc = $null
 try {
+    $earlierRefusals = @(Get-RefusalLine)
     $proc = Start-PiPlay
 
     $deadline = (Get-Date).AddSeconds($ReadyTimeoutSec)
@@ -212,8 +233,7 @@ try {
             if ($view.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::Off) { $view.Toggle() }
         }
         $back = Find-Element $inPage -name 'Switch to Standard view' -timeoutSec 30
-        $refused = Select-String -LiteralPath (Join-Path $DataRoot 'logs\piplay.log') -SimpleMatch 'could not authorize the current document'
-        if ($refused) { throw "YouTube's page refused PiPlay's script: $($refused[0].Line)" }
+        Assert-NoNewRefusal $earlierRefusals
         if (-not $back) { throw 'The Focused view did not show its buttons.' }
         Write-Host 'OK  Focused view shows its buttons' -ForegroundColor Green
 
