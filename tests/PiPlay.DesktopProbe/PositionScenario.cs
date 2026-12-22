@@ -7,10 +7,11 @@ using PiPlay;
 /// <summary>Whose time does PiPlay hold when the Popout moves to another video by itself?</summary>
 internal static partial class Program
 {
-    // One line whenever the address, the player's own video, the ad state or the clock's direction changes.
+    // One line whenever the address, the player's own video, the ad state or the clock's direction changes, or
+    // the place that the player tells for the video jumps. During an ad that is not the time of the element.
     const string MoveRecorder = """
         (() => {
-          if (window.__moves) return; const log = window.__moves = []; let last = '', at = -1;
+          if (window.__moves) return; const log = window.__moves = []; let last = '', at = -1, place = null;
           const look = () => {
             const p = location.pathname.startsWith('/shorts/') && document.querySelector('#shorts-player') || document.querySelector('#movie_player');
             const v = p && p.querySelector('video.html5-main-video') || document.querySelector('video');
@@ -18,9 +19,10 @@ internal static partial class Program
             let own = '-'; try { own = p.getVideoData().video_id; } catch (e) { own = 'no player api'; }
             const flexy = document.querySelector('ytd-watch-flexy'); const attr = flexy && flexy.getAttribute('video-id') || '-';
             const ad = !!p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
-            const t = v ? v.currentTime : -1; const jump = Math.abs(t - at) > 1.5; at = t;
+            let told = null; try { told = p.getCurrentTime(); } catch (e) { }
+            const t = v ? v.currentTime : -1; const jump = Math.abs(t - at) > 1.5 || Math.abs((told ?? -1) - (place ?? -1)) > 1.5; at = t; place = told;
             const key = [address, own, attr, ad, v && v.paused, v && v.readyState > 0].join('|');
-            if (key !== last || jump) { last = key; log.push([Date.now(), address, own, attr, ad, v ? v.paused : null, v ? v.readyState : -1, Math.round(t * 10) / 10, v && Number.isFinite(v.duration) ? Math.round(v.duration) : -1]); }
+            if (key !== last || jump) { last = key; log.push([Date.now(), address, own, attr, ad, v ? v.paused : null, v ? v.readyState : -1, Math.round(t * 10) / 10, v && Number.isFinite(v.duration) ? Math.round(v.duration) : -1, told === null ? 'unknown' : Math.round(told * 10) / 10]); }
           };
           setInterval(look, 8);
         })()
@@ -55,7 +57,7 @@ internal static partial class Program
     static async Task SayMoves(WebView2 v, long zero)
     {
         var moves = JsonDocument.Parse(JsonSerializer.Deserialize<string>(await Js(v, "JSON.stringify((window.__moves||[]).splice(0))"))!).RootElement.EnumerateArray();
-        foreach (var x in moves.Where(x => x[0].GetInt64() >= zero - 200)) Say($"     {x[0].GetInt64() - zero,6} ms  address {x[1]}  player {x[2]}  page {x[3]}  ad {x[4]}  paused {x[5]}  ready {x[6]}  t={x[7]} of {x[8]}");
+        foreach (var x in moves.Where(x => x[0].GetInt64() >= zero - 200)) Say($"     {x[0].GetInt64() - zero,6} ms  address {x[1]}  player {x[2]}  page {x[3]}  ad {x[4]}  paused {x[5]}  ready {x[6]}  t={x[7]} of {x[8]}  told {x[9]}");
     }
 
     static int? SecondsIn(string? address) => System.Text.RegularExpressions.Regex.Match(address ?? "", @"[?&]t=(\d+)") is { Success: true } m ? int.Parse(m.Groups[1].Value) : null;

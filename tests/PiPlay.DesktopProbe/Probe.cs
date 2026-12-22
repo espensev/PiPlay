@@ -167,7 +167,7 @@ internal static partial class Program
     static async Task Scenario()
     {
         s_main.Activate();
-        await (Environment.GetEnvironmentVariable("PROBE_SCENARIO") switch { "popout" => PopoutScenario(), "shorts" => ShortsScenario(), "settings" => SettingsScenario(), "panel" => PanelScenario(), "window" => WindowScenario(), "race" => RaceScenario(), "start" => StartScenario(), "position" => PositionScenario(), "ad" => AdScenario(), "picked" => PickedScenario(), "changed" => ChangedScenario(), "small" => SmallScenario(), "locked-continue" or "locked-retry" or "locked-cancel" => LockedScenario(), _ => ProfileScenario() });
+        await (Environment.GetEnvironmentVariable("PROBE_SCENARIO") switch { "popout" => PopoutScenario(), "shorts" => ShortsScenario(), "settings" => SettingsScenario(), "panel" => PanelScenario(), "window" => WindowScenario(), "race" => RaceScenario(), "start" => StartScenario(), "position" => PositionScenario(), "ad" => AdScenario(), "real-ad" => RealAdScenario(), "picked" => PickedScenario(), "changed" => ChangedScenario(), "small" => SmallScenario(), "locked-continue" or "locked-retry" or "locked-cancel" => LockedScenario(), _ => ProfileScenario() });
         s_main.Close();
     }
 

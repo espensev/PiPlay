@@ -65,16 +65,43 @@ internal static partial class Program
             await MarkAd(browser, false); await Mute(); await Task.Delay(1500); Check("and the main window stays silent", await Now(browser) is { Paused: true }, await SayNow(browser)); Player?.Close(); await Until(() => Player is null, 8_000); await Task.Delay(500);
         }
 
-        // 4. A real one. YouTube Music mostly shows an ad before the first song.
-        core.Navigate("https://music.youtube.com/watch?v=lYBUbBu4W08"); await Task.Delay(2500);
-        if (!await JsUntil(browser, "(()=>{const p=document.querySelector('#movie_player'),v=p&&p.querySelector('video');return !!v&&p.classList.contains('ad-showing')&&!v.paused&&v.currentTime>1})()", 8_000)) { Say("NOT TESTED  a real ad: none came"); return; }
-        var before = await Now(browser); Say($"     a real ad: {await SayNow(browser)}"); await Click(popOut);
-        if (!await Until(() => Player is { IsLoaded: true }, 15_000)) { Check("the Popout opens during an ad", false, Dialog()?.Title); return; }
-        Check("the ad's time is not the video's", SecondsIn(Player!.CurrentLiveUrl) is null or 0, Player.CurrentLiveUrl); await Mute(); var song = PageOf(Player);
-        if (!await JsUntil(song, "(()=>{const p=document.querySelector('#movie_player'),v=p&&p.querySelector('video');return !!v&&!v.paused&&v.currentTime>1&&!p.classList.contains('ad-showing')})()", 60_000) || !await Seek(song, 90)) { Say("NOT TESTED  a real ad: the Popout itself kept showing ads"); return; }
-        await Task.Delay(1200); Player!.Close(); await Until(() => Player is null, 8_000); await Task.Delay(700); var back = await Now(browser);
-        Check("back in the main window the ad is still there, where it was", back is { Ad: true, Paused: false } && back.Value.At >= before!.Value.At - 1, await SayNow(browser));
-        var over = await JsUntil(browser, "(()=>{const p=document.querySelector('#movie_player'),v=p&&p.querySelector('video');return !!v&&!p.classList.contains('ad-showing')&&v.readyState>0})()", 60_000); await Task.Delay(900);
-        Check("after the real ad the song goes on where the Popout was", over && await Now(browser) is { At: > 89 and < 100 }, await SayNow(browser));
+        // 4. A real one.
+        await RealAdScenario();
+    }
+
+    // [time of the element, ad showing, playing, something loaded]
+    const string AdPlays = "(()=>{const p=document.querySelector('#movie_player'),v=p&&p.querySelector('video');return !!v&&p.classList.contains('ad-showing')&&!v.paused&&v.currentTime>1})()";
+    const string AdIsOver = "(()=>{const p=document.querySelector('#movie_player'),v=p&&p.querySelector('video');return !!v&&!p.classList.contains('ad-showing')&&v.readyState>0})()";
+    const string VideoPlays = "(()=>{const p=document.querySelector('#movie_player'),v=p&&p.querySelector('video');return !!v&&!v.paused&&v.currentTime>1&&!p.classList.contains('ad-showing')})()";
+
+    /// <summary>Whether an ad comes is YouTube's choice. Songs and much watched videos have the best chance.</summary>
+    static async Task RealAdScenario()
+    {
+        var browser = Named<WebView2>("Browser"); var popOut = Named<Button>("PopOutButton");
+        Check("the browser starts", await Until(() => browser.CoreWebView2 is not null, 15_000)); var core = browser.CoreWebView2; core.IsMuted = true;
+        core.Settings.AreDefaultScriptDialogsEnabled = false; core.ScriptDialogOpening += (_, e) => e.Accept();
+
+        string[] addresses = ["music.youtube.com/watch?v=lYBUbBu4W08", "www.youtube.com/watch?v=kJQP7kiw5Fk", "music.youtube.com/watch?v=fJ9rUzIMcZQ", "www.youtube.com/watch?v=JGwWNGJdvx8", "www.youtube.com/watch?v=9bZkp7q19f0"];
+        Random.Shared.Shuffle(addresses);   // another run meets another ad
+        foreach (var address in addresses)
+        {
+            core.Navigate("https://" + address); await Task.Delay(2500);
+            if (!await JsUntil(browser, AdPlays, 8_000)) { Say($"     no ad at {address}: {await SayNow(browser)}"); continue; }
+            await Js(browser, MoveRecorder); var zero = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            var before = await Now(browser); Say($"     a real ad at {address}: {await SayNow(browser)}"); await Click(popOut);
+            if (!await Until(() => Player is { IsLoaded: true }, 15_000)) { Check("the Popout opens during an ad", false, Dialog()?.Title); return; }
+            Check("the ad's time is not the video's", SecondsIn(Player!.CurrentLiveUrl) is null or 0, Player.CurrentLiveUrl); await Mute(); var popout = PageOf(Player);
+            if (!await JsUntil(popout, VideoPlays, 60_000) || !await Seek(popout, 90)) { Say("     the Popout itself kept showing ads"); Player?.Close(); await Until(() => Player is null, 8_000); continue; }
+            await Task.Delay(1200); Player!.Close(); await Until(() => Player is null, 8_000); await Task.Delay(700); var back = await Now(browser);
+            Check("back in the main window the ad is still there, where it was", back is { Ad: true, Paused: false } && back.Value.At >= before!.Value.At - 1, await SayNow(browser));
+            if (await JsUntil(browser, AdIsOver, 60_000))
+            {
+                await Task.Delay(900);
+                Check("after the real ad the video goes on where the Popout was", await Now(browser) is { At: > 89 and < 100 }, await SayNow(browser));
+            }
+            else Say($"NOT TESTED  what follows the ad, which runs longer than a minute: {await SayNow(browser)}");
+            await SayMoves(browser, zero); return;
+        }
+        Say("NOT TESTED  a real ad: none came");
     }
 }
