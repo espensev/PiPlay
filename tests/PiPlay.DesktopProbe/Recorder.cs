@@ -14,14 +14,14 @@ internal static partial class Program
     const string Recorder = """
         (() => {
           if (window.top !== window || window.__rec) return; const host = window.chrome.webview;
-          const r1 = x => Number.isFinite(x) ? Math.round(x * 10) / 10 : '-'; let last = '', at = -1, place = null, calm = null, ads = null, before = performance.now(), stood = 0;
+          const r1 = x => Number.isFinite(x) ? Math.round(x * 10) / 10 : '-'; let last = '', at = -1, place = null, calm = null, ads = null, before = performance.now(), stood = 0, marks = null, looks = 0;
           const look = () => {
             FOUND
-            const id = ask(() => p.getVideoData().video_id), told = ask(() => p.getCurrentTime()), s = v && v.seekable, ad = !!p && p.matches('.ad-showing,.ad-interrupting');
+            const id = ask(() => p.getVideoData().video_id), told = ask(() => p.getCurrentTime()), rate = v && ask(() => p.getPlaybackRate()), s = v && v.seekable, ad = !!p && p.matches('.ad-showing,.ad-interrupting');
             const live = ask(() => p.getVideoData().isLive) ? ask(() => p.getProgressState()) || {} : null, stream = live ? ` LIVE${live.allowSeeking ? ' may-seek' : ' no-seeking'}${live.isAtLiveHead ? ' at-head' : ''}` : '';
             const who = `${new URLSearchParams(location.search).get('v') || location.pathname}, player ${id}${stream}${ad ? ' AD' : ''}${v && v.played.length ? '' : ' unplayed'}`;
-            return { key: [who, v && Math.min(v.readyState, 3), v && v.paused].join(), at: v ? v.currentTime : -1, told, ad, paused: !!v && v.paused && v.played.length > 0, length: v ? v.duration : 0, plain: !!v && !ad && v.played.length > 0 && told !== null,
-              text: v ? `${who}  ready ${v.readyState}${v.seeking ? ' seeking' : ''}${v.paused ? ' paused' : ''}  t=${r1(v.currentTime)} told=${r1(told)}${live ? ` head=${r1(live.seekableEnd)}` : ''} x${v.playbackRate}  seekable ${s.length ? r1(s.start(0)) + '-' + r1(s.end(s.length - 1)) : 'nothing'}` : who };
+            return { key: [who, v && Math.min(v.readyState, 3), v && v.paused, rate].join(), at: v ? v.currentTime : -1, told, ad, paused: !!v && v.paused && v.played.length > 0, length: v ? v.duration : 0, plain: !!v && !ad && v.played.length > 0 && told !== null,
+              text: v ? `${who}  ready ${v.readyState}${v.seeking ? ' seeking' : ''}${v.paused ? ' paused' : ''}  t=${r1(v.currentTime)} told=${r1(told)}${live ? ` head=${r1(live.seekableEnd)}` : ''} x${v.playbackRate}${rate === v.playbackRate ? '' : ` (the player says ${rate})`}  seekable ${s.length ? r1(s.start(0)) + '-' + r1(s.end(s.length - 1)) : 'nothing'}` : who };
           };
           const tell = (what, now = look(), of = null) => { host.postMessage(JSON.stringify(['probe', Date.now(), what, now.text, of && [of.paused, of.muted]])); };
           window.__rec = tell; tell('a new document');
@@ -29,6 +29,10 @@ internal static partial class Program
             const now = look(), jump = Math.abs(now.at - at) > 1.5 || Math.abs((now.told ?? -1) - (place ?? -1)) > 1.5;
             if (now.key !== last || jump) tell(now.key !== last ? 'now' : 'jumps', now); else if (now.plain) calm = now;
             last = now.key; at = now.at; place = now.told;
+            // PiPlay's own marks, while a returned position waits. One document has them once, and their count only grows.
+            const w = window.__piplayWait || null, id = w && w.id, count = w ? w.looks : 0;
+            if (id !== marks) tell(w ? `PiPlay begins to look: look ${count}` : `PiPlay looks no more, after look ${looks}`); else if (count < looks) tell(`PiPlay counts again from ${count}, after look ${looks}`);
+            marks = id; looks = count;
             // An ad: where the player says that its video stands meanwhile, and where that one goes on.
             const time = performance.now(), passed = time - before; before = time;
             if (now.ad) {

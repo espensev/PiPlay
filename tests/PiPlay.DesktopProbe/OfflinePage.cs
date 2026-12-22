@@ -82,7 +82,7 @@ internal static partial class Program
         V.closest = s => { then('onLook'); return Element.prototype.closest.call(V, s); };   // only PiPlay asks the video for its player
         V.pause = () => { silenced ||= performance.now(); if (performance.now() - silenced >= plan.stubborn) pause(); };
 
-        P.getVideoData = () => ({ video_id: sim.name || video, isLive: !!live, title: 'OFFLINE' }); P.getCurrentTime = () => told() + offset; P.getDuration = () => length + offset;
+        P.getVideoData = () => ({ video_id: sim.name || video, isLive: !!live, title: 'OFFLINE' }); P.getCurrentTime = () => told() + offset; P.getDuration = () => length + offset; P.getPlaybackRate = () => R.get.call(V);
         P.seekTo = s => seekTo(live ? Math.min(head(), s) - offset : s); P.seekToLiveHead = () => { if (live) seekTo(head() - offset); };
         // While an ad shows, this one tells of the ad, and only this one.
         P.getProgressState = () => ad ? { current: el(), offset: 0, allowSeeking: false, isAtLiveHead: false, ingestionTime: null, seekableStart: 0, seekableEnd: V.duration }

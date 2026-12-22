@@ -141,6 +141,7 @@ internal static partial class Program
             await Returns(video: Two); await JsUntil(MainPage, $"!!window.sim&&sim.round>{round}&&sim.played()", 8_000);
             if (act is not null) { await act(); await Task.Delay(600); place = Math.Max(place, At(await Sim(MainPage)) + 1.5); s_lastResource.TrySetResult(); }   // it never goes back
             await Stands(what, place, speed, 2500);
+            var looks = s_seen.Where(x => x.At >= s_since && x.What.StartsWith("PiPlay ") && (x.What.Contains("look ") || x.What.Contains("looks "))).ToList(); Check($"{what}: PiPlay's looks count up in one go", looks.Count(x => x.What.Contains("begins")) == 1 && !looks.Any(x => x.What.Contains("again")), string.Join("; ", looks.Select(x => $"{x.At - s_since} ms {x.Page}: {x.What}")));
         }
     }
 
