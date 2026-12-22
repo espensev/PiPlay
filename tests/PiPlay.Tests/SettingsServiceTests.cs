@@ -415,11 +415,11 @@ public class SettingsServiceTests : IDisposable
         var restored = SaveProfile();              // someone puts it back
 
         Assert.False(svc.Save(started));
+
+        Assert.Equal(restored, File.ReadAllBytes(_path));
+        Assert.Equal([_path], Directory.GetFiles(_dir));
         File.Delete(_path);
         Assert.False(svc.Save(started));           // gone again: still not PiPlay's to write
-
-        File.WriteAllBytes(_path, restored);
-        Assert.Equal("Saved", OnlyProfile());
     }
 
     [Fact]

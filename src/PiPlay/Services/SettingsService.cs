@@ -127,8 +127,6 @@ public sealed class SettingsService
     /// <returns>False when the settings did not reach the file.</returns>
     public bool Save(AppSettings settings, bool lastTry = false)
     {
-        // There was no file, and now there is: someone put it back.
-        if (settings.IsNew && File.Exists(_path)) settings.IsStandIn = true;
         if (settings.IsStandIn)
         {
             Log.Info("Settings not saved: PiPlay started without the settings file.");
@@ -141,7 +139,8 @@ public sealed class SettingsService
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             // A file that stays unwritable costs the wait once, not with every click.
             AtomicWrite(settings, wait: lastTry || !_writeFailed);
-            return true;
+            if (settings.IsStandIn) Log.Warn("Settings not saved: a settings file has turned up since PiPlay started without one.");
+            return !settings.IsStandIn;
         }
         catch (Exception ex)
         {
@@ -202,9 +201,21 @@ public sealed class SettingsService
         }
 
         if (!settings.IsNew && File.Exists(_path))
+        {
             File.Replace(tmp, _path, destinationBackupFileName: null);
-        else
-            File.Move(tmp, _path);   // refuses a file that has turned up meanwhile
+            return true;
+        }
+
+        try
+        {
+            File.Move(tmp, _path);   // never replaces a file
+        }
+        catch (IOException) when (settings.IsNew && File.Exists(_path))
+        {
+            // There was none at start, and now there is: someone put it back.
+            settings.IsStandIn = true;
+            File.Delete(tmp);
+        }
         return true;
     }
 
