@@ -84,7 +84,9 @@ internal static partial class Program
 
         P.getVideoData = () => ({ video_id: sim.name || video, isLive: !!live, title: 'OFFLINE' }); P.getCurrentTime = () => told() + offset; P.getDuration = () => length + offset;
         P.seekTo = s => seekTo(live ? Math.min(head(), s) - offset : s); P.seekToLiveHead = () => { if (live) seekTo(head() - offset); };
-        P.getProgressState = () => ({ current: told() + offset, offset, allowSeeking: !live || live.dvr, isAtLiveHead: !!live && behind() < 12, ingestionTime: live ? Date.now() / 1000 - 18 - behind() : null, seekableStart: live ? head() - 43200 : 0, seekableEnd: live ? head() : length });
+        // While an ad shows, this one tells of the ad, and only this one.
+        P.getProgressState = () => ad ? { current: el(), offset: 0, allowSeeking: false, isAtLiveHead: false, ingestionTime: null, seekableStart: 0, seekableEnd: V.duration }
+          : ({ current: told() + offset, offset, allowSeeking: !live || live.dvr, isAtLiveHead: !!live && behind() < 12, ingestionTime: live ? Date.now() / 1000 - 18 - behind() : null, seekableStart: live ? head() - 43200 : 0, seekableEnd: live ? head() : length });
         const behind = () => live ? head() - offset - told() : 0;
         P.getPlayerState = () => V.readyState === 0 ? -1 : V.readyState < 3 || V.seeking ? 3 : V.paused ? 2 : 1;
 
