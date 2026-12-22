@@ -15,39 +15,61 @@ public class LateSeekTests
         public string? Address = $"https://www.youtube.com/watch?v={A}";
         public string? InPlayer = A;
         public int? At = 0;
+        public double? Speed = 1;   // null while an ad shows
         public bool Readable = true;
         public bool TakesTime = true;
-        public string? Throws;
-        public bool TimePicked, SpeedPicked, NewDocument;
+        public bool HoldsTime = true, HoldsSpeed = true;   // or the write changes nothing
+        public RetimeResult? Says;                         // instead of the whole answer
+        public bool TimePicked, SpeedPicked, PlayPicked, NewDocument, Paused;
+        public bool Started = true;
         public long Now;
         public LateSeek Late;
         public List<(int? Seconds, double? Rate)> Asked { get; } = [];
+        public int Pauses;
 
-        public Page() => Late = new(A, seconds: 200, playbackRate: 1.5) { Clock = () => Now };
+        public Page(int? seconds = 200, double? rate = 1.5, bool pause = false) =>
+            Late = new(A, seconds, rate, pause) { Clock = () => Now };
 
-        public PlayerState? State => !Readable ? null : new(At, Paused: false, Duration: 635, Volume: 1, Muted: false, PlaybackRate: 1)
+        public PlayerState? State => !Readable ? null : new(At, Paused, Duration: 635, Volume: 1, Muted: false, Speed)
         {
             DocumentUrl = Address,
             VideoId = InPlayer,
+            HasPlayed = Started,
+            IsStarted = Started,
             TimePicked = TimePicked,
             SpeedPicked = SpeedPicked,
+            PlayPicked = PlayPicked,
             NewDocument = NewDocument,
         };
 
         /// <summary>PiPlay looks four times a second.</summary>
-        public Task<bool> Look(int afterMs = 250)
+        /// <param name="answerTakesMs">How long PiPlay waits for what the page told at once.</param>
+        public Task<bool> Look(int afterMs = 250, int answerTakesMs = 0)
         {
             Now += afterMs;
-            return Late.TryFinishAsync(Address, () => Task.FromResult(State), Retime);
+            PlayerState? Read()
+            {
+                var state = State;
+                Now += answerTakesMs;
+                return state;
+            }
+            return Late.TryFinishAsync(Address, () => Task.FromResult(Read()), Retime, () =>
+            {
+                Pauses++;
+                Paused = true;
+                return Task.CompletedTask;
+            });
         }
 
         private Task<RetimeResult> Retime(PlayerState seen, int? seconds, double? rate)
         {
-            Assert.Equal(State, seen);
+            Assert.Equal(State, seen with { Paused = Paused });
             Asked.Add((seconds, rate));
-            if (!TakesTime) return Task.FromResult(new RetimeResult("an ad is showing", null, null, null, null, null));
-            if (Throws is null) At = seconds ?? At;
-            return Task.FromResult(new RetimeResult(null, Throws, seconds, At, rate, rate));
+            if (!TakesTime) return Task.FromResult(new RetimeResult("an ad is showing"));
+            var answer = new RetimeResult(From: At, Aim: seconds, FromRate: Speed);
+            if (HoldsTime) At = seconds ?? At;
+            if (HoldsSpeed) Speed = rate ?? Speed;
+            return Task.FromResult(Says ?? answer);
         }
 
         /// <summary>Until it is done: the look after a write makes sure that it stayed.</summary>
@@ -147,9 +169,10 @@ public class LateSeekTests
         Assert.False(await page.Look());
 
         (page.At, page.TakesTime) = (900, true);
-        Assert.True(await page.Look());
+        await page.Finish();
 
         Assert.Equal((null, 1.5), page.Asked[^1]);
+        Assert.Equal(900, page.At);
     }
 
     [Theory]
@@ -164,6 +187,18 @@ public class LateSeekTests
         Assert.False(await page.Look(afterMs));
 
         Assert.Equal((200, 1.5), page.Asked[^1]);
+    }
+
+    [Fact]
+    public async Task Playing_on_is_no_choice_either_when_an_answer_was_late()
+    {
+        var page = new Page { At = 60, TakesTime = false };
+        Assert.False(await page.Look(answerTakesMs: 5000));
+
+        (page.At, page.TakesTime) = (65, true);
+        await page.Finish();
+
+        Assert.Equal(200, page.At);
     }
 
     [Theory]
@@ -212,18 +247,168 @@ public class LateSeekTests
         Assert.True(await page.Look(afterMs: 1));
 
         Assert.Equal(2, page.Asked.Count);
-        Assert.Equal(200, page.Late.Missed);
+        Assert.Equal((200, 1.5), page.Late.Missed);
+    }
+
+    // --- The look after a write tells what came of it. The page's own answer never does. ---
+
+    [Theory]
+    [InlineData(200, 1.5, null, null)]      // both stayed
+    [InlineData(202, 1.5, null, null)]      // and it plays on
+    [InlineData(60, 1.5, 200, null)]        // YouTube took the time back
+    [InlineData(61, 1.0, 200, 1.5)]         // and both
+    [InlineData(200, 1.0, null, 1.5)]
+    [InlineData(900, 1.5, null, null)]      // somebody jumped, by a press PiPlay does not know
+    [InlineData(200, 2.0, null, null)]      // or picked a speed
+    [InlineData(900, 1.0, null, 1.5)]       // the one says nothing about the other
+    [InlineData(60, 2.0, 200, null)]
+    public async Task What_PiPlay_wrote_is_there_or_taken_back_or_replaced(int at, double speed, int? timeAgain, double? speedAgain)
+    {
+        var page = new Page { At = 60 };
+        Assert.False(await page.Look());
+        Assert.Equal((200, 1.5), Assert.Single(page.Asked));
+
+        (page.At, page.Speed) = (at, speed);
+        var done = await page.Look();
+
+        Assert.Equal(timeAgain is null && speedAgain is null, done);
+        if (done) Assert.Single(page.Asked);
+        else Assert.Equal((timeAgain, speedAgain), page.Asked[^1]);
+        Assert.Null(page.Late.Missed);
+    }
+
+    [Theory]
+    [InlineData(200, 1.5)]
+    [InlineData(null, 1.5)]   // the speed alone is as much a claim as the time
+    [InlineData(200, null)]
+    public async Task An_answer_without_content_is_no_success(int? seconds, double? rate)
+    {
+        var page = new Page(seconds, rate) { At = 60, Says = new RetimeResult(), HoldsTime = false, HoldsSpeed = false };
+        for (var look = 0; look < 3; look++) Assert.False(await page.Look());
+        Assert.True(await page.Look());
+
+        Assert.Equal([(seconds, rate), (seconds, rate), (seconds, rate)], page.Asked);
+        Assert.Equal((seconds, rate), page.Late.Missed);
     }
 
     [Fact]
-    public async Task A_write_that_fails_three_times_is_given_up()
+    public async Task An_answer_without_content_does_not_hide_that_it_worked()
     {
-        var page = new Page { Throws = "TypeError" };
-        Assert.False(await page.Look());
-        Assert.False(await page.Look());
+        var page = new Page { At = 60, Says = new RetimeResult() };
+
+        await page.Finish();
+
+        Assert.Single(page.Asked);
+        Assert.Null(page.Late.Missed);
+    }
+
+    [Fact]
+    public async Task An_answer_that_never_came_is_no_failure_either()
+    {
+        var page = new Page { At = 60, Says = RetimeResult.NoAnswer };   // it was written all the same
+
+        await page.Finish();
+
+        Assert.Null(page.Late.Missed);
+    }
+
+    [Theory]
+    [InlineData(false, true, 200, null)]
+    [InlineData(true, false, null, 1.5)]
+    public async Task Time_and_speed_are_given_up_each_on_its_own(bool holdsTime, bool holdsSpeed, int? missedTime, double? missedSpeed)
+    {
+        var page = new Page { At = 60, HoldsTime = holdsTime, HoldsSpeed = holdsSpeed };
+        for (var look = 0; look < 3; look++) Assert.False(await page.Look());
         Assert.True(await page.Look());
 
-        Assert.Equal(200, page.Late.Missed);
+        Assert.Equal((missedTime, missedSpeed), page.Late.Missed);
+        Assert.Equal((holdsTime ? 200 : 60, holdsSpeed ? 1.5 : 1), (page.At, page.Speed));
+        Assert.Equal(3, page.Asked.Count);
+        Assert.Equal((missedTime, missedSpeed), page.Asked[^1]);   // and what had arrived was not written again
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(B)]
+    public async Task A_player_that_does_not_name_this_video_gets_nothing(string? inPlayer)
+    {
+        var page = new Page { InPlayer = inPlayer, At = 60 };
+        Assert.False(await page.Look());
+        Assert.False(await page.Look());
+
+        Assert.Empty(page.Asked);
+        page.InPlayer = A;
+        await page.Finish();
+        Assert.Equal((200, 1.5), Assert.Single(page.Asked));
+    }
+
+    [Fact]
+    public async Task A_speed_that_is_there_before_the_video_has_started_is_not_believed()
+    {
+        // YouTube sets a speed of its own as it starts a video.
+        var page = new Page(seconds: null) { Started = false, Speed = 1.5 };
+        Assert.False(await page.Look());
+
+        (page.Started, page.Speed) = (true, 1);
+        await page.Finish();
+
+        Assert.Equal((null, 1.5), Assert.Single(page.Asked));
+    }
+
+    [Theory]
+    [InlineData(true, 2)]
+    [InlineData(false, 1.5)]   // YouTube's own, as it starts the video
+    public async Task A_speed_that_changes_after_the_start_is_a_choice(bool started, double stands)
+    {
+        var page = new Page { At = 60, TakesTime = false, Started = started };
+        Assert.False(await page.Look());
+
+        (page.Speed, page.Started, page.TakesTime) = (2, true, true);
+        await page.Finish();
+
+        Assert.Equal((200, stands), (page.At, page.Speed));
+    }
+
+    // --- A video that was paused in the Popout, on a page that starts it by itself ---
+
+    [Fact]
+    public async Task A_pause_comes_once_the_video_plays_and_not_during_an_ad()
+    {
+        var page = new Page(null, null, pause: true) { Started = false, Paused = true };
+        Assert.False(await page.Look());
+        (page.Started, page.Paused, page.Speed) = (true, false, null);   // an ad
+        Assert.False(await page.Look());
+        Assert.Equal(0, page.Pauses);
+
+        page.Speed = 1;
+        Assert.True(await page.Look());
+
+        Assert.Equal(1, page.Pauses);
+    }
+
+    [Fact]
+    public async Task Someone_who_plays_it_first_is_not_paused()
+    {
+        var page = new Page(null, null, pause: true) { Started = false, Paused = true };
+        Assert.False(await page.Look());
+
+        (page.Started, page.Paused, page.PlayPicked) = (true, false, true);
+
+        Assert.True(await page.Look());
+        Assert.Equal(0, page.Pauses);
+    }
+
+    [Fact]
+    public async Task Someone_who_plays_it_afterwards_is_not_paused_again()
+    {
+        var page = new Page(pause: true) { At = 60, TakesTime = false };
+        Assert.False(await page.Look());
+        Assert.Equal(1, page.Pauses);
+
+        page.Paused = false;
+        Assert.False(await page.Look());
+
+        Assert.Equal(1, page.Pauses);
     }
 
     [Theory]
@@ -291,6 +476,18 @@ public class LateSeekTests
         var state = page.Late.Correct(page.State)!;
 
         Assert.Equal((900, 1.5), (state.CurrentTime, state.PlaybackRate));
+    }
+
+    [Fact]
+    public async Task A_new_Popout_right_after_the_write_starts_where_somebody_jumped()
+    {
+        var page = new Page { At = 60 };
+        Assert.False(await page.Look());
+
+        (page.At, page.Speed) = (900, 2);
+        var state = page.Late.Correct(page.State)!;
+
+        Assert.Equal((900, 2), (state.CurrentTime, state.PlaybackRate));
     }
 
     [Fact]

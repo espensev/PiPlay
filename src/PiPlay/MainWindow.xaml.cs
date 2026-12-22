@@ -111,6 +111,7 @@ public partial class MainWindow : Window
     private System.Windows.Threading.DispatcherTimer? _sourceSuppressionTimer;
     private bool _sourceSuppressionTickInProgress;
     private PlayerReturnState? _pendingReturnReplay;
+    private PlayerReturnState? _awaitedReturn;   // the one whose page has begun
     private bool _pendingReturnReplayInProgress;
 
     // Auto (spec §6.1): source-side playback detector + the de-dup key that blocks the return-resume
@@ -338,11 +339,12 @@ public partial class MainWindow : Window
 
     /// <summary>Subscribe the Source-side core handlers once per core instance: Retry after a
     /// render-process exit reuses the live core and must not double-subscribe.</summary>
-    private void AttachSourceCoreHandlers(CoreWebView2 core)
+    internal void AttachSourceCoreHandlers(CoreWebView2 core)
     {
         if (ReferenceEquals(_wiredSourceCore, core)) return;
         _wiredSourceCore = core;
         core.NavigationStarting += Core_NavigationStarting;
+        core.ContentLoading += Core_ContentLoading;
         core.NavigationCompleted += Core_NavigationCompleted;
         core.NewWindowRequested += Core_NewWindowRequested;
         core.SourceChanged += Core_SourceChanged;
@@ -476,6 +478,20 @@ public partial class MainWindow : Window
         ExternalLinks.Open(e.Uri);
     }
 
+    /// <summary>
+    /// The page of a returned video begins. YouTube can play the video for seconds before the last of its
+    /// page has loaded, and what someone picks in that time counts, so the wait begins here.
+    /// </summary>
+    private void Core_ContentLoading(object? sender, CoreWebView2ContentLoadingEventArgs e)
+    {
+        if (e.IsErrorPage || _pendingReturnReplay is not { VideoId: { } video } state || ReferenceEquals(_awaitedReturn, state)
+            || TryGetSourceCore() is not { } core || !IsCurrentSourceReturnReplayTarget(core, state)) return;
+        _awaitedReturn = state;
+        // YouTube starts the video at the second that the address names. A zero is not named (BuildWatchUrl).
+        var owed = state.LastKnownSeconds is > 0 ? null : state.LastKnownSeconds;
+        BeginLateSeek(new LateSeek(video, owed, state.PlaybackRate, pause: state.Paused == true));
+    }
+
     private async void Core_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
         SettleAddressBox();   // opening the page that is already open reports no new address
@@ -600,11 +616,13 @@ public partial class MainWindow : Window
                     return;
                 }
 
-                var current = await ReadSourceStateAsync(core);
+                var late = _lateSeek;
+                var current = await ReadSourceStateAsync(core, late);
                 if (!IsPendingReturnReplayCurrent(state)) return;
+                late?.Correct(current);
                 if (current is not null)
                 {
-                    await ApplyReturnedPlaybackStateAsync(core, state);
+                    await ApplyReturnedPlaybackStateAsync(core, state, current);
                     if (ReferenceEquals(_pendingReturnReplay, state)) _pendingReturnReplay = null;
                     return;
                 }
@@ -637,12 +655,12 @@ public partial class MainWindow : Window
     private bool IsPendingReturnReplayCurrent(PlayerReturnState state) =>
         ReferenceEquals(_pendingReturnReplay, state) && IsSourceWindowCurrent;
 
-    private async Task ApplyReturnedPlaybackStateAsync(CoreWebView2 core, PlayerReturnState state)
+    /// <summary>What the wait does not bring. A pause goes with the wait: it comes as soon as the video plays.</summary>
+    private async Task ApplyReturnedPlaybackStateAsync(CoreWebView2 core, PlayerReturnState state, PlayerState current)
     {
+        if (!current.SoundPicked) await YouTubeDomBridge.ApplySoundAsync(core, state.Volume, state.Muted);
         if (!IsPendingReturnReplayCurrent(state)) return;
-        await YouTubeDomBridge.ApplySoundAsync(core, state.Volume, state.Muted);
-        if (!IsPendingReturnReplayCurrent(state)) return;
-        await RestoreSourceAsync(core, state.VideoId, state.LastKnownSeconds, state.PlaybackRate, play: state.Paused != true);
+        if (state.Paused != true && !current.PlayPicked) await YouTubeDomBridge.PlayAsync(core, unlessPlayed: true);
     }
 
     // --- The position and speed of a returned video (spec 14) ---
@@ -658,9 +676,9 @@ public partial class MainWindow : Window
         ForgetLateSeek();
         if (videoId is not null && (seconds is not null || playbackRate is not null))
         {
-            var late = _lateSeek = new LateSeek(videoId, seconds, playbackRate);
+            var late = new LateSeek(videoId, seconds, playbackRate);
+            BeginLateSeek(late);
             await LookAsync(core, late);   // before it plays, so that nobody hears the wrong place
-            if (ReferenceEquals(_lateSeek, late)) StartLateSeekTimer();
         }
 
         if (!IsSourceWindowCurrent || (videoId is not null
@@ -669,8 +687,10 @@ public partial class MainWindow : Window
         else if (play == false) await YouTubeDomBridge.PauseAsync(core);
     }
 
-    private void StartLateSeekTimer()
+    private void BeginLateSeek(LateSeek late)
     {
+        ForgetLateSeek();
+        _lateSeek = late;
         if (_lateSeekTimer is null)
         {
             _lateSeekTimer = new() { Interval = LateSeekInterval };
@@ -714,8 +734,10 @@ public partial class MainWindow : Window
                 () => ReadSourceStateAsync(core, late),
                 (seen, seconds, rate) => ReferenceEquals(_lateSeek, late)
                     ? YouTubeDomBridge.RetimeAsync(core, late.Id, seen, seconds, rate)
-                    : Task.FromResult(RetimeResult.NoAnswer));
-            if (done && ReferenceEquals(_lateSeek, late)) ForgetLateSeek();
+                    : Task.FromResult(RetimeResult.NoAnswer),
+                () => ReferenceEquals(_lateSeek, late) ? YouTubeDomBridge.PauseAsync(core) : Task.CompletedTask);
+            // While the page still loads it listens on: the sound is set last, unless someone has set it.
+            if (done && _pendingReturnReplay is null && ReferenceEquals(_lateSeek, late)) ForgetLateSeek();
         }
         catch (Exception ex)
         {
