@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using PiPlay.Services;
 
 namespace PiPlay.Tests;
@@ -11,6 +12,29 @@ public class YouTubeDomBehaviorTests
     private const string Nonce = "0123456789abcdef0123456789abcdef";
     private const string DocumentToken = "fedcba9876543210fedcba9876543210";
     private const string ReplacementDocumentToken = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    // Page title, and what both the Popout's top bar and the Focused overlay show for it.
+    public static TheoryData<string, string> TitleCases => new()
+    {
+        { "Name - YouTube", "Name" },
+        { "(3) Name - YouTube", "Name" },
+        { "(999+) Name - YouTube", "Name" },
+        { "(20+) (I Can't Get No) Satisfaction - YouTube", "(I Can't Get No) Satisfaction" },
+        { "(1999) Live set - YouTube", "(1999) Live set" },
+        { "(3)Name", "(3)Name" },
+        { "Name (3) - YouTube", "Name (3)" },
+        { "All about- YouTube", "All about- YouTube" },
+        { "YouTube", "" },
+        { "(1) YouTube", "" },
+        { "  Name - youtube  ", "Name" },
+        { "(1) - YouTube", "(1)" },
+        { "(2) (1) - YouTube", "(1)" },
+    };
+
+    [Theory]
+    [MemberData(nameof(TitleCases))]
+    public void Popout_titles_drop_the_notification_count_and_the_site_name(string pageTitle, string shown) =>
+        Assert.Equal(shown, PlayerWindow.CleanStageTitle(pageTitle));
 
     [Fact]
     public async Task Generated_surface_scripts_enforce_executable_dom_compliance_Q3_Q5_Q8()
@@ -36,6 +60,14 @@ public class YouTubeDomBehaviorTests
                 "#FF5500", fadeEnabled: true, fadeDelayMs: 1800, topmost: true, maximized: true),
             focusedConfigureUnpinnedRestoreScript = YouTubeDomBridge.BuildPlayerFirstConfigurationScript(
                 "#2BAED0", fadeEnabled: true, fadeDelayMs: 2500, topmost: false, maximized: false),
+            titleCases = TitleCases.Select(row => new[] { (string)((object[])row)[0], (string)((object[])row)[1] }),
+            returnScripts = new
+            {
+                seek = YouTubeDomBridge.BuildSeekScript(95),
+                seekAndPause = YouTubeDomBridge.BuildSeekAndPauseScript(95),
+                seekAndPlay = YouTubeDomBridge.BuildSeekAndPlayScript(95),
+                settings = YouTubeDomBridge.BuildApplyPlaybackSettingsScript(0.4, true, 1.5),
+            },
         });
 
         var startInfo = new ProcessStartInfo
@@ -73,6 +105,28 @@ public class YouTubeDomBehaviorTests
         Assert.True(process.ExitCode == 0,
             $"Node DOM behavior harness exited with code {process.ExitCode}.{Environment.NewLine}{diagnostics}");
         Assert.Contains("DOM HARNESS PASS", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Returning_video_reaches_the_page_only_through_the_guarded_seek_scripts()
+    {
+        var bridge = File.ReadAllText(Path.Combine(XamlTestFiles.SrcDir, "Services", "YouTubeDomBridge.cs"));
+        foreach (var name in new[] { "Seek", "SeekAndPause", "SeekAndPlay" })
+        {
+            Assert.Matches(
+                $@"public static Task {name}Async\(CoreWebView2 webView, int seconds\) =>\s+" +
+                $@"ExecuteVoidAsync\(webView, Build{name}Script\(seconds\), ""[a-z-]+""\);",
+                bridge);
+        }
+
+        // One write of the time in the whole app, and the ad guard surrounds it.
+        var writes = Directory.EnumerateFiles(XamlTestFiles.SrcDir, "*.cs", SearchOption.AllDirectories)
+            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"))
+            .SelectMany(path => File.ReadLines(path))
+            .Where(line => Regex.IsMatch(line, @"\.currentTime\s*=(?!=)"))
+            .Select(line => line.Trim())
+            .ToArray();
+        Assert.Contains("if (mayRetime)", Assert.Single(writes));
     }
 
     [Fact]

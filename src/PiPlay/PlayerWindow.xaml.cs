@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -22,9 +23,8 @@ namespace PiPlay;
 /// </summary>
 public partial class PlayerWindow : Window
 {
-    // Segoe MDL2 caption glyphs (kept as escapes so the source stays plain ASCII).
-    private const string GlyphMaximize = "";
-    private const string GlyphRestore = "";
+    // What the title needs to stay readable; buttons with another way in give up their room first.
+    private const double StripTitleMinWidth = 200;
 
     private readonly CoreWebView2Environment _environment;
     private readonly PlacementData? _placement;
@@ -106,6 +106,9 @@ public partial class PlayerWindow : Window
 
     /// <summary>Requests saving the currently playing Popout video/playlist/bounds as a Profile.</summary>
     internal event EventHandler? SaveProfileRequested;
+    /// <summary>Raised after the view or the Popout's Pin has changed, by any route.</summary>
+    internal event EventHandler? ViewOrPinChanged;
+    internal PopoutPresentation Presentation => _presentation;
     internal event Action<string?>? StageTitleChanged;
     private YouTubeTarget? _profilePlaylist;
     private Task? _focusedBridgeSetup;
@@ -382,6 +385,7 @@ public partial class PlayerWindow : Window
         if (_closing) return;
         var cleaned = CleanStageTitle(title);
         PopoutTitleText.Text = string.IsNullOrEmpty(cleaned) ? "PiPlay" : cleaned;
+        ChromeDragHandle.ToolTip = string.IsNullOrEmpty(cleaned) ? "Drag to move the Popout" : cleaned;
         StageTitleChanged?.Invoke(cleaned);
     }
 
@@ -395,11 +399,14 @@ public partial class PlayerWindow : Window
     internal static string CleanStageTitle(string? title)
     {
         if (string.IsNullOrWhiteSpace(title)) return string.Empty;
+        // Same rule as the Focused overlay's script. Signed-in pages lead with the unread
+        // notification count: "(3) Name - YouTube".
         var trimmed = title.Trim();
         const string suffix = " - YouTube";
         if (trimmed.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
-            trimmed = trimmed[..^suffix.Length].Trim();
-        return trimmed;
+            trimmed = trimmed[..^suffix.Length];
+        trimmed = Regex.Replace(trimmed, @"^\([0-9]{1,3}\+?\) ", "").Trim();
+        return trimmed.Equals("YouTube", StringComparison.OrdinalIgnoreCase) ? string.Empty : trimmed;
     }
 
     internal void RetargetInPlace(
@@ -407,6 +414,8 @@ public partial class PlayerWindow : Window
         bool topmost, PlacementData? bounds, PopoutPresentation presentation)
     {
         if (_closing) return;
+        var pinChanged = Topmost != topmost;
+        var viewChanged = presentation != _presentation;
         Topmost = topmost;
         SeedToggleChecked(PinToggle, topmost);
         UpdatePinAffordance(topmost);
@@ -421,7 +430,9 @@ public partial class PlayerWindow : Window
             WindowPlacementService.Restore(this, safeBounds);
             ApplyCornerModeToHwnd(forceRegionRefresh: true, applyDwmAttributes: false);
         }
-        if (presentation != _presentation) _ = SetPresentationAsync(presentation);
+        // The view is in place as soon as the call returns; only the page work is awaited.
+        if (viewChanged) _ = SetPresentationAsync(presentation, announce: false);
+        if (pinChanged || viewChanged) ViewOrPinChanged?.Invoke(this, EventArgs.Empty);
         RetargetTo(target, profileSelection: true);
     }
 
@@ -624,11 +635,13 @@ public partial class PlayerWindow : Window
         _ = SetPresentationAsync(next);
     }
 
-    internal async Task SetPresentationAsync(PopoutPresentation next)
+    internal async Task SetPresentationAsync(PopoutPresentation next, bool announce = true)
     {
         if (_closing) return;
+        var viewChanged = _presentation != next;
         _presentation = next;
         UpdatePresentationAffordance();
+        if (viewChanged && announce) ViewOrPinChanged?.Invoke(this, EventArgs.Empty);
 
         if (next == PopoutPresentation.Standard)
         {
@@ -678,7 +691,7 @@ public partial class PlayerWindow : Window
     {
         var isFocused = _presentation == PopoutPresentation.Focused;
         SeedToggleChecked(PresentationToggle, isFocused);
-        var label = isFocused ? "Switch to Standard view" : "Switch to Focused overlay";
+        var label = isFocused ? "Switch to Standard view" : "Switch to Focused view";
         PresentationToggle.ToolTip = label;
         System.Windows.Automation.AutomationProperties.SetName(PresentationToggle, label);
     }
@@ -868,6 +881,7 @@ public partial class PlayerWindow : Window
         Topmost = pinned;
         UpdatePinAffordance(pinned);
         RefreshFocusedSurfaceAppearance();
+        ViewOrPinChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void UpdatePinAffordance(bool pinned)
@@ -877,7 +891,43 @@ public partial class PlayerWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(PinToggle, action);
     }
 
+    private void SaveProfileButton_Click(object sender, RoutedEventArgs e) =>
+        SaveProfileRequested?.Invoke(this, EventArgs.Empty);
+
+    private void SettingsButton_Click(object sender, RoutedEventArgs e) =>
+        SettingsRequested?.Invoke(this, EventArgs.Empty);
+
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void ChromeStrip_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged) FitStripButtons(e.NewSize.Width);
+    }
+
+    /// <summary>
+    /// Keep the title at least <see cref="StripTitleMinWidth"/> wide: Save and Settings go first,
+    /// then the Fade eye. View, Pin, Expand and Close always stay.
+    /// </summary>
+    private void FitStripButtons(double stripWidth)
+    {
+        if (stripWidth <= 0) return;
+        // Beside the title: the handle's margins, the accent rail with its gap, and the resize band.
+        const double titleChrome = 12 + 4 + 8 + 8;
+        var room = stripWidth - titleChrome - ChromeButtons.Margin.Right - StripTitleMinWidth;
+        var button = PinToggle.Width;
+        ShowStripButtons(room >= 7 * button, SaveProfileButton, SettingsButton);
+        ShowStripButtons(room >= 5 * button, FadeToggle);
+    }
+
+    private void ShowStripButtons(bool show, params ButtonBase[] buttons)
+    {
+        foreach (var button in buttons)
+        {
+            // A focused button must hand focus on, or the keyboard is left on something invisible.
+            if (!show && button.IsKeyboardFocused) Keyboard.Focus(PresentationToggle);
+            button.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
 
     private void ChromeStrip_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
@@ -924,12 +974,12 @@ public partial class PlayerWindow : Window
         RefreshFocusedSurfaceAppearance();
     }
 
-    /// <summary>Keep glyph and tooltip truthful in both states; the UIA name stays state-neutral
+    /// <summary>Keep icon and tooltip truthful in both states; the UIA name stays state-neutral
     /// ("Expand or restore popout", XamlInvariantTests pins it).</summary>
     private void UpdateExpandAffordance()
     {
         var maximized = WindowState == WindowState.Maximized;
-        ExpandButton.Content = maximized ? GlyphRestore : GlyphMaximize;
+        ExpandButton.Content = FindResource(maximized ? "IconRestore" : "IconExpand");
         ExpandButton.ToolTip = maximized ? "Restore popout" : "Expand popout";
     }
 
@@ -955,7 +1005,7 @@ public partial class PlayerWindow : Window
     // is driven directly.
     internal bool HandleEscapeForTests() => TryRestoreFromEscape();
     internal void HandleWindowStateChangedForTests() => HandleWindowStateChanged();
-    internal string ExpandGlyphForTests => (string)ExpandButton.Content;
+    internal Geometry ExpandIconForTests => (Geometry)ExpandButton.Content;
     internal string ExpandToolTipForTests => (string)ExpandButton.ToolTip;
 
     // --- Controls fade (spec 7.1) ---
