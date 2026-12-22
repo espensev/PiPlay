@@ -353,7 +353,7 @@ public static class ThemeColors
         var hud = at50.PopoutHudBackground;
         var hudTint = Wash(hud, accent, hud, PopoutHudTintContrastCeiling, SurfaceSpreadLimit);
         var hudEnd = Wash(hud, accent, hud, PopoutHudContrastCeiling, SurfaceSpreadLimit);
-        // Fields and buttons: a shade of the surface they stand on, as dark as that was.
+        // Fields and buttons: a shade of the surface they stand on, as dark as that is without the accent.
         var field = MixTowardContrast(surface, Colors.Black, surface, ShellBaseContrastCeiling);
 
         static Color At(double step, Color from, Color to) => Mix(from, to, step / 50.0);
@@ -444,18 +444,18 @@ public sealed record DerivedAccentSet(
     /// <summary>The popout's 1px identity edge: Border alpha-scaled by the dial; transparent at 0. It touches the
     /// video, so it keeps the Border tone of 50 above that.</summary>
     Color PopoutEdge,
-    /// <summary>SurfaceBase as PiPlay's own surfaces wear it: the far end of the title bar, the line below it, the
+    /// <summary>SurfaceBase as PiPlay's own surfaces wear it: the far end of the title bar, the notice below it, the
     /// card while the video is in the Popout, the head of Settings.</summary>
     Color ShellBase,
     /// <summary>SurfaceRaised for the fields and buttons on those surfaces.</summary>
     Color ShellRaised,
-    /// <summary>SurfaceHover for the buttons on those surfaces.</summary>
+    /// <summary>SurfaceHover for the buttons on those surfaces and on the Popout's top bar.</summary>
     Color ShellHover,
     /// <summary>BorderSubtle for the lines around and below those surfaces.</summary>
     Color ShellEdge,
-    /// <summary>TextSecondary on the title bar: 4.5:1 on its lightest point.</summary>
+    /// <summary>TextSecondary on the title bar: 4.5:1 on a hovered button too.</summary>
     Color ShellText,
-    /// <summary>AccentPrimary as the edge of a control on the title bar: 3:1 wherever it stands.</summary>
+    /// <summary>AccentPrimary as a rail, an edge or a marked icon: 3:1 on a hovered button too.</summary>
     Color ShellMark,
     /// <summary>The start of the Popout's top bar. The same as its end up to intensity 50.</summary>
     Color PopoutHudTint,
