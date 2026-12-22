@@ -169,9 +169,9 @@
         <RowDefinition Height="Auto" />
       </Grid.RowDefinitions>
 
-      <Border Grid.Row="0" Background="{DynamicResource AccentShellBase}"
-              BorderBrush="{DynamicResource AccentShellEdge}" BorderThickness="0,0,0,1" UseLayoutRounding="True">
-        <StackPanel UseLayoutRounding="False">
+      <controls:SharpBorder Grid.Row="0" Background="{DynamicResource AccentShellBase}"
+              BorderBrush="{DynamicResource AccentShellEdge}" BorderThickness="0,0,0,1">
+        <StackPanel>
           <!-- Title bar (drag to move; close button) -->
           <Grid Background="Transparent" Height="42" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
             <TextBlock Text="Settings" Margin="16,0" VerticalAlignment="Center"
@@ -198,7 +198,7 @@
                                 AutomationProperties.Name="Privacy" />
           </controls:TabStrip>
         </StackPanel>
-      </Border>
+      </controls:SharpBorder>
 
       <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto"
                     HorizontalScrollBarVisibility="Disabled" CanContentScroll="False"
@@ -442,10 +442,9 @@
       </ScrollViewer>
 
       <!-- Outside SettingsScroll so it stays reachable at any scroll position. -->
-      <Border Grid.Row="2" Background="{DynamicResource SurfaceBase}"
-              BorderBrush="{DynamicResource AccentShellEdge}" BorderThickness="0,1,0,0" Padding="20,12"
-              UseLayoutRounding="True">
-        <DockPanel LastChildFill="False" UseLayoutRounding="False">
+      <controls:SharpBorder Grid.Row="2" Background="{DynamicResource SurfaceBase}"
+              BorderBrush="{DynamicResource AccentShellEdge}" BorderThickness="0,1,0,0" Padding="20,12">
+        <DockPanel LastChildFill="False">
           <Button x:Name="ResetPresetDefaultsButton" DockPanel.Dock="Left" Style="{StaticResource QuietButton}"
                   Margin="-6,0,0,0" Content="Reset to theme defaults" Click="ResetPresetDefaultsButton_Click"
                   ToolTip="Resets accent, intensity, corners, hide delay, top-bar auto-hide and opacity to the selected theme's defaults"
@@ -463,7 +462,7 @@
                     ToolTip="Close Settings and undo your changes" />
           </StackPanel>
         </DockPanel>
-      </Border>
+      </controls:SharpBorder>
 
     </Grid>
   </Border>

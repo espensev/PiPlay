@@ -168,9 +168,9 @@
 
   <!-- Active-profile identity edge (docs/Theme_Preset_Differences.md): a 1px alpha-scaled accent line around
        the player; fully transparent at accent intensity 0. -->
-  <Border x:Name="PopoutEdgeBorder" BorderBrush="{DynamicResource PopoutAccentEdge}"
-          BorderThickness="1" UseLayoutRounding="True">
-  <Grid UseLayoutRounding="False">
+  <controls:SharpBorder x:Name="PopoutEdgeBorder" BorderBrush="{DynamicResource PopoutAccentEdge}"
+                        BorderThickness="1">
+  <Grid>
     <Grid.RowDefinitions>
       <!-- Auto, not a fixed 44: strip auto-hide collapses the strip element, and the row must
            give the height back so the video actually fills the window (spec 7.2). -->
@@ -182,7 +182,7 @@
     <!-- Chrome strip: obsidian hover HUD + drag handle + the window buttons, in the order the Focused
          overlay shows them. A narrow strip drops buttons so the title stays readable (code-behind).
          The strip and its buttons (30) are the same in every theme: density is for the Source and Settings. -->
-    <Border x:Name="ChromeStrip" Grid.Row="0" Height="38" UseLayoutRounding="True"
+    <controls:SharpBorder x:Name="ChromeStrip" Grid.Row="0" Height="38"
             BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1"
             MouseLeftButtonDown="ChromeStrip_MouseLeftButtonDown"
             MouseLeave="ChromeStrip_MouseLeave"
@@ -198,7 +198,7 @@
           <GradientStop Color="{DynamicResource PopoutHudBackgroundColor}" Offset="0.50" />
         </LinearGradientBrush>
       </Border.Background>
-      <Grid UseLayoutRounding="False">
+      <Grid>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />
           <ColumnDefinition Width="Auto" />
@@ -264,11 +264,12 @@
                   Content="{StaticResource IconClose}" />
         </StackPanel>
       </Grid>
-    </Border>
+    </controls:SharpBorder>
 
     <!-- One line about something that does not work here (spec 15.4). It has its own row, because nothing
          can be drawn over the browser. The bar stays with it. -->
-    <Border x:Name="PopoutNotice" Grid.Row="1" Visibility="Collapsed" Background="{DynamicResource SurfaceBase}"
+    <controls:SharpBorder x:Name="PopoutNotice" Grid.Row="1" Visibility="Collapsed"
+            Background="{DynamicResource SurfaceBase}"
             BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1">
       <DockPanel Margin="12,0">
         <Button x:Name="PopoutNoticeButton" DockPanel.Dock="Right" Style="{StaticResource DarkButton}" Content="Reload"
@@ -277,7 +278,7 @@
                    TextWrapping="Wrap" Foreground="{DynamicResource TextPrimary}"
                    AutomationProperties.LiveSetting="Polite" />
       </DockPanel>
-    </Border>
+    </controls:SharpBorder>
 
     <!-- Resize inset band (spec 16.3): the WebView2 child HWND swallows
          WM_NCHITTEST, so the top-level window must own the edge pixels for the resize subclass to
@@ -298,5 +299,5 @@
       </wv2:WebView2.Style>
     </wv2:WebView2>
   </Grid>
-  </Border>
+  </controls:SharpBorder>
 </Window>

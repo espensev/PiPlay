@@ -219,7 +219,7 @@ An unhandled dispatcher exception is logged and recovered from behind at most on
 
 ### 16.1 Size and DPI
 
-Keep `UseLayoutRounding=False` and `AllowsTransparency=False` on top-level windows.
+Keep `UseLayoutRounding=False` and `AllowsTransparency=False` on top-level windows. Draw the lines between their parts with `SharpBorder`. It covers whole pixels at every display scale, also when a window comes to a screen with another one. (`ThemeDensityTests`.)
 
 ### 16.2 Dragging
 
