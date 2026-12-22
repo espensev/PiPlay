@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
@@ -22,9 +21,9 @@ public class SourcePlaybackTests : IDisposable
     /// <summary>The main window with a video in it, playing.</summary>
     private sealed class Source
     {
-        private readonly StandInPage _page = new();
+        private readonly StandInPage _browser = new();
 
-        public Source(string? address = null)
+        public Source(string? address = null, string inPlayer = A, int at = 60)
         {
             // A video that comes back shows a hidden main window, and that one starts its browser first.
             (Window.Left, Window.Top) = (-30000, -30000);
@@ -33,57 +32,55 @@ public class SourcePlaybackTests : IDisposable
 
             App.SharedWebViewEnvironment.EnvironmentForTests =
                 (CoreWebView2Environment)RuntimeHelpers.GetUninitializedObject(typeof(CoreWebView2Environment));
-            _page.OpenIn(Window.Browser);
-            _page.Answer = Answer;
+            _browser.OpenIn(Window.Browser);
+            _browser.Answer = Answer;
+            _browser.Opens = uri => PageIsNow(uri, $"page.load('{uri}', '{A}', {StartIn(uri)})");
             Window.SetBrowserReadyForTests(true);
             Window.ShowPopout = popout => Popout = popout;
             Window.SayNotPoppedOut = (_, why) => Said.Add(why);
-            Address = address ?? Watch(A);
+            Page = new YouTubePage(address ?? Watch(A), inPlayer, at);
+            PageIsNow(address ?? Watch(A));
         }
 
         public MainWindow Window { get; } = new(new AppSettings())
         {
             WindowStartupLocation = WindowStartupLocation.Manual, ShowActivated = false, ShowInTaskbar = false,
+            LateSeekInterval = TimeSpan.FromMilliseconds(15),
         };
 
+        public YouTubePage Page { get; }
         public PlayerWindow? Popout { get; private set; }
         public List<string> Said { get; } = [];
+        public bool Muted => _browser.Muted;
 
-        public string Address
+        /// <summary>The page shows another address. The browser tells the main window.</summary>
+        public void PageIsNow(string address, string? because = null)
         {
-            get => _page.Address;
-            set => Window.SourceAddressChangedForTests(_page.Address = value);
+            if (because is not null) Page.Does(because);
+            Window.SourceAddressChangedForTests(_browser.Address = address);
         }
 
-        public string InPlayer { get; set; } = A;
-        public int At { get; set; } = 60;
-        public bool Paused { get; set; }
-        public bool AdShows { get; set; }
-        public bool Muted => _page.Muted;
-
         /// <summary>The script that the page is slow to answer. PiPlay runs one at a time.</summary>
-        public string? SlowWith { get; set; }
-        public void AnswerNow() => _page.AnswerNow();
+        public Func<string, bool> SlowWith { get; set; } = _ => false;
+        public void AnswerNow() => _browser.AnswerNow();
 
-        /// <summary>What PiPlay ran in the page, and whether the page was silent by then.</summary>
+        /// <summary>Happens once, after PiPlay's next look and before it acts on it.</summary>
+        public Action? AfterLook { get; set; }
+
+        /// <summary>The scripts that changed something, and whether the browser was silent by then.</summary>
         public List<(string Script, bool Silent)> Ran { get; } = [];
 
         private string? Answer(string script)
         {
-            if (script == SlowWith) return null;
-            if (script == YouTubeDomBridge.ReadStateScript)
+            if (SlowWith(script)) return null;
+            var answer = Page.Run(script);
+            if (!IsLook(script)) Ran.Add((script, _browser.Muted));
+            else if (AfterLook is { } then)
             {
-                return JsonSerializer.Serialize(new
-                {
-                    documentUrl = Address, videoId = InPlayer, currentTime = At, paused = Paused, hasPlayed = true,
-                    duration = 635, volume = 0.4, muted = false, playbackRate = AdShows ? (double?)null : 1,
-                });
+                AfterLook = null;
+                then();
             }
-
-            Ran.Add((script, _page.Muted));
-            return script == YouTubeDomBridge.SuppressPlaybackScript ? "true"
-                : !script.Contains("return mayRetime;") ? "null"
-                : AdShows ? "false" : "true";
+            return answer;
         }
 
         public void PopOut()
@@ -102,9 +99,9 @@ public class SourcePlaybackTests : IDisposable
         }
 
         /// <summary>The Popout has played on, and closes.</summary>
-        public void BringBack(int at, double rate = 1.5)
+        public void BringBack(int? at, double rate = 1.5, bool paused = false)
         {
-            Popout!.ApplyReturnPlaybackState(new PlayerState(at, Paused: false, 635, 0.4, Muted: false, rate)
+            Popout!.ApplyReturnPlaybackState(new PlayerState(at, paused, 635, 0.4, Muted: false, rate)
             {
                 DocumentUrl = Watch(A),
                 VideoId = A,
@@ -120,17 +117,29 @@ public class SourcePlaybackTests : IDisposable
         {
             var source = new Source(Watch(A) + start);
             source.PopOut();
-            source.AdShows = true;
+            source.Page.Does("(page.ad(true), page.videoTime = 60)");   // the player knows where the video will start
             source.BringBack(at: 200);
-            Assert.Contains(source.Ran, r => r.Script == YouTubeDomBridge.BuildSeekAndPlayScript(200));
-            source.Ran.Clear();
+            Assert.Empty(source.Page.Writes);
+            Assert.False(source.Page.Paused);
             return source;
         }
+
+        public void AdEnds() => Page.Does("page.ad(false)");
+
+        /// <summary>YouTube has loaded nothing of the video yet, and means to start it at that second.</summary>
+        public void Buffers(int start) => Page.Does(
+            $"(page.media.readyState = 1, page.media.paused = false, page.media.played.length = 0, page.values.currentTime = 0, page.videoTime = {start})");
+
+        public void Starts(int at) => Page.Does(
+            $"(page.media.readyState = 4, page.media.played.length = 1, page.values.currentTime = {at}, page.videoTime = undefined)");
+
+        public void Expect(double at, double speed) => Assert.Equal((at, speed), (Page.At, Page.Speed));
     }
 
-    private static string Watch(string id) => $"https://www.youtube.com/watch?v={id}";
+    private static bool IsLook(string script) => script.Contains("documentUrl: location.href");
+    private static string StartIn(string uri) => uri.Split("t=") is [_, var start] ? start.TrimEnd('s') : "0";
 
-    private static readonly (string Script, bool Silent) SetsThePosition = (YouTubeDomBridge.BuildRetimeScript(200, 1.5), false);
+    private static string Watch(string id) => $"https://www.youtube.com/watch?v={id}";
 
     [Fact]
     public void The_Source_is_silent_from_before_the_pop_out_until_the_Popout_closes() => StaTestThread.Invoke(() =>
@@ -142,11 +151,26 @@ public class SourcePlaybackTests : IDisposable
         Assert.Equal($"{Watch(A)}&t=60s", source.Popout!.CurrentUrlForTests);
         Assert.Equal((YouTubeDomBridge.SuppressPlaybackScript, true), source.Ran[^1]);
         Assert.True(source.Muted);
+        Assert.True(source.Page.Paused);
 
         source.BringBack(at: 200);
 
         Assert.False(source.Muted);
-        Assert.Equal((YouTubeDomBridge.BuildSeekAndPlayScript(200), false), source.Ran[^1]);
+        Assert.False(source.Page.Paused);
+        source.Expect(200, 1.5);
+        Assert.Equal("false", source.Page.Does("page.media.muted"));
+    });
+
+    [Fact]
+    public void A_video_that_was_paused_in_the_Popout_comes_back_paused() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.PopOut();
+
+        source.BringBack(at: 200, paused: true);
+
+        Assert.True(source.Page.Paused);
+        source.Expect(200, 1.5);
     });
 
     [Fact]
@@ -157,13 +181,15 @@ public class SourcePlaybackTests : IDisposable
         source.FailToPopOut();
 
         Assert.False(source.Muted);
-        Assert.Contains("v.play()", source.Ran[^1].Script);
+        Assert.False(source.Page.Paused);
+        Assert.Empty(source.Page.Writes);   // PiPlay had not touched time or speed
     });
 
     [Fact]
     public void A_video_that_was_just_picked_plays_although_the_one_before_is_paused() => StaTestThread.Invoke(() =>
     {
-        var source = new Source { InPlayer = B, Paused = true };   // the player has not followed yet
+        var source = new Source(inPlayer: B);   // the player has not followed yet
+        source.Page.Does("page.media.paused = true");
 
         source.PopOut();
 
@@ -175,7 +201,7 @@ public class SourcePlaybackTests : IDisposable
     [Fact]
     public void Where_the_address_names_no_video_the_player_does() => StaTestThread.Invoke(() =>
     {
-        var source = new Source("https://music.youtube.com/explore") { InPlayer = B };
+        var source = new Source("https://music.youtube.com/explore", inPlayer: B);
 
         source.PopOut();
 
@@ -188,7 +214,7 @@ public class SourcePlaybackTests : IDisposable
     public void A_player_that_keeps_to_another_name_for_ten_seconds_plays_that_video(int seconds, string start) =>
         StaTestThread.Invoke(() =>
         {
-            var source = new Source($"https://music.youtube.com/watch?v={A}") { InPlayer = B };
+            var source = new Source($"https://music.youtube.com/watch?v={A}", inPlayer: B);
             source.Window.SourceAddressSinceForTests -= seconds * 1000;
 
             source.PopOut();
@@ -197,17 +223,31 @@ public class SourcePlaybackTests : IDisposable
         });
 
     [Fact]
+    public void A_player_with_another_name_for_the_same_video_gets_the_position_too() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source($"https://music.youtube.com/watch?v={A}", inPlayer: B);
+        source.Window.SourceAddressSinceForTests -= 11_000;
+        source.PopOut();
+
+        source.BringBack(at: 200);
+
+        source.Expect(200, 1.5);
+    });
+
+    [Fact]
     public void A_position_waits_for_the_end_of_an_ad_and_is_set_once() => StaTestThread.Invoke(() =>
     {
         var source = Source.WithAPositionThatWaits();
-        StaTestThread.PumpFor(400);
-        Assert.All(source.Ran, r => Assert.Equal(SetsThePosition, r));   // the page itself refuses it
+        StaTestThread.PumpFor(150);
+        Assert.Empty(source.Page.Writes);
 
-        source.Ran.Clear();
-        source.AdShows = false;
-        StaTestThread.PumpFor(800);
+        source.AdEnds();
+        StaTestThread.PumpFor(150);
 
-        Assert.Equal(SetsThePosition, Assert.Single(source.Ran));
+        source.Expect(200, 1.5);
+        Assert.Equal(2, source.Page.Writes.Length);
+        Assert.Equal("true", source.Page.Does("page.window.__piplayWait === undefined"));   // and nothing is left behind
+        Assert.Equal("0", source.Page.Does("page.window.listeners.length + page.document.listeners.length"));
     });
 
     [Fact]
@@ -218,9 +258,9 @@ public class SourcePlaybackTests : IDisposable
         source.PopOut();
 
         Assert.Equal($"{Watch(A)}&t=200s", source.Popout!.CurrentUrlForTests);
-        source.AdShows = false;
-        StaTestThread.PumpFor(400);
-        Assert.DoesNotContain(source.Ran, r => r.Script == SetsThePosition.Script && r.Silent);
+        source.AdEnds();
+        StaTestThread.PumpFor(150);
+        Assert.Empty(source.Page.Writes);
     });
 
     [Fact]
@@ -229,32 +269,167 @@ public class SourcePlaybackTests : IDisposable
         var source = Source.WithAPositionThatWaits();
 
         source.FailToPopOut();
-        source.Ran.Clear();
-        source.AdShows = false;
-        StaTestThread.PumpFor(400);
+        source.AdEnds();
+        StaTestThread.PumpFor(150);
 
-        Assert.Equal(SetsThePosition, Assert.Single(source.Ran));
+        source.Expect(200, 1.5);
     });
 
     [Fact]
     public void A_look_that_ends_after_the_pop_out_sets_nothing_any_more() => StaTestThread.Invoke(() =>
     {
         var source = Source.WithAPositionThatWaits();
-        source.SlowWith = YouTubeDomBridge.SuppressPlaybackScript;
+        source.SlowWith = script => script == YouTubeDomBridge.SuppressPlaybackScript;
         var launch = source.Window.StartVideoPopoutForTests();
-        StaTestThread.PumpFor(400);   // the next look queues behind the launch
+        StaTestThread.PumpFor(150);   // the next look queues behind the launch
 
-        source.SlowWith = YouTubeDomBridge.ReadStateScript;
+        source.SlowWith = IsLook;
         source.AnswerNow();
         StaTestThread.PumpFor(100);
         Assert.True(launch.IsCompletedSuccessfully);
         Assert.NotNull(source.Popout);
 
-        (source.SlowWith, source.AdShows) = (null, false);
+        source.SlowWith = _ => false;
+        source.AdEnds();
         source.AnswerNow();
         StaTestThread.PumpFor(100);
 
-        Assert.DoesNotContain(source.Ran, r => r.Script == SetsThePosition.Script && r.Silent);
+        Assert.Empty(source.Page.Writes);
+    });
+
+    // --- Between a look and the write that rests on it, anything can happen ---
+
+    [Fact]
+    public void Another_video_that_loads_while_PiPlay_looks_gets_neither_time_nor_speed() => StaTestThread.Invoke(() =>
+    {
+        var source = Source.WithAPositionThatWaits();
+        source.AdEnds();
+
+        source.AfterLook = () => source.PageIsNow(Watch(B), $"(page.address = '{Watch(B)}', page.setVideo('{B}', 12))");
+        StaTestThread.PumpFor(150);
+
+        source.Expect(12, 1);
+        Assert.Empty(source.Page.Writes);
+    });
+
+    [Fact]
+    public void The_video_before_which_the_player_still_holds_gets_neither_and_the_next_one_does() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.PopOut();
+        source.Page.Does($"page.setVideo('{B}', 12)");   // the address names A already
+
+        source.BringBack(at: 200);
+        StaTestThread.PumpFor(150);
+        source.Expect(12, 1);
+
+        source.Page.Does($"page.setVideo('{A}', 0)");
+        StaTestThread.PumpFor(150);
+        source.Expect(200, 1.5);
+    });
+
+    [Theory]
+    [InlineData("the player", $"page.setVideo('{B}', 12)", 12)]
+    [InlineData("the document", $"page.load('https://www.youtube.com/watch?v={A}', '{A}', 0)", 200)]   // it is looked at anew
+    [InlineData("a press on the bar", "(page.press(['.ytp-progress-bar-container']), page.values.currentTime = 61)", 61)]
+    public void A_write_asks_the_page_again(string changes, string because, int stands) => StaTestThread.Invoke(() =>
+    {
+        _ = changes;
+        var source = Source.WithAPositionThatWaits();
+        source.AdEnds();
+        source.Ran.Clear();
+
+        source.AfterLook = () => source.Page.Does(because);
+        StaTestThread.PumpFor(150);
+
+        Assert.Equal(stands, source.Page.At);
+    });
+
+    // --- What someone does last counts ---
+
+    [Theory]
+    [InlineData("the bar", "page.press(['.ytp-progress-bar-container'])")]
+    [InlineData("a key", "page.key('5')")]
+    [InlineData("a time in the description", "page.press(['a[href]'], { target: { href: '/watch?v=AAAAAAAAAAA&t=300s' } })")]
+    public void A_time_picked_while_the_video_buffers_stays(string with, string press) => StaTestThread.Invoke(() =>
+    {
+        _ = with;
+        var source = Source.WithAPositionThatWaits();
+        source.Buffers(start: 60);
+        source.AdEnds();
+        StaTestThread.PumpFor(150);
+        Assert.Empty(source.Page.Writes);
+
+        source.Page.Does(press);
+        source.Starts(at: 61);   // so near that the numbers alone say nothing
+        StaTestThread.PumpFor(150);
+
+        source.Expect(61, 1.5);   // the speed is still the video's
+    });
+
+    [Fact]
+    public void A_jump_while_the_video_buffers_is_a_pick_however_it_was_made() => StaTestThread.Invoke(() =>
+    {
+        var source = Source.WithAPositionThatWaits();
+        source.Buffers(start: 60);
+        source.AdEnds();
+        StaTestThread.PumpFor(150);
+
+        source.Buffers(start: 300);   // a keyboard's media key, say
+        StaTestThread.PumpFor(150);
+        source.Starts(at: 300);
+        StaTestThread.PumpFor(150);
+
+        source.Expect(300, 1.5);
+    });
+
+    [Fact]
+    public void YouTubes_own_start_is_no_pick() => StaTestThread.Invoke(() =>
+    {
+        var source = Source.WithAPositionThatWaits("&t=60s");
+        source.Buffers(start: 60);
+        source.AdEnds();
+        StaTestThread.PumpFor(150);
+
+        source.Starts(at: 60);
+        StaTestThread.PumpFor(150);
+
+        source.Expect(200, 1.5);
+    });
+
+    [Theory]
+    [InlineData("page.press(['.ytp-progress-bar-container'])")]   // YouTube's bar does nothing during an ad
+    [InlineData("page.key('ArrowRight')")]
+    [InlineData("page.press(['.ytp-ad-skip-button'])")]
+    [InlineData("page.press(['a[href]'], { target: { href: '/watch?v=BBBBBBBBBBB' } })")]
+    [InlineData("page.input('pointerdown', ['.ytp-progress-bar-container'], { isTrusted: false })")]
+    [InlineData("page.input('keydown', ['input'], { key: '5' })")]
+    public void Other_presses_leave_the_position_waiting(string press) => StaTestThread.Invoke(() =>
+    {
+        var source = Source.WithAPositionThatWaits();
+
+        source.Page.Does(press);
+        source.AdEnds();
+        StaTestThread.PumpFor(150);
+
+        source.Expect(200, 1.5);
+    });
+
+    [Theory]
+    [InlineData("page.pickSpeed(2)", 2)]
+    [InlineData("page.youTubeSetsSpeed(2)", 1.5)]   // YouTube remembers a speed for the next video
+    public void A_speed_that_someone_picks_stays(string how, double speed) => StaTestThread.Invoke(() =>
+    {
+        var source = Source.WithAPositionThatWaits();
+        source.Buffers(start: 60);
+        source.AdEnds();
+        StaTestThread.PumpFor(150);
+
+        source.Page.Does(how);
+        source.Starts(at: 60);
+        StaTestThread.PumpFor(150);
+
+        source.Expect(200, speed);
     });
 
     [Theory]
@@ -268,10 +443,10 @@ public class SourcePlaybackTests : IDisposable
         if (!asNewWindow) source.Window.NavigateTo(Watch(A) + opened);
         else typeof(MainWindow).GetMethod("Core_NewWindowRequested", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(source.Window, [null, StandIn.Under<CoreWebView2NewWindowRequestedEventArgs>((member, _) => member == "get_uri" ? Watch(A) + opened : null)]);
-        source.AdShows = false;
-        StaTestThread.PumpFor(400);
+        StaTestThread.PumpFor(150);
 
-        Assert.Empty(source.Ran);
+        Assert.Equal(int.Parse(StartIn(opened)), source.Page.At);
+        Assert.Empty(source.Page.Writes);
     });
 
     [Fact]
@@ -280,10 +455,9 @@ public class SourcePlaybackTests : IDisposable
         var source = Source.WithAPositionThatWaits();
 
         source.Window.NavigateTo(Watch(A));
-        source.AdShows = false;
-        StaTestThread.PumpFor(400);
+        StaTestThread.PumpFor(150);
 
-        Assert.Equal(SetsThePosition, Assert.Single(source.Ran));
+        source.Expect(200, 1.5);
     });
 
     [Fact]
@@ -292,10 +466,90 @@ public class SourcePlaybackTests : IDisposable
         var source = Source.WithAPositionThatWaits();
 
         source.Window.NavigateTo("https://example.org/");   // the page itself stays
-        source.AdShows = false;
-        StaTestThread.PumpFor(400);
+        source.PageIsNow(Watch(A), $"(page.load('{Watch(A)}', '{A}', 60))");
+        StaTestThread.PumpFor(150);
 
-        Assert.Equal(SetsThePosition, Assert.Single(source.Ran));
+        source.Expect(200, 1.5);
+    });
+
+    // --- Whether it could be written, whether that worked, and where the video stands then ---
+
+    [Theory]
+    [InlineData("throws")]
+    [InlineData("ignores")]
+    public void A_page_that_does_not_take_the_values_is_asked_again(string how) => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.PopOut();
+        source.Page.Does($"page.refuses = '{how}'");
+
+        source.BringBack(at: 200);
+        source.Expect(60, 1);
+        source.Page.Does("page.refuses = null");
+        StaTestThread.PumpFor(150);
+
+        source.Expect(200, 1.5);
+    });
+
+    [Theory]
+    [InlineData("throws")]
+    [InlineData("ignores")]
+    public void It_is_not_asked_for_ever(string how) => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.PopOut();
+        source.Page.Does($"page.refuses = '{how}'");
+
+        source.BringBack(at: 200);
+        StaTestThread.PumpFor(250);
+
+        Assert.Equal(6, source.Page.Writes.Length);   // three times, both values
+        Assert.False(source.Page.Paused);             // the video plays on where it is
+    });
+
+    [Fact]
+    public void A_place_that_YouTube_takes_back_is_set_again() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.PopOut();
+        source.BringBack(at: 200);
+
+        source.Page.Does("page.values.currentTime = 60");
+        StaTestThread.PumpFor(150);
+
+        source.Expect(200, 1.5);
+    });
+
+    [Fact]
+    public void A_place_that_the_page_cannot_play_is_the_nearest_one_and_no_failure() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.PopOut();
+        source.Page.Does("(page.media.seekable.end = () => 150, page.media.duration = Infinity)");   // a live stream
+
+        source.BringBack(at: 200);
+        source.Page.Does("page.values.currentTime = 150");
+        StaTestThread.PumpFor(150);
+
+        Assert.Equal(2, source.Page.Writes.Length);
+    });
+
+    // --- A speed can wait without a time ---
+
+    [Fact]
+    public void A_known_speed_waits_even_if_nobody_knows_the_time() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.PopOut();
+        source.Page.Does("page.ad(true)");
+        source.BringBack(at: null);
+        Assert.Empty(source.Page.Writes);
+
+        source.AdEnds();
+        StaTestThread.PumpFor(150);
+
+        source.Expect(60, 1.5);
+        Assert.Single(source.Page.Writes);
     });
 
     public void Dispose() => StaTestThread.Invoke(() =>

@@ -640,44 +640,40 @@ public partial class MainWindow : Window
     private async Task ApplyReturnedPlaybackStateAsync(CoreWebView2 core, PlayerReturnState state)
     {
         if (!IsPendingReturnReplayCurrent(state)) return;
-        await YouTubeDomBridge.ApplyPlaybackSettingsAsync(core, state.Volume, state.Muted, state.PlaybackRate);
+        await YouTubeDomBridge.ApplySoundAsync(core, state.Volume, state.Muted);
         if (!IsPendingReturnReplayCurrent(state)) return;
-
-        switch (state.Paused)
-        {
-            case true when state.LastKnownSeconds is not null:
-                await SeekSourceAsync(core, state.VideoId, state.LastKnownSeconds.Value, state.PlaybackRate, play: false);
-                break;
-            case true:
-                await YouTubeDomBridge.PauseAsync(core);
-                break;
-            case false or null when state.LastKnownSeconds is not null:
-                await SeekSourceAsync(core, state.VideoId, state.LastKnownSeconds.Value, state.PlaybackRate, play: true);
-                break;
-            default:
-                await YouTubeDomBridge.PlayAsync(core);
-                break;
-        }
+        await RestoreSourceAsync(core, state.VideoId, state.LastKnownSeconds, state.PlaybackRate, play: state.Paused != true);
     }
 
-    // --- A position the Source cannot take yet (spec 14) ---
+    // --- The position and speed of a returned video (spec 14) ---
 
     private LateSeek? _lateSeek;
     private System.Windows.Threading.DispatcherTimer? _lateSeekTimer;
     private bool _lateSeekTickInProgress;
+    internal TimeSpan LateSeekInterval { get; init; } = TimeSpan.FromMilliseconds(250);   // tests look more often
 
-    private async Task SeekSourceAsync(CoreWebView2 core, string? videoId, int seconds, double? playbackRate, bool play)
+    /// <param name="play">Null leaves it as it is.</param>
+    private async Task RestoreSourceAsync(CoreWebView2 core, string? videoId, int? seconds, double? playbackRate, bool? play)
     {
-        var taken = play
-            ? await YouTubeDomBridge.SeekAndPlayAsync(core, seconds)
-            : await YouTubeDomBridge.SeekAndPauseAsync(core, seconds);
-        if (taken || videoId is null || !IsSourceWindowCurrent) return;
+        ForgetLateSeek();
+        if (videoId is not null && (seconds is not null || playbackRate is not null))
+        {
+            var late = _lateSeek = new LateSeek(videoId, seconds, playbackRate);
+            await LookAsync(core, late);   // before it plays, so that nobody hears the wrong place
+            if (ReferenceEquals(_lateSeek, late)) StartLateSeekTimer();
+        }
 
-        Log.Info("Returned video: an ad is showing or the video has not started yet; the position waits.");
-        _lateSeek = new LateSeek(videoId, seconds, playbackRate);
+        if (!IsSourceWindowCurrent || (videoId is not null
+            && YouTubeUrlHelper.TryParse(core.Source, out var page) && page.VideoId is { } open && open != videoId)) return;
+        if (play == true) await YouTubeDomBridge.PlayAsync(core);
+        else if (play == false) await YouTubeDomBridge.PauseAsync(core);
+    }
+
+    private void StartLateSeekTimer()
+    {
         if (_lateSeekTimer is null)
         {
-            _lateSeekTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+            _lateSeekTimer = new() { Interval = LateSeekInterval };
             _lateSeekTimer.Tick += LateSeekTimer_Tick;
         }
         _lateSeekTimer.Start();
@@ -685,8 +681,11 @@ public partial class MainWindow : Window
 
     private void ForgetLateSeek()
     {
+        var forgotten = _lateSeek;
         _lateSeek = null;
         _lateSeekTimer?.Stop();
+        if (forgotten is not null && IsSourceWindowCurrent && TryGetSourceCore() is { } core)
+            _ = YouTubeDomBridge.EndWaitAsync(core, forgotten.Id);
     }
 
     /// <summary>An address that names a time is somebody's choice, even if the page already has it.</summary>
@@ -697,27 +696,31 @@ public partial class MainWindow : Window
 
     private async void LateSeekTimer_Tick(object? sender, EventArgs e)
     {
-        if (_lateSeekTickInProgress) return;
         if (_lateSeek is not { } late || !IsSourceWindowCurrent || TryGetSourceCore() is not { } core)
         {
             ForgetLateSeek();
             return;
         }
+        await LookAsync(core, late);
+    }
 
+    private async Task LookAsync(CoreWebView2 core, LateSeek late)
+    {
+        if (_lateSeekTickInProgress) return;
         _lateSeekTickInProgress = true;
         try
         {
             var done = await late.TryFinishAsync(core.Source,
-                () => ReadSourceStateAsync(core),
-                (seconds, rate) => ReferenceEquals(_lateSeek, late)
-                    ? YouTubeDomBridge.RetimeAsync(core, seconds, rate)
-                    : Task.FromResult(false));
+                () => ReadSourceStateAsync(core, late),
+                (seen, seconds, rate) => ReferenceEquals(_lateSeek, late)
+                    ? YouTubeDomBridge.RetimeAsync(core, late.Id, seen, seconds, rate)
+                    : Task.FromResult(RetimeResult.NoAnswer));
             if (done && ReferenceEquals(_lateSeek, late)) ForgetLateSeek();
         }
         catch (Exception ex)
         {
             Log.Error("The returned video's position could not be set.", ex);
-            ForgetLateSeek();
+            if (ReferenceEquals(_lateSeek, late)) ForgetLateSeek();
         }
         finally
         {
@@ -763,9 +766,10 @@ public partial class MainWindow : Window
     }
 
     /// <summary>What the Source's page plays, or null when it has no video.</summary>
-    private async Task<PlayerState?> ReadSourceStateAsync(CoreWebView2 core)
+    /// <param name="waiting">The position that waits, if this look is about it.</param>
+    private async Task<PlayerState?> ReadSourceStateAsync(CoreWebView2 core, LateSeek? waiting = null)
     {
-        var state = await YouTubeDomBridge.ReadPlayerStateAsync(core);
+        var state = await YouTubeDomBridge.ReadPlayerStateAsync(core, waiting?.Id);
         return state?.Settle(_sourceAddress, TimeSpan.FromMilliseconds(Environment.TickCount64 - _sourceAddressSince));
     }
 
@@ -2457,7 +2461,7 @@ public partial class MainWindow : Window
             // 1) Read source state; capture timestamp + was-playing + volume/mute/rate BEFORE
             // suppressing (spec 14). The settings are the return fallback if the popout never
             // reports live state, so suppression's mute is always undone on return (Q-1).
-            launchState = await ReadSourceStateAsync(core);
+            launchState = await ReadSourceStateAsync(core, _lateSeek);
             ThrowIfPopoutLaunchOvertaken(core);
             if (_lateSeek is { } late) launchState = late.Correct(launchState);
             _sourceWasPlayingAtPopout = launchState is { Paused: false };
@@ -2661,8 +2665,7 @@ public partial class MainWindow : Window
 
         if (core is not null)
         {
-            await YouTubeDomBridge.ApplyPlaybackSettingsAsync(
-                core, launchState?.Volume, launchState?.Muted, launchState?.PlaybackRate);
+            await YouTubeDomBridge.ApplySoundAsync(core, launchState?.Volume, launchState?.Muted);
             if (_sourceWasPlayingAtPopout) await YouTubeDomBridge.PlayAsync(core);
         }
         return true;
@@ -3065,7 +3068,7 @@ public partial class MainWindow : Window
             state.Paused, state.VideoId, sourceVideo, needsNavigation,
             state.PlaylistId, sourceList);
         LastReturnActionForTests = action;
-        LastSeekScriptForTests = null;
+        LastRestoreForTests = null;
 
         // Arm before any WebView script await: the Auto timer can run as soon as Player_OnClosed
         // clears _player. A seek/play return leaves the original Source video visible; a Navigate
@@ -3083,7 +3086,7 @@ public partial class MainWindow : Window
             _sourceVolumeAtPopout, _sourceMutedAtPopout, _sourcePlaybackRateAtPopout);
         if (action != ReturnAction.Navigate && core is not null)
         {
-            await YouTubeDomBridge.ApplyPlaybackSettingsAsync(core, volume, muted, rate);
+            await YouTubeDomBridge.ApplySoundAsync(core, volume, muted);
             if (!IsSourceWindowCurrent) return;
         }
 
@@ -3101,18 +3104,15 @@ public partial class MainWindow : Window
                     new YouTubeTarget { VideoId = state.VideoId, PlaylistId = state.PlaylistId },
                     state.LastKnownSeconds));
                 break;
-            case ReturnAction.SeekAndPlay:
-                LastSeekScriptForTests = YouTubeDomBridge.BuildSeekAndPlayScript(state.LastKnownSeconds!.Value);
-                if (core is not null)
-                    await SeekSourceAsync(core, returnedSourceVideoId, state.LastKnownSeconds!.Value, rate, play: true);
-                break;
-            case ReturnAction.Seek:
-                LastSeekScriptForTests = YouTubeDomBridge.BuildSeekAndPauseScript(state.LastKnownSeconds!.Value);
-                if (core is not null)
-                    await SeekSourceAsync(core, returnedSourceVideoId, state.LastKnownSeconds!.Value, rate, play: false);
-                break;
-            case ReturnAction.Play when core is not null:
-                await YouTubeDomBridge.PlayAsync(core);
+            default:
+                bool? play = action switch
+                {
+                    ReturnAction.SeekAndPlay or ReturnAction.Play => true,
+                    ReturnAction.Seek => false,
+                    _ => null,
+                };
+                LastRestoreForTests = (state.LastKnownSeconds, play);
+                if (core is not null) await RestoreSourceAsync(core, returnedSourceVideoId, state.LastKnownSeconds, rate, play);
                 break;
         }
     }
@@ -3136,11 +3136,11 @@ public partial class MainWindow : Window
         _sourceMutedAtPopout = sourceMutedAtPopout;
         _sourcePlaybackRateAtPopout = sourcePlaybackRateAtPopout;
         LastReturnActionForTests = null;
-        LastSeekScriptForTests = null;
+        LastRestoreForTests = null;
     }
 
     internal ReturnAction? LastReturnActionForTests { get; private set; }
-    internal string? LastSeekScriptForTests { get; private set; }
+    internal (int? Seconds, bool? Play)? LastRestoreForTests { get; private set; }
     internal string? AutoLastHandledVideoIdForTests => _autoLastHandledVideoId;
     internal PlayerReturnState? PendingReturnReplayForTests => _pendingReturnReplay;
 
