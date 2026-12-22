@@ -4,6 +4,8 @@
 
 - Settings has a new layout: underlined tabs, theme cards that show each theme's corners and see-through level, picture cards for the Standard and Focused views, and a switch for hiding the top bar.
 - Settings has a Cancel button, which does what closing does. Reset to theme defaults moved to the bottom left and no longer shows on the Privacy tab.
+- In Settings, trying another theme and coming back keeps your corners, hide delay, top-bar choice and opacity. Switching used to reset them.
+- A selected card stays readable when the accent is a very pale color of your own.
 - The hide delay can be set while Focused is chosen. It times the Focused view's buttons, but Settings had it greyed out.
 - The Focused overlay shows its controls again. YouTube blocked the way PiPlay added them, so a Focused Popout kept the top bar and offered neither Save as profile nor Settings.
 - Focused overlay controls no longer run off the edge or cover each other in the smallest Popout. Close was cut off there, and Play covered the seek bar.

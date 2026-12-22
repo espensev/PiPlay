@@ -80,6 +80,18 @@ public partial class SettingsWindow : Window
     /// <summary>How far the accent reaches into the chrome (0–100). Committed by Done.</summary>
     internal int AccentIntensity { get; private set; } = ThemeCatalog.DefaultAccentIntensity;
 
+    /// <summary>What a theme card sets besides the accent. A null override follows the theme.</summary>
+    private sealed record ThemeAdjustments(
+        string CornerStyle, string FadeDelayPreset, bool? StripAutoHide, double? ActiveOpacity, double? IdleOpacity)
+    {
+        public static ThemeAdjustments DefaultsOf(ThemePreset preset) =>
+            new(ThemeCatalog.DefaultCornerStyle, preset.DefaultFadeDelayPreset, null, null, null);
+    }
+
+    // Each theme as it was last left. Arrow keys choose a theme as they pass, so passing one and
+    // coming back must not cost the user their adjustments.
+    private readonly Dictionary<string, ThemeAdjustments> _leftThemes = new();
+
     // True from construction until the ctor has seeded the sliders: Slider coerces Value to its
     // Minimum during InitializeComponent, which fires ValueChanged before our values are in.
     private bool _seedingOpacitySliders = true;
@@ -246,8 +258,10 @@ public partial class SettingsWindow : Window
         var clickedPresetId = ThemeCatalog.NormalizeThemeId(((FrameworkElement)sender).Tag as string);
         // A re-click of the already-selected card must not discard the user's overrides.
         if (string.Equals(clickedPresetId, ThemeId, StringComparison.OrdinalIgnoreCase)) return;
+        _leftThemes[ThemeId] = new(
+            CornerStyle, FadeDelayPreset, StripAutoHideOverride, ActiveOpacityOverride, IdleOpacityOverride);
         ThemeId = clickedPresetId;
-        // An explicit preset selection adopts the preset's defaults (docs/Theme_Preset_Differences.md) — fade
+        // A theme not visited yet starts from its own defaults (docs/Theme_Preset_Differences.md) — fade
         // delay, top-bar auto-hide, opacity levels, and theme-owned corners. The controls below
         // can then fine-tune each one; manual changes after this click are overrides. A GLOBAL accent
         // follows the docs/Theme_Preset_Differences.md switch rule (custom values survive). A profile-owned accent is always
@@ -255,24 +269,22 @@ public partial class SettingsWindow : Window
         var preset = ThemeCatalog.PresetFor(ThemeId);
         if (_accentFollowsThemePreset)
             AccentColor = ThemeCatalog.AccentForThemeSwitch(AccentColor, previousPreset, preset);
-        ApplyPresetDefaultsToControls();
+        ApplyToControls(_leftThemes.GetValueOrDefault(ThemeId) ?? ThemeAdjustments.DefaultsOf(preset));
     }
 
     /// <summary>
-    /// Writes the selected preset's defaults into the appearance controls and clears the stored
-    /// overrides, so behavior returns to "follow the preset" and later manual changes register as
-    /// overrides again. The seeding guards wrap the programmatic control updates so they cannot
+    /// Writes a theme's adjustments into the appearance controls. A null override means "follow the
+    /// preset", so later manual changes register as overrides again. The seeding guards wrap the programmatic control updates so they cannot
     /// re-create overrides or re-fire the preview events; the explicit preview invoke still shows
     /// the preset's translucency before close.
     /// </summary>
-    private void ApplyPresetDefaultsToControls()
+    private void ApplyToControls(ThemeAdjustments adjustments)
     {
-        var preset = ThemeCatalog.PresetFor(ThemeId);
-        CornerStyle = ThemeCatalog.DefaultCornerStyle;
-        FadeDelayPreset = preset.DefaultFadeDelayPreset;
-        StripAutoHideOverride = null;
-        ActiveOpacityOverride = null;
-        IdleOpacityOverride = null;
+        CornerStyle = adjustments.CornerStyle;
+        FadeDelayPreset = adjustments.FadeDelayPreset;
+        StripAutoHideOverride = adjustments.StripAutoHide;
+        ActiveOpacityOverride = adjustments.ActiveOpacity;
+        IdleOpacityOverride = adjustments.IdleOpacity;
         _seedingAccentPicker = true;
         AccentPicker.SelectedColor = AccentColor;
         _seedingAccentPicker = false;
@@ -341,7 +353,7 @@ public partial class SettingsWindow : Window
         AccentIntensitySlider.Value = AccentIntensity;
         _seedingAccentIntensity = false;
         UpdateAccentIntensityValueText();
-        ApplyPresetDefaultsToControls();
+        ApplyToControls(ThemeAdjustments.DefaultsOf(preset));
     }
 
     private void PopoutView_Checked(object sender, RoutedEventArgs e)

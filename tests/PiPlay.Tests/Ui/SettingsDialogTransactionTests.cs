@@ -136,6 +136,38 @@ public class SettingsDialogTransactionTests : IDisposable
         });
 
     [Fact]
+    public void Settings_Done_after_trying_another_theme_keeps_the_saved_adjustments() =>
+        StaTestThread.Invoke(() =>
+        {
+            new SettingsService().Save(new AppSettings
+            {
+                Theme = new ThemeSettings
+                {
+                    ThemeId = "sharp-dark", CornerStyle = "round", FadeDelayPreset = "long",
+                    StripAutoHide = false, ActiveWindowOpacity = 0.3,
+                },
+            });
+            var w = new MainWindow();
+            new System.Windows.Interop.WindowInteropHelper(w).EnsureHandle();
+
+            OpenSettingsHidden(w, dialog =>
+            {
+                ((ToggleButton)dialog.FindName("ThemeSoftGlassPreset")!).IsChecked = true;
+                ((ToggleButton)dialog.FindName("ThemeSharpDarkPreset")!).IsChecked = true;
+                ((Button)dialog.FindName("DoneButton")!).RaiseEvent(
+                    new RoutedEventArgs(ButtonBase.ClickEvent));
+            });
+
+            var saved = new SettingsService().Load().Theme;
+            Assert.Equal("sharp-dark", saved.ThemeId);
+            Assert.Equal("round", saved.CornerStyle);
+            Assert.Equal("long", saved.FadeDelayPreset);
+            Assert.False(saved.StripAutoHide);
+            Assert.Equal(0.3, saved.ActiveWindowOpacity);
+            Assert.Null(saved.IdleWindowOpacity);
+        });
+
+    [Fact]
     public void AccentIntensity_slider_movement_previews_once_per_change_and_never_writes_settings() =>
         StaTestThread.Invoke(() =>
         {

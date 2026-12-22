@@ -288,20 +288,28 @@
                          ToolTip="New Popouts show the YouTube page, with PiPlay's top bar above it"
                          AutomationProperties.Name="Standard, The whole YouTube page">
               <StackPanel>
-                <!-- A page: top bar, video with its title, and the list beside it. -->
-                <Grid Height="98" ClipToBounds="True">
-                  <Border Background="{DynamicResource AppBackground}" CornerRadius="{DynamicResource RadiusPanel}" />
-                  <Rectangle Height="9" VerticalAlignment="Top" Fill="{DynamicResource BorderSubtle}" />
+                <!-- A page: top bar, video with its title, and the list beside it. The bar is the top
+                     9 DIP of the page's own fill, so the rounded corners cut it like the page. -->
+                <Grid x:Name="StandardPicture" Height="98">
+                  <Border CornerRadius="{DynamicResource RadiusPanel}">
+                    <Border.Background>
+                      <LinearGradientBrush MappingMode="Absolute" StartPoint="0,0" EndPoint="0,9">
+                        <GradientStop Offset="0" Color="{DynamicResource BorderStrongColor}" />
+                        <GradientStop Offset="1" Color="{DynamicResource BorderStrongColor}" />
+                        <GradientStop Offset="1" Color="{DynamicResource AppBackgroundColor}" />
+                      </LinearGradientBrush>
+                    </Border.Background>
+                  </Border>
                   <Rectangle Width="128" Height="58" Margin="10,16,0,0" HorizontalAlignment="Left"
                              VerticalAlignment="Top" Fill="{DynamicResource AccentPrimary}" Opacity="0.5" />
                   <Rectangle Width="96" Height="4" Margin="10,80,0,0" HorizontalAlignment="Left"
-                             VerticalAlignment="Top" Fill="{DynamicResource BorderStrong}" />
+                             VerticalAlignment="Top" Fill="{DynamicResource SurfaceHover}" />
                   <Rectangle Width="62" Height="4" Margin="10,88,0,0" HorizontalAlignment="Left"
-                             VerticalAlignment="Top" Fill="{DynamicResource BorderSubtle}" />
+                             VerticalAlignment="Top" Fill="{DynamicResource BorderStrong}" />
                   <StackPanel Width="72" Margin="0,16,10,0" HorizontalAlignment="Right">
-                    <Rectangle Height="18" Fill="{DynamicResource BorderSubtle}" />
-                    <Rectangle Height="18" Margin="0,6,0,0" Fill="{DynamicResource BorderSubtle}" />
-                    <Rectangle Height="18" Margin="0,6,0,0" Fill="{DynamicResource BorderSubtle}" />
+                    <Rectangle Height="18" Fill="{DynamicResource BorderStrong}" />
+                    <Rectangle Height="18" Margin="0,6,0,0" Fill="{DynamicResource BorderStrong}" />
+                    <Rectangle Height="18" Margin="0,6,0,0" Fill="{DynamicResource BorderStrong}" />
                   </StackPanel>
                 </Grid>
                 <TextBlock Text="Standard" Style="{StaticResource SectionHeading}" Margin="3,8,3,0" />
@@ -314,7 +322,7 @@
                          AutomationProperties.Name="Focused, Only the video, controls on hover">
               <StackPanel>
                 <!-- The video edge to edge, a plate of buttons and a progress line over it. -->
-                <Grid Height="98" ClipToBounds="True">
+                <Grid x:Name="FocusedPicture" Height="98" ClipToBounds="True">
                   <Border Background="{DynamicResource AppBackground}" CornerRadius="{DynamicResource RadiusPanel}" />
                   <Border Background="{DynamicResource AccentPrimary}" CornerRadius="{DynamicResource RadiusPanel}"
                           Opacity="0.5" />
@@ -428,17 +436,19 @@
                   Margin="-6,0,0,0" Content="Reset to theme defaults" Click="ResetPresetDefaultsButton_Click"
                   ToolTip="Resets accent, intensity, corners, hide delay, top-bar auto-hide and opacity to the selected theme's defaults"
                   AutomationProperties.Name="Reset to theme defaults: accent, intensity, corners, hide delay, top-bar auto-hide and opacity" />
-          <!-- Cancel is what closing does: the preview is undone. -->
-          <Button x:Name="CancelButton" DockPanel.Dock="Right" Style="{StaticResource DarkButton}"
-                  Content="Cancel" MinWidth="84" MinHeight="{DynamicResource DensityControlHeight}"
-                  Margin="8,0,0,0" Click="CloseButton_Click"
-                  ToolTip="Close Settings and undo your changes" />
-          <Button x:Name="DoneButton" DockPanel.Dock="Right" Style="{StaticResource AccentButton}"
-                  Content="Done" MinWidth="84" MinHeight="{DynamicResource DensityControlHeight}"
-                  IsDefault="True" IsEnabled="{Binding IsSelectedReadable, ElementName=AccentPicker}"
-                  Click="DoneButton_Click"
-                  ToolTip="Apply your changes and close Settings"
-                  AutomationProperties.Name="Done" />
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button x:Name="DoneButton" Style="{StaticResource AccentButton}"
+                    Content="Done" MinWidth="84" MinHeight="{DynamicResource DensityControlHeight}"
+                    IsDefault="True" IsEnabled="{Binding IsSelectedReadable, ElementName=AccentPicker}"
+                    Click="DoneButton_Click"
+                    ToolTip="Apply your changes and close Settings"
+                    AutomationProperties.Name="Done" />
+            <!-- Cancel is what closing does: the preview is undone. -->
+            <Button x:Name="CancelButton" Style="{StaticResource DarkButton}"
+                    Content="Cancel" MinWidth="84" MinHeight="{DynamicResource DensityControlHeight}"
+                    Margin="8,0,0,0" Click="CloseButton_Click"
+                    ToolTip="Close Settings and undo your changes" />
+          </StackPanel>
         </DockPanel>
       </Border>
 

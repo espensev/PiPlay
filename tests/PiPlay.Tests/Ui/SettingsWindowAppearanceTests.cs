@@ -1,11 +1,15 @@
+using System.Reflection;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using PiPlay;
 using PiPlay.Controls;
+using PiPlay.Models;
 using PiPlay.Services;
 using PiPlay.Theme;
 
@@ -203,8 +207,9 @@ public class SettingsWindowAppearanceTests : IDisposable
         w.ThemePreviewChanged += () => previews++;
         var card = (ToggleButton)w.FindName("ThemeMinimalPreset")!;
 
-        card.IsChecked = false;   // a mouse click on the checked card unchecks it first
-        card.IsChecked = true;    // the re-check is the re-click
+        // A click leaves a checked card checked. Code can still check it again, which must change nothing.
+        card.IsChecked = false;
+        card.IsChecked = true;
 
         Assert.Equal(0, previews);
         Assert.Equal("minimal", w.ThemeId);
@@ -491,6 +496,256 @@ public class SettingsWindowAppearanceTests : IDisposable
 
         Assert.Equal(panelName, SectionOf(control, scroll)?.Name);
     });
+
+    [Theory]
+    [InlineData("click")]
+    [InlineData("arrows")]
+    public void A_theme_left_and_chosen_again_has_the_adjustments_it_was_left_with(string how) =>
+        StaTestThread.Invoke(() =>
+    {
+        // 0.3 is under the slider's floor: the dialog shows 45% but must hand back 0.3.
+        var w = new SettingsWindow(isBrowserReady: true, themeId: "sharp-dark", cornerStyle: "round",
+            fadeDelayPreset: "long", stripAutoHideOverride: false,
+            activeOpacityOverride: 0.3, idleOpacityOverride: null);
+        var glass = ThemeCatalog.PresetFor("soft-glass");
+        var seen = new List<string>();
+        var levels = new List<(double, double)>();
+        w.ThemePreviewChanged += () => seen.Add(
+            $"{w.ThemeId} {w.CornerStyle} {w.FadeDelayPreset} {w.StripAutoHide} {w.EffectiveActiveOpacity}");
+        w.OpacityPreviewChanged += (active, idle) => levels.Add((active, idle));
+
+        Choose(w, how, "sharp-dark", "soft-glass");
+        Choose(w, how, "soft-glass", "sharp-dark");
+
+        Assert.Equal($"sharp-dark round long False {0.3}", seen[^1]);
+        Assert.Equal((0.3, w.IdleWindowOpacity), levels[^1]);
+        Assert.Equal("round", w.CornerStyle);
+        Assert.Equal("long", w.FadeDelayPreset);
+        Assert.False(w.StripAutoHideOverride!.Value);
+        Assert.Equal(0.3, w.ActiveOpacityOverride);
+        Assert.Null(w.IdleOpacityOverride);
+        Assert.True(((RadioButton)w.FindName("CornerStyleRoundChip")!).IsChecked);
+        Assert.True(((RadioButton)w.FindName("FadeDelayLongPreset")!).IsChecked);
+        Assert.False(((ToggleButton)w.FindName("StripAutoHideToggle")!).IsChecked);
+        Assert.Equal(45, ((Slider)w.FindName("ActiveOpacitySlider")!).Value);
+
+        // The other theme keeps its own.
+        Choose(w, how, "sharp-dark", "soft-glass");
+        Assert.Equal(glass.DefaultFadeDelayPreset, w.FadeDelayPreset);
+        Assert.Null(w.ActiveOpacityOverride);
+        ((RadioButton)w.FindName("CornerStyleSquareChip")!).IsChecked = true;
+        ((Slider)w.FindName("IdleOpacitySlider")!).Value = 60;
+        Choose(w, how, "soft-glass", "sharp-dark");
+        Assert.Equal("round", w.CornerStyle);
+        Assert.Null(w.IdleOpacityOverride);
+        Choose(w, how, "sharp-dark", "soft-glass");
+        Assert.Equal("square", w.CornerStyle);
+        Assert.Equal(0.6, w.IdleOpacityOverride);
+        Assert.Null(w.ActiveOpacityOverride);
+    });
+
+    [Fact]
+    public void Reset_to_theme_defaults_forgets_only_the_current_themes_adjustments() => StaTestThread.Invoke(() =>
+    {
+        var w = new SettingsWindow(isBrowserReady: true, themeId: "sharp-dark", cornerStyle: "round");
+        Choose(w, "click", "sharp-dark", "minimal");
+        ((RadioButton)w.FindName("CornerStyleSquareChip")!).IsChecked = true;
+
+        ((Button)w.FindName("ResetPresetDefaultsButton")!).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Choose(w, "click", "minimal", "sharp-dark");
+        Assert.Equal("round", w.CornerStyle);
+        Choose(w, "click", "sharp-dark", "minimal");
+        Assert.Equal(ThemeCatalog.DefaultCornerStyle, w.CornerStyle);
+    });
+
+    [Theory]
+    [InlineData(Key.Left, "ThemeSharpDarkPreset")]
+    [InlineData(Key.Up, "ThemeSharpDarkPreset")]
+    [InlineData(Key.Right, "ThemeSoftGlassPreset")]
+    [InlineData(Key.Down, "ThemeSoftGlassPreset")]
+    public void An_arrow_key_chooses_the_neighbouring_choice(Key key, string expected) => StaTestThread.Invoke(() =>
+    {
+        var w = new SettingsWindow(isBrowserReady: true, themeId: "minimal");
+        var content = (FrameworkElement)w.Content;
+        w.Content = null;
+        // A real source, never shown.
+        using var source = new HwndSource(new HwndSourceParameters("keys")
+        {
+            WindowStyle = unchecked((int)0x80000000),   // popup, not visible
+            PositionX = -30000,
+            PositionY = -30000,
+            Width = 540,
+            Height = 720,
+        }) { RootVisual = content };
+        content.UpdateLayout();
+
+        var press = new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, key)
+        {
+            RoutedEvent = Keyboard.PreviewKeyDownEvent,
+        };
+        ((RadioButton)w.FindName("ThemeMinimalPreset")!).RaiseEvent(press);
+
+        Assert.True(press.Handled);
+        Assert.True(((RadioButton)w.FindName(expected)!).IsChecked);
+    });
+
+    // One case per theme: the dialog's own pictures, read where they are painted.
+    [Theory]
+    [InlineData("sharp-dark")]
+    [InlineData("minimal")]
+    [InlineData("soft-glass")]
+    public void The_view_pictures_keep_their_bar_and_plate_visible_and_inside_the_corners(string themeId) =>
+        StaTestThread.Invoke(() =>
+    {
+        foreach (var focused in new[] { false, true })
+        {
+            var w = new SettingsWindow(isBrowserReady: true, themeId: themeId, focusedPresentation: focused);
+            w.SelectSettingsTab("stage");
+            var content = Lay(w, themeId);
+            var pixels = Render(content, 540, 720);
+            Color At(string picture, double x, double y)
+            {
+                var element = (FrameworkElement)w.FindName(picture)!;
+                var point = element.TranslatePoint(new Point(x < 0 ? element.ActualWidth + x : x, y), content);
+                return pixels((int)point.X, (int)point.Y);
+            }
+            void AssertApart(Color a, Color b) =>
+                Assert.True(ThemeColors.ContrastRatio(a, b) >= 1.25, $"{themeId} focused={focused}: {a} on {b}");
+
+            var bar = At("StandardPicture", 60, 4);
+            AssertApart(bar, At("StandardPicture", 60, 12));   // the page under it
+            AssertApart(bar, At("StandardPicture", 60, -3));   // the card above it
+            var radius = ThemeCatalog.PresetFor(themeId).Radii.Panel;
+            // In a rounded corner the card shows, not the bar's square end.
+            if (radius > 4)
+            {
+                Assert.Equal(At("StandardPicture", 60, -3), At("StandardPicture", 0.5, 0.5));
+                Assert.Equal(At("StandardPicture", 60, -3), At("StandardPicture", -1.5, 0.5));
+            }
+
+            AssertApart(At("FocusedPicture", -40, 12), At("FocusedPicture", 100, 40));   // plate on video
+        }
+    });
+
+    [Theory]
+    [InlineData("sharp-dark")]
+    [InlineData("minimal")]
+    [InlineData("soft-glass")]
+    public void A_selected_card_and_a_focused_card_each_look_their_own(string themeId) => StaTestThread.Invoke(() =>
+        AssertStatesLookDifferent("PictureCard", themeId, bitmap => bitmap));
+
+    [Theory]
+    [InlineData("sharp-dark")]
+    [InlineData("minimal")]
+    [InlineData("soft-glass")]
+    public void A_selected_tab_is_underlined_and_focus_looks_different(string themeId) => StaTestThread.Invoke(() =>
+    {
+        AssertStatesLookDifferent("SettingsTab", themeId, bitmap => bitmap);
+        // The words also change weight and color, so the underline needs its own check.
+        AssertStatesLookDifferent("SettingsTab", themeId, bitmap => bitmap[^(120 * 4)..], selectionOnly: true);
+    });
+
+    private static void AssertStatesLookDifferent(
+        string style, string themeId, Func<byte[], byte[]> part, bool selectionOnly = false)
+    {
+        var dialog = new SettingsWindow(isBrowserReady: true);
+        string Look(bool selected, bool focused)
+        {
+            var choice = new RadioButton
+            {
+                Style = (Style)dialog.FindResource(style), Content = "Popout", Width = 120, Height = 36,
+                IsChecked = selected,
+            };
+            var host = new Border { Child = choice };
+            host.SetResourceReference(Border.BackgroundProperty, "SurfaceBase");
+            ThemeResourceApplier.Apply(host.Resources, new ThemeSettings { ThemeId = themeId });
+            host.Measure(new Size(120, 36));
+            host.Arrange(new Rect(0, 0, 120, 36));
+            if (focused)
+                choice.SetValue((DependencyPropertyKey)typeof(UIElement)
+                    .GetField("IsKeyboardFocusedPropertyKey", BindingFlags.NonPublic | BindingFlags.Static)!
+                    .GetValue(null)!, true);
+            host.UpdateLayout();
+            var bitmap = new RenderTargetBitmap(120, 36, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(host);
+            var bytes = new byte[120 * 36 * 4];
+            bitmap.CopyPixels(bytes, 120 * 4, 0);
+            return Convert.ToBase64String(part(bytes));
+        }
+
+        var plain = Look(false, false);
+        var selected = Look(true, false);
+        Assert.NotEqual(plain, selected);
+        if (selectionOnly) return;
+        var focus = Look(false, true);
+        Assert.NotEqual(plain, focus);
+        Assert.NotEqual(selected, focus);
+        Assert.NotEqual(selected, Look(true, true));
+    }
+
+    private static FrameworkElement Lay(SettingsWindow w, string themeId)
+    {
+        var content = (FrameworkElement)w.Content;
+        w.Content = null;
+        var host = new Border { Child = content };
+        ThemeResourceApplier.Apply(host.Resources, new ThemeSettings { ThemeId = themeId });
+        host.Measure(new Size(540, 720));
+        host.Arrange(new Rect(0, 0, 540, 720));
+        host.UpdateLayout();
+        return host;
+    }
+
+    private static Func<int, int, Color> Render(FrameworkElement content, int width, int height)
+    {
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(content);
+        return (x, y) =>
+        {
+            var bgra = new byte[4];
+            bitmap.CopyPixels(new Int32Rect(x, y, 1, 1), bgra, 4, 0);
+            return Color.FromRgb(bgra[2], bgra[1], bgra[0]);
+        };
+    }
+
+    [Fact]
+    public void The_footer_is_reached_in_the_order_it_reads() => StaTestThread.Invoke(() =>
+    {
+        var w = new SettingsWindow(isBrowserReady: true);
+        var names = new[] { "ResetPresetDefaultsButton", "DoneButton", "CancelButton" };
+        var content = Lay(w, "sharp-dark");
+        var buttons = names.Select(name => (Button)w.FindName(name)!).ToList();
+
+        // Tab follows the tree; the eye follows the positions.
+        var inTreeOrder = Descendants(content).OfType<Button>().Where(buttons.Contains).ToList();
+        Assert.Equal(buttons, inTreeOrder);
+        var places = buttons.Select(b => b.TranslatePoint(new Point(0, 0), content).X).ToList();
+        Assert.Equal(places.Order(), places);
+        Assert.All(buttons, b => Assert.Equal(int.MaxValue, KeyboardNavigation.GetTabIndex(b)));
+    });
+
+    // A keyed theme: the card a user would pick, by click or by arrow key from where they are.
+    private static void Choose(SettingsWindow w, string how, string from, string to)
+    {
+        if (how == "click")
+        {
+            Card(w, to).IsChecked = true;
+            return;
+        }
+
+        DependencyObject row = Card(w, from);
+        while (!ChoiceRow.GetIsActive(row)) row = LogicalTreeHelper.GetParent(row);
+        var content = (FrameworkElement)w.Content;
+        content.Measure(new Size(540, 720));
+        content.Arrange(new Rect(0, 0, 540, 720));
+        content.UpdateLayout();
+        var order = new[] { "sharp-dark", "minimal", "soft-glass" };
+        var step = Math.Sign(Array.IndexOf(order, to) - Array.IndexOf(order, from));
+        for (var at = Card(w, from); at != Card(w, to);)
+        {
+            at = ChoiceRow.Next(row, at, step)!;
+            at.IsChecked = true;   // what the arrow key does, pinned by the key test below
+        }
+    }
 
     private static RadioButton Card(SettingsWindow w, string themeId) => (RadioButton)w.FindName(themeId switch
     {
