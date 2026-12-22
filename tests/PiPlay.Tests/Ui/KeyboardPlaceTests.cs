@@ -241,6 +241,24 @@ public class KeyboardPlaceTests : IDisposable
         Assert.Same(main.FindName("ProfilesButton"), Keyboard.FocusedElement);
     });
 
+    /// <summary>The panel has closed by then, so the button that opens it is the nearest place.</summary>
+    [Theory]
+    [InlineData(Key.Escape, false)]
+    [InlineData(Key.F2, true)]
+    public void After_the_profile_panel_the_keyboard_is_on_its_button(Key key, bool edits) => StaTestThread.Invoke(() =>
+    {
+        var main = MainAt(Video, new Profile { Name = "Saved", Url = Video });
+        var button = Focus<Button>(main, "ProfilesButton");
+        LiveWindow.CloakPopup((UIElement)main.FindName("ProfilePanel"));
+        LiveWindow.Press(Key.F4);
+        LiveWindow.Press(Key.Home);
+        Assert.IsType<ListBoxItem>(Keyboard.FocusedElement);
+
+        LiveWindow.During(() => LiveWindow.Press(key), edits ? [_ => LiveWindow.Press(Key.Escape)] : []);
+
+        Assert.Same(button, Keyboard.FocusedElement);
+    });
+
     /// <summary>
     /// The Popout, on a page that is saved. It is never shown, because it would start its browser then, but
     /// it has a handle and can own a dialog.
