@@ -104,31 +104,40 @@ public partial class App : Application
         _launchUrl = launchUrl;
         StartPipeServer();
 
-        // Load once, then use the same sanitized object both for the resources parsed by the first
-        // window and for MainWindow itself. A failure here must never block startup.
-        AppSettings? bootSettings = null;
-        try
+        if (CreateMainWindow(new SettingsService(), Resources, AskAboutUnreadableSettings) is not { } main)
         {
-            bootSettings = new SettingsService().LoadForStart(AskAboutUnreadableSettings);
-            if (bootSettings is null)
-            {
-                Log.Info("Not started: the settings could not be read.");
-                Shutdown(0);
-                return;
-            }
-            ThemeResourceApplier.Apply(Resources, bootSettings.Theme);
+            Shutdown(0);
+            return;
         }
-        catch (Exception ex)
-        {
-            Log.Error("Failed to apply theme resources at startup; using defaults.", ex);
-        }
-
-        var main = bootSettings is null ? new MainWindow() : new MainWindow(bootSettings);
         MainWindow = main;
         main.Show();
 
         if (!string.IsNullOrEmpty(_launchUrl))
             main.NavigateTo(_launchUrl);
+    }
+
+    /// <summary>The main window with the user's settings, or null when the user would rather not start.</summary>
+    internal static MainWindow? CreateMainWindow(
+        SettingsService service, ResourceDictionary resources, Func<MessageBoxResult> ask)
+    {
+        // Load once, then use the same sanitized object both for the resources parsed by the first
+        // window and for MainWindow itself. A failure here must never block startup.
+        AppSettings? settings = null;
+        try
+        {
+            settings = service.LoadForStart(ask);
+            if (settings is null)
+            {
+                Log.Info("Not started: the settings could not be read.");
+                return null;
+            }
+            ThemeResourceApplier.Apply(resources, settings.Theme);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Failed to apply theme resources at startup; using defaults.", ex);
+        }
+        return settings is null ? new MainWindow() : new MainWindow(settings);
     }
 
     // A native box, like the other messages before the main window: the app would close with a window
