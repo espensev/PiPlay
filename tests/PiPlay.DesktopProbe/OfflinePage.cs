@@ -131,7 +131,7 @@ internal static partial class Program
         }
         const mark = on => { for (const c of ['ad-showing', 'ad-interrupting']) P.classList.toggle(c, on); };
         sim.adStarts = () => { const on = !V.paused || !V.src; own = V.src ? told() : own; mark(ad = true); V.src = wav(60); if (on) play(); };
-        sim.adEnds = buffer => { if (buffer) sim.buffer = buffer; const on = !V.paused; V.removeAttribute('src'); V.load(); mark(ad = false); opens(on); };
+        sim.adEnds = (buffer, ahead = 0) => { own += ahead; if (buffer) sim.buffer = buffer; const on = !V.paused; V.removeAttribute('src'); V.load(); mark(ad = false); opens(on); };
 
         // --- Presses and keys, as YouTube's page and player take them
         const speed = r => { r = Math.min(2, Math.max(.25, Math.round(r * 100) / 100)); if (!ad) R.set.call(V, r); };

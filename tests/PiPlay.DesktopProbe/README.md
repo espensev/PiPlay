@@ -44,19 +44,19 @@ Runs the real app in the real browser, on a desktop that is never shown. It clic
 
 | Scenario | Checks |
 |---|---|
-| `offline-presses` | Before anything has played: the bar, a key, a pause, an ad that comes late, a press that the page does not take, and presses that move nothing (Home and End on the page, arrows on the volume and in the menu, a right click) |
+| `offline-presses` | Before anything has played: the bar, a key, a pause, an ad that comes late, a press that the page does not take (it counts), one on something that lies over the bar (it does not), and presses that move nothing (Home and End on the page, arrows on the volume and in the menu, a right click) |
 | `offline-jumps` | A jump that PiPlay does not know, such as a line of the transcript: between its look and its write, right after the write, while it buffers. And the page itself taking the place back |
 | `offline-speeds` | The speed menu by mouse and by Enter, its slider by arrow key and dragged for two seconds, Shift+period on a US and a Norwegian keyboard |
 | `offline-loads` | A return that loads a page: nobody picks, it plays on before the page has finished loading, or a time or a speed is picked before that |
 | `offline-ads` | An ad in the main window when a Popout closes: left alone, then the position follows; another video opened meanwhile; popped out again meanwhile |
 | `offline-moves` | Another video in the Popout or in the main window, whose player follows late: the old time never goes along |
-| `offline-streams` | Live streams of all three kinds, at the live picture and ten minutes behind it, out and back |
+| `offline-streams` | Live streams of all three kinds, out and back: at the live picture, ten minutes behind it, and with an ad in either window. During an ad the player tells of the ad, and after it the stream goes on further ahead |
 | `offline-app` | Pages that do not stop their video, start it again, go on giving it another name, or have no player |
 | `offline-view` | The scenario `popout`, with Space as well |
 
 Most take 20 to 45 seconds; `race`, `position`, `ad` and `picked` up to 120, `begin` and `live` 200, `live-back` and `offline` 300. The exit code is the number of failed checks. Pictures and `log.txt` land in `-Out`.
 
-A failing check prints the record that led to it: every document, the player's own video, ads, ready state, both clocks, seekable range and speed; every seek, change of speed, play and pause; every real press and key with its target; and what PiPlay still wants to write and has written.
+A failing check prints the record that led to it: every document, the player's own video, ads, ready state, both clocks, seekable range and speed; every seek, change of speed, play and pause; every real press and key with its target; and what PiPlay still wants to write and has written. Every live run also ends with the ads that were over in it: how long each showed, where the video stood meanwhile and went on, and what PiPlay said then.
 
 ## Limits
 
