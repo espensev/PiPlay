@@ -13,7 +13,7 @@ internal static partial class Program
 {
     const string Recorder = """
         (() => {
-          if (window.top !== window || window.__rec) return;
+          if (window.top !== window || window.__rec) return; const host = window.chrome.webview;
           const r1 = x => Number.isFinite(x) ? Math.round(x * 10) / 10 : '-'; let last = '', at = -1, place = null, calm = null;
           const look = () => {
             FOUND
@@ -22,7 +22,7 @@ internal static partial class Program
             return { key: [who, v && Math.min(v.readyState, 3), v && v.paused].join(), at: v ? v.currentTime : -1, told, plain: !!v && !ad && v.played.length > 0 && told !== null,
               text: v ? `${who}  ready ${v.readyState}${v.seeking ? ' seeking' : ''}${v.paused ? ' paused' : ''}${v.played.length ? '' : ' unplayed'}  t=${r1(v.currentTime)} told=${r1(told)} x${v.playbackRate}  seekable ${s.length ? r1(s.start(0)) + '-' + r1(s.end(s.length - 1)) : 'nothing'}` : who };
           };
-          const tell = (what, now = look(), of = null) => { try { window.__piplayProbe(JSON.stringify([Date.now(), what, now.text, of && [of.paused, of.muted]])); } catch (e) { } };
+          const tell = (what, now = look(), of = null) => { host.postMessage(JSON.stringify(['probe', Date.now(), what, now.text, of && [of.paused, of.muted]])); };
           window.__rec = tell; tell('a new document');
           setInterval(() => {
             const now = look(), jump = Math.abs(now.at - at) > 1.5 || Math.abs((now.told ?? -1) - (place ?? -1)) > 1.5;
@@ -60,15 +60,16 @@ internal static partial class Program
 
     static void Record(CoreWebView2 core, string page)
     {
-        core.GetDevToolsProtocolEventReceiver("Runtime.bindingCalled").DevToolsProtocolEventReceived += (_, e) =>
+        // WebView2's own channel for messages from a page. PiPlay drops these: it takes an object of its own, and this is a list.
+        core.WebMessageReceived += (_, e) =>
         {
-            using var call = JsonDocument.Parse(e.ParameterObjectAsJson); if (call.RootElement.GetProperty("name").GetString() != "__piplayProbe") return;
-            using var line = JsonDocument.Parse(call.RootElement.GetProperty("payload").GetString()!); var x = line.RootElement; var what = x[1].GetString()!;
+            string raw; try { raw = e.TryGetWebMessageAsString(); } catch (ArgumentException) { return; }
+            if (!raw.StartsWith("[\"probe\",")) return; using var line = JsonDocument.Parse(raw); var x = line.RootElement; var what = x[2].GetString()!;
             if (what == "a new document") s_documents[page] = s_documents.GetValueOrDefault(page) + 1;
-            s_seen.Add(new(x[0].GetInt64(), $"{page} {s_documents.GetValueOrDefault(page)}", what, x[2].GetString()!, x[3].ValueKind == JsonValueKind.Array ? new(x[3][0].GetBoolean(), x[3][1].GetBoolean()) : null));
+            s_seen.Add(new(x[1].GetInt64(), $"{page} {s_documents.GetValueOrDefault(page)}", what, x[3].GetString()!, x[4].ValueKind == JsonValueKind.Array ? new(x[4][0].GetBoolean(), x[4][1].GetBoolean()) : null));
         };
         core.ContentLoading += (_, _) => Note($"{page}: ContentLoading"); core.NavigationCompleted += (_, e) => Note($"{page}: the page has loaded{(e.IsSuccess ? "" : ", in vain")}");
-        _ = core.CallDevToolsProtocolMethodAsync("Runtime.addBinding", """{"name":"__piplayProbe"}"""); _ = core.AddScriptToExecuteOnDocumentCreatedAsync(Recorder.Replace("FOUND", Found));
+        _ = core.AddScriptToExecuteOnDocumentCreatedAsync(Recorder.Replace("FOUND", Found));
     }
 
     /// <summary>When PiPlay wrote a returned time, and from where to where.</summary>

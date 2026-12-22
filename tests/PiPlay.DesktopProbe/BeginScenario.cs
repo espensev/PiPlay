@@ -8,15 +8,15 @@ using PiPlay.Models;
 /// </summary>
 internal static partial class Program
 {
-    // What a press in the middle of the bar would hit, every time that changes, from the first moment of the page until the video plays. It presses nothing.
+    // Where the middle of the bar is and what a press there would hit, every time that changes, from the first moment of the page until the video plays. It presses nothing.
     const string BarWatch = """
         (() => {
           const hits = window.__bar = [], began = performance.now(); let last = null;
           const timer = setInterval(() => {
             FOUND
             const bar = document.querySelector('.ytp-progress-bar'), r = bar && bar.getBoundingClientRect(); if (!v || !r || !r.width) return;
-            const e = document.elementFromPoint(Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)), on = e ? (e.id ? '#' + e.id : '') + [...e.classList].slice(0, 2).map(c => '.' + c).join('') || e.tagName : 'nothing';
-            const now = `${e && e.closest('.ytp-progress-bar-container') ? 'the bar' : 'NOT the bar'}: ${on}${p.matches('.ad-showing,.ad-interrupting') ? ', during an ad' : ''}`;
+            const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2), e = document.elementFromPoint(x, y), on = e ? (e.id ? '#' + e.id : '') + [...e.classList].slice(0, 2).map(c => '.' + c).join('') || e.tagName : 'nothing';
+            const now = `${e && e.closest('.ytp-progress-bar-container') ? 'the bar' : 'NOT the bar'} at ${x},${y}: ${on}${p.matches('.ad-showing,.ad-interrupting') ? ', during an ad' : ''}`;
             if (now !== last) { hits.push(`${Math.round(performance.now() - began)} ms ${last = now}`); if (window.__rec) window.__rec('a press would hit ' + now); }
             if (v.played.length && v.currentTime > 3 || hits.length > 40) clearInterval(timer);
           }, 25);
