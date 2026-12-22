@@ -222,7 +222,7 @@ internal static partial class Program
                 popout = await Sim(page); if (ad == "back") await Js(MainPage, "sim.adStarts()"); await Closed();
                 if (ad is "out" or "back") { await Task.Delay(1000); await Js(MainPage, $"sim.adEnds(60,{(ad == "back" ? 10 : 0)})"); }
                 await Task.Delay(3000); var back = await Sim(MainPage); var writes = back.GetProperty("writes").EnumerateArray().Select(x => x.GetString()!).ToList(); var off = Behind(back) - Behind(popout);
-                Check($"{name}: the main window goes on where the Popout was, at speed 1.5", Math.Abs(off) < 5 && back.GetProperty("plays").GetBoolean() && back.GetProperty("speed").GetDouble() == 1.5 && writes.Any(w => w.StartsWith("time")) == dvr && !writes.Any(w => w.Contains("AD")),
+                Check($"{name}: the main window goes on where the Popout was, at speed 1.5", Math.Abs(off) < (dvr ? 5 : 12) && back.GetProperty("plays").GetBoolean() && back.GetProperty("speed").GetDouble() == 1.5 && writes.Any(w => w.StartsWith("time")) == dvr && !writes.Any(w => w.Contains("AD")),
                     FormattableString.Invariant($"{Behind(back):0.0} s behind the live picture instead of {Behind(popout):0.0}{(back.GetProperty("plays").GetBoolean() ? "" : ", and stands still")}, at speed {back.GetProperty("speed").GetDouble()}; PiPlay set: {string.Join(", ", writes)}"));
             }
         s_plans["Popout"] = "{}";

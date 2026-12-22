@@ -103,8 +103,8 @@ internal static partial class Program
         function ends() { A = given = NaN; C = native = false; }
         V.addEventListener('seeking', () => { if (ad || C && !(native && el() !== A)) return; const f = el(); given = f; seekTo(f); native = true; });
         V.addEventListener('seeked', () => { if (!ad && C) ends(); });
-        // A stream in which nobody may go back jumps to the live picture when it is played again, unless a seek is under way: then it stands still.
-        V.addEventListener('play', () => { if (live && !live.dvr && !C && behind() > 3) seekTo(head() - offset); });
+        // A stream in which nobody may go back moves to the live picture by itself when it is played again after more than ten seconds. A seek under way would hang it.
+        V.addEventListener('play', () => setTimeout(() => { if (live && !live.dvr && !ad && !C && behind() > 10) seekTo(head() - offset); }, 600));
         for (const e of ['loadedmetadata', 'progress']) V.addEventListener(e, apply);
 
         const frames = n => { const b = new Uint8Array(104 * n); for (let i = 0; i < n; i++) b.set([0xFF, 0xFB, 0x10, 0xC4], i * 104); return b; };   // silent MP3, 26 ms each
