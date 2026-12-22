@@ -25,7 +25,7 @@ public class AccentReachTests : IDisposable
         return ThemeColors.DeriveAccentSet(accent, ThemeCatalog.PresetFor(themeId), intensity);
     }
 
-    private static MainWindow Main() => new(new AppSettings());
+    private static MainWindow Source() => new(new AppSettings());
 
     private static PlayerWindow Popout() =>
         new(null!, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", false, null, 960, 540);
@@ -48,7 +48,7 @@ public class AccentReachTests : IDisposable
         StaTestThread.Invoke(() =>
         {
             Use(themeId, 50);
-            var main = Main();
+            var main = Source();
             foreach (var intensity in new[] { 50, 100, 75, 0 })
             {
                 var s = Use(themeId, intensity);
@@ -89,10 +89,11 @@ public class AccentReachTests : IDisposable
                 var s = Use(themeId, intensity);
                 var strip = Named<Border>(player, "ChromeStrip");
                 Assert.Equal([s.PopoutHudTint, s.PopoutHudBackground], Stops(strip.Background));
-                Assert.Equal(s.ShellEdge, Of(strip.BorderBrush));
-                Assert.Equal(s.PopoutEdge, Of(Named<Border>(player, "PopoutEdgeBorder").BorderBrush));
 
-                // All that lies behind the video is the window, near black. Nothing lies over it.
+                // What touches the video: the line below the bar, the edge of the window and the window behind it, near
+                // black. Nothing lies over it.
+                Assert.Equal(ThemeColors.ParseColor(ThemeCatalog.PresetFor(themeId).Palette.BorderSubtle), Of(strip.BorderBrush));
+                Assert.Equal(s.PopoutEdge, Of(Named<Border>(player, "PopoutEdgeBorder").BorderBrush));
                 Assert.Equal(s.Letterbox, Of(player.Background));
                 var video = Named<FrameworkElement>(player, "Player");
                 Assert.Equal(1.0, video.Opacity);
@@ -154,7 +155,7 @@ public class AccentReachTests : IDisposable
     public void The_line_before_Settings_can_be_seen_on_every_tint(string themeId) => StaTestThread.Invoke(() =>
     {
         Use(themeId, 50);
-        var line = Named<Border>(Main(), "CaptionDivider");
+        var line = Named<Border>(Source(), "CaptionDivider");
         foreach (var accent in new[] { Accent, "#FFFFFF", "#000000", "#FF0000", "#00FF00", "#0000FF", "#FFFF00" })
             foreach (var intensity in new[] { 0, 50, 75, 100 })
             {

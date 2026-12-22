@@ -174,11 +174,12 @@
          overlay shows them. A narrow strip drops buttons so the title stays readable (code-behind).
          The strip and its buttons (30) are the same in every theme: density is for the Source and Settings. -->
     <Border x:Name="ChromeStrip" Grid.Row="0" Height="38" UseLayoutRounding="True"
-            BorderBrush="{DynamicResource AccentShellEdge}" BorderThickness="0,0,0,1"
+            BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1"
             MouseLeftButtonDown="ChromeStrip_MouseLeftButtonDown"
             MouseLeave="ChromeStrip_MouseLeave"
             SizeChanged="ChromeStrip_SizeChanged">
-      <!-- The end lies before the buttons at every width, so they all stand on the same color. -->
+      <!-- The accent washes the bar above intensity 50, but not the line below it, which touches the video.
+           The gradient ends before the buttons at every width, so they all stand on the same color. -->
       <Border.Background>
         <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
           <GradientStop Color="{DynamicResource PopoutHudTintColor}" Offset="0" />
