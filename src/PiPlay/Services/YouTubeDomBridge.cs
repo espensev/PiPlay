@@ -490,6 +490,7 @@ public static class YouTubeDomBridge
   let surfaceActive = null;
   let documentToken = null;
   let lastPointerRevealAt = 0;
+  let cameUpAt = -Infinity;
 
   // YouTube enforces Trusted Types (CSP require-trusted-types-for 'script'): assigning an HTML
   // string to innerHTML throws there. Every overlay node is created with DOM calls instead.
@@ -802,8 +803,14 @@ public static class YouTubeDomBridge
     }
   }
 
+  // These buttons come up where the window's own bar was. The second click of a double click on that bar is
+  // not meant for them.
+  function isLeftOver(event) {
+    return !!event.pointerType && performance.now() - cameUpAt < 600;
+  }
+
   function handleAction(event) {
-    if (!event.isTrusted) return;
+    if (!event.isTrusted || isLeftOver(event)) return;
     const control = event.target && event.target.closest ? event.target.closest("[data-action]") : null;
     if (!control || !root || !root.contains(control)) return;
     revealControls();
@@ -891,7 +898,10 @@ public static class YouTubeDomBridge
     const wasHidden = root.hidden;
     root.hidden = false;
     setAccent();
-    if (becameActive || created || wasHidden) revealControls();
+    if (becameActive || created || wasHidden) {
+      cameUpAt = performance.now();
+      revealControls();
+    }
     watchTitle();
     updateControls();
     postSurfaceState(true);

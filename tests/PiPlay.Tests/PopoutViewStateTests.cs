@@ -46,7 +46,7 @@ public class PopoutViewStateTests
         view.Settle(60_000 + Patience - 1);
         Assert.Equal(PopoutViewProblem.None, view.Problem);
         view.Settle(60_000 + Patience);
-        Assert.Equal((Standard, PopoutViewProblem.DidNotOpen, 1), (view.Shown, view.Problem, view.TimesGivenUp));
+        Assert.Equal((Standard, PopoutViewProblem.DoesNotWork, 1), (view.Shown, view.Problem, view.TimesGivenUp));
 
         view.Settle(60_000 + (3 * Patience));
         Assert.Equal(1, view.TimesGivenUp);   // told once
@@ -87,23 +87,26 @@ public class PopoutViewStateTests
         var view = Opened();
         view.PageLoading();
         view.PageLoaded(videoPage: true, 10_000);
+        Assert.Equal(Focused, view.Shown);   // so that nothing flickers from one video to the next
         view.Settle(10_000 + Patience);
-        Assert.Equal((Standard, PopoutViewProblem.DidNotOpen), (view.Shown, view.Problem));
+        Assert.Equal((Standard, PopoutViewProblem.DoesNotWork), (view.Shown, view.Problem));
     }
 
     [Fact]
-    public void A_short_loss_is_not_told_and_a_lasting_one_is()
+    public void A_loss_is_Standard_at_once_and_a_lasting_one_is_told()
     {
         var view = Opened();
-        view.Report(open: false, 50_000);
-        Assert.Equal(Focused, view.Shown);
+        view.Report(open: false, 50_000);   // the bar is back, and that is the Standard view
+        Assert.Equal((Standard, PopoutViewProblem.None, true), (view.Shown, view.Problem, view.IsWanted));
         view.Report(open: true, 52_000);
         Assert.Equal((Focused, 0), (view.Shown, view.TimesGivenUp));
 
         view.Report(open: false, 90_000);
         view.Report(open: false, 93_000);   // saying it again does not start the time again
+        view.Settle(90_000 + Patience - 1);
+        Assert.Equal(PopoutViewProblem.None, view.Problem);
         view.Settle(90_000 + Patience);
-        Assert.Equal((Standard, PopoutViewProblem.DidNotOpen), (view.Shown, view.Problem));
+        Assert.Equal((Standard, PopoutViewProblem.DoesNotWork), (view.Shown, view.Problem));
     }
 
     [Fact]
@@ -125,21 +128,52 @@ public class PopoutViewStateTests
     {
         var view = Loaded(Focused);
         view.Refuse();
-        Assert.Equal((Standard, PopoutViewProblem.DidNotOpen), (view.Shown, view.Problem));
+        Assert.Equal((Standard, PopoutViewProblem.DoesNotWork), (view.Shown, view.Problem));
 
         view.Refuse();
         Assert.Equal(1, view.TimesGivenUp);
 
-        // Nobody waits for it: while the next page loads, once it is open, and in Standard.
+        // Nobody waits for it while the next page loads, or in Standard.
         view.PageLoading();
         view.Refuse();
         Assert.True(view.IsWanted);
-        view.PageLoaded(videoPage: true, 0);
-        view.Report(open: true, 0);
-        view.Refuse();
         view.Ask(Standard, 0);
+        view.PageLoaded(videoPage: true, 0);
         view.Refuse();
         Assert.Equal((Standard, PopoutViewProblem.None, 1), (view.Shown, view.Problem, view.TimesGivenUp));
+    }
+
+    [Fact]
+    public void A_page_that_refuses_after_it_had_said_yes_has_refused()
+    {
+        var view = Opened();
+        view.Refuse();
+        Assert.Equal((Standard, false, PopoutViewProblem.DoesNotWork), (view.Shown, view.IsOpen, view.Problem));
+    }
+
+    [Fact]
+    public void The_buttons_belong_in_the_page_only_while_it_opens_them_or_until_the_next_one_comes()
+    {
+        var view = new PopoutViewState(Focused);
+        Assert.False(view.BelongsInPage);   // the first page has not loaded
+        view.PageLoaded(videoPage: true, 0);
+        Assert.True(view.BelongsInPage);
+        view.Report(open: true, 0);
+        view.PageLoading();
+        Assert.True(view.BelongsInPage);    // or the page before would jump back to its own layout
+        view.PageLost();
+        Assert.False(view.BelongsInPage);
+
+        view = Opened();
+        view.Report(open: false, 0);
+        Assert.True(view.BelongsInPage);    // it may bring them back
+        view.PageLoading();
+        Assert.False(view.BelongsInPage);
+        view.PageLoaded(videoPage: true, 0);
+        view.Refuse();
+        Assert.False(view.BelongsInPage);
+        view.Ask(Standard, 0);
+        Assert.False(view.BelongsInPage);
     }
 
     [Fact]

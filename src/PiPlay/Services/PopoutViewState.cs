@@ -6,8 +6,8 @@ internal enum PopoutViewProblem
     None,
     /// <summary>The page in the Popout is not one that has a Focused view.</summary>
     NoVideoPage,
-    /// <summary>The page has a video, and the Focused view did not open on it.</summary>
-    DidNotOpen,
+    /// <summary>The page has a video, and the Focused view did not open on it or went away again.</summary>
+    DoesNotWork,
 }
 
 /// <summary>
@@ -40,10 +40,10 @@ internal sealed class PopoutViewState(PopoutPresentation asked)
     internal bool IsWanted => Asked == PopoutPresentation.Focused && Problem == PopoutViewProblem.None;
 
     /// <summary>
-    /// The page may have the Focused controls: it opens them now, or it keeps them until the next page takes
+    /// The Focused controls belong in the page: it opens them now, or it keeps them until the next page takes
     /// its place. At any other time they must go.
     /// </summary>
-    internal bool MayBeInPage => IsWanted && (!IsPageLoading || Shown == PopoutPresentation.Focused);
+    internal bool BelongsInPage => IsWanted && (!IsPageLoading || Shown == PopoutPresentation.Focused);
 
     /// <summary>Someone, or a profile, asks for this view. Asking for Focused again is another try.</summary>
     internal void Ask(PopoutPresentation view, long now)
@@ -112,7 +112,7 @@ internal sealed class PopoutViewState(PopoutPresentation asked)
     {
         if (!IsWanted || IsPageLoading) return;
         IsOpen = false;
-        GiveUp(PopoutViewProblem.DidNotOpen);
+        GiveUp(PopoutViewProblem.DoesNotWork);
     }
 
     /// <summary>Time has passed.</summary>
@@ -122,7 +122,7 @@ internal sealed class PopoutViewState(PopoutPresentation asked)
         if (IsOpen) Shown = PopoutPresentation.Focused;
         else if (IsPageLoading) return;
         else if (!_videoPage) GiveUp(PopoutViewProblem.NoVideoPage);
-        else if (now - _waitingSince >= PatienceMs) GiveUp(PopoutViewProblem.DidNotOpen);
+        else if (now - _waitingSince >= PatienceMs) GiveUp(PopoutViewProblem.DoesNotWork);
     }
 
     private void TryAgain(long now)

@@ -1,0 +1,272 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using Microsoft.Web.WebView2.Core;
+using PiPlay.Services;
+using static PiPlay.Tests.StandInPopout;
+
+namespace PiPlay.Tests.Ui;
+
+/// <summary>
+/// Every way the Popout can fail to play ends in one line of plain words with what the user can do, and
+/// Bring video back works from there (spec 15.4).
+/// </summary>
+[Trait(TestCategories.Key, TestCategories.Wpf)]
+public class PopoutTroubleTests
+{
+    private const PopoutPresentation Standard = PopoutPresentation.Standard;
+    private const PopoutPresentation Focused = PopoutPresentation.Focused;
+    private const string NoBrowser = "The Popout could not start its browser. Bring the video back and pop it out again.";
+    private const string DidNotLoad = "This page did not load. Check your connection.";
+    private const string IsSlow = "YouTube is taking long to answer.";
+    private const string Elsewhere = "https://example.com/elsewhere";
+
+    /// <summary>The line, its button, and that the bar with its own way out stays with it.</summary>
+    private static void Tells(StandInPopout p, string line, string? button)
+    {
+        Assert.Equal((line, button), (p.Line, p.LineAnswer));
+        p.Window.HideControlsForTests();
+        p.Window.CompleteHideFadeForTests();
+        Assert.True(p.HasBar);
+        Assert.True(p.Window.IsChromeStripHitTestVisibleForTests);
+        p.Says(Standard, line);
+    }
+
+    /// <summary>Both ways back, neither held up by a page that cannot answer.</summary>
+    private static void ComesBackAtOnce(StandInPopout p, bool byLine = false)
+    {
+        var returned = 0;
+        p.Window.PlayerClosed += (_, _) => returned++;
+        if (byLine) UiInput.Click(p.LineButton);
+        else
+        {
+            var state = p.Window.CaptureReturnStateNowAsync();
+            Assert.True(state.IsCompleted, "Nothing is asked of a page that does not answer.");
+            p.Window.Close();
+        }
+        Assert.Equal((1, true), (returned, p.Window.IsClosedForTests));
+    }
+
+    private static List<string> SentToBrowser(Action test)
+    {
+        var (sent, start) = (new List<string>(), ExternalLinks.Start);
+        ExternalLinks.Start = sent.Add;
+        try { test(); }
+        finally { ExternalLinks.Start = start; }
+        return sent;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_browser_that_does_not_start(bool saysSo) => StaTestThread.Invoke(() =>
+    {
+        var never = new TaskCompletionSource();
+        var p = new StandInPopout(loaded: false, start: () => saysSo
+            ? Task.FromException(new InvalidOperationException("The group or resource is not in the correct state.")) : never.Task);
+        if (!saysSo)
+        {
+            p.After(14_000);
+            Assert.Null(p.Line);
+            p.After(1_000);
+        }
+        Tells(p, NoBrowser, "Bring video back");
+        ComesBackAtOnce(p, byLine: true);
+        p.Close();
+    });
+
+    [Fact]
+    public void A_browser_that_starts_after_all_goes_on_by_itself() => StaTestThread.Invoke(() =>
+    {
+        var late = new TaskCompletionSource();
+        StandInPopout p = null!;
+        p = new StandInPopout(loaded: false, start: () => late.Task);
+        p.After(15_000);
+        Assert.Equal(NoBrowser, p.Line);
+
+        p.Browser.OpenIn(p.Named<Microsoft.Web.WebView2.Wpf.WebView2>("Player"));
+        late.SetResult();
+        p.Browser.Settle();
+        Assert.Equal([First], p.Browser.Visited);
+        p.Browser.Load();
+        p.EndsIn(Standard);
+        p.Close();
+    });
+
+    [Fact]
+    public void A_page_that_does_not_load() => Run(p =>
+    {
+        p.Browser.Start();
+        p.Browser.ShowContent(errorPage: true);
+        p.Browser.Finish(succeeded: false);
+        Tells(p, DidNotLoad, "Reload");
+        p.After(60_000);
+        Tells(p, DidNotLoad, "Reload");   // it stays for as long as it is true
+
+        p.PressOnLine();
+        Assert.Equal([First, First], p.Browser.Visited);
+        p.Browser.Load();
+        p.EndsIn(Standard);
+    }, loaded: false);
+
+    [Fact]
+    public void A_page_that_does_not_load_with_a_video_there_before() => Run(p =>
+    {
+        p.Press();
+        p.Browser.Start(Second);
+        p.Browser.ShowContent(errorPage: true);
+        p.Browser.Finish(succeeded: false);
+        Tells(p, DidNotLoad, "Reload");
+
+        p.PressOnLine();
+        Assert.Equal(Second, p.Browser.Visited[^1]);
+        p.Browser.Load();
+        p.EndsIn(Focused);   // the wish has outlived it
+    });
+
+    [Fact]
+    public void YouTube_that_does_not_answer() => Run(p =>
+    {
+        p.Press();
+        p.Browser.Start(Second);
+        p.After(14_000);
+        p.Says(Focused, barStandsIn: true);
+        p.After(1_000);
+        Tells(p, IsSlow, "Reload");
+
+        p.PressOnLine();
+        Assert.Equal(p.Window.CurrentUrlForTests, p.Browser.Visited[^1]);
+        p.Browser.Start(Second);
+        Assert.Null(p.Line);   // a new try has its own time
+        p.After(14_000);
+        Assert.Null(p.Line);
+        p.After(1_000);
+        Tells(p, IsSlow, "Reload");
+
+        p.Browser.ShowContent();   // and then it comes after all
+        Assert.Null(p.Line);
+        p.Browser.Finish();
+        p.EndsIn(Focused);
+    });
+
+    [Fact]
+    public void Bringing_the_video_back_does_not_wait_for_a_page_that_is_overdue() => Run(p =>
+    {
+        p.Browser.Start(Second);
+        p.After(15_000);
+        ComesBackAtOnce(p);
+    });
+
+    [Fact]
+    public void YouTube_that_sends_the_first_page_elsewhere() => Run(p =>
+    {
+        var sent = SentToBrowser(() =>
+        {
+            p.Browser.Start();
+            Assert.False(p.Browser.Redirect(Elsewhere));
+            p.Browser.Finish(succeeded: false);
+        });
+        Assert.Equal([Elsewhere], sent);
+        Tells(p, "YouTube sent this page to your browser.", "Bring video back");
+        ComesBackAtOnce(p, byLine: true);
+    }, loaded: false);
+
+    [Fact]
+    public void YouTube_that_sends_the_next_page_elsewhere_leaves_the_video_playing() => Run(p =>
+    {
+        p.Press();
+        SentToBrowser(() =>
+        {
+            p.Browser.Start(Second);
+            p.Browser.Redirect(Elsewhere);
+            p.Browser.Finish(succeeded: false);
+        });
+        p.EndsIn(Focused);
+        Assert.Equal(First, p.Window.CurrentUrlForTests);
+        Assert.True(p.Window.IsSyncTimerRunningForTests);   // and PiPlay still follows where it is
+    });
+
+    [Fact]
+    public void YouTubes_own_error_page_speaks_for_itself() => Run(p =>
+    {
+        p.Browser.Start();
+        p.Browser.ShowContent();
+        p.Browser.Finish(succeeded: false);   // the server said 500, with a page
+        p.EndsIn(Standard);
+    }, loaded: false);
+
+    [Theory]
+    [InlineData("https://example.com/elsewhere", true, true, null)]
+    [InlineData("https://example.com/elsewhere", true, false, "PiPlay cannot open this link.")]
+    [InlineData("https://example.com/elsewhere", false, false, null)]   // the page tried it, nobody pressed
+    [InlineData("mailto:someone@example.com", true, true, "PiPlay cannot open this link.")]
+    public void A_link_that_leaves_YouTube(string address, bool pressed, bool opens, string? line) => Run(p =>
+    {
+        var start = ExternalLinks.Start;
+        ExternalLinks.Start = _ => { if (!opens) throw new System.ComponentModel.Win32Exception("No program for it."); };
+        try { Assert.False(p.Browser.Start(address, pressed)); }
+        finally { ExternalLinks.Start = start; }
+
+        p.EndsIn(Standard, line);
+        Assert.Null(p.LineAnswer);
+        p.After(10_000);
+        p.EndsIn(Standard);
+    });
+
+    [Fact]
+    public void A_page_that_crashes_is_loaded_again_once_and_after_that_by_the_user() => Run(p =>
+    {
+        const string again = "The page stopped working. PiPlay loaded it again.";
+        p.Press();
+        p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessExited);
+        Assert.Equal([First, First], p.Browser.Visited);
+        p.Says(Focused, again, barStandsIn: true);
+        p.Browser.Load();
+        p.EndsIn(Focused, again);
+        p.After(10_000);
+        p.EndsIn(Focused);
+
+        p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessExited);
+        Tells(p, "The page stopped working.", "Reload");
+        Assert.Equal(2, p.Browser.Visited.Count);
+        p.PressOnLine();
+        p.Browser.Load();
+        p.EndsIn(Focused);
+
+        p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessExited);
+        Tells(p, "The page stopped working.", "Reload");
+        ComesBackAtOnce(p);
+    });
+
+    [Fact]
+    public void A_page_that_hangs_is_told_for_as_long_as_the_browser_says_so() => Run(p =>
+    {
+        const string hangs = "The page does not respond.";
+        p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive);
+        Tells(p, hangs, "Reload");
+        for (var again = 0; again < 4; again++)
+        {
+            p.After(8_000);
+            Tells(p, hangs, "Reload");
+            p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive);
+        }
+        p.After(10_000);
+        p.EndsIn(Standard);
+    });
+
+    [Fact]
+    public void A_browser_process_that_ends_closes_the_Popout_and_the_main_window_tells() => Run(p =>
+    {
+        p.Browser.Fail(CoreWebView2ProcessFailedKind.BrowserProcessExited);
+        Assert.True(p.Window.IsClosedForTests);
+        Assert.Null(p.Line);
+    });
+
+    [Fact]
+    public void The_line_is_read_out_and_wraps_in_a_narrow_Popout() => Run(p =>
+    {
+        var text = p.Named<TextBlock>("PopoutNoticeText");
+        Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(text));
+        Assert.Equal(TextWrapping.Wrap, text.TextWrapping);
+    });
+}

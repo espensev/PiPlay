@@ -66,8 +66,12 @@ public partial class PlayerWindow : Window
     private readonly DispatcherTimer _opacityHoverPoll;
     private readonly DispatcherTimer _pointerLeaveTimer;
 
+    // The time in milliseconds, for everything here that waits. Tests set it.
+    internal Func<long> Clock { get; set; } = () => Environment.TickCount64;
+
     private bool _navCompleted;
     private long? _waitingForPageSince;              // no answer yet: from YouTube, or before that from the browser
+    private long? _unfinishedSince;                  // the page is there, and its load has not ended
     private bool _browserStarted;
     private LoadedPage _page;
     private ulong? _sentToBrowser;                   // the navigation that went on to a page outside YouTube
@@ -98,6 +102,7 @@ public partial class PlayerWindow : Window
     private readonly PopoutViewState _view;
     private int _viewTry;                            // what an older try or page still hears does not count
     private bool _focusedSurfaceActive;              // the bar has made way for the page's own buttons
+    private long? _barTookOverAt;                    // and when it last came back in their place
     private PopoutPresentation _namedView;           // what the card was last told
     private int _timesGivenUpTold;
     private string? _viewPage;                       // the video of the page the view was last tried on
@@ -353,8 +358,13 @@ public partial class PlayerWindow : Window
     private void Core_ContentLoading(object? sender, CoreWebView2ContentLoadingEventArgs e)
     {
         _page = e.IsErrorPage ? LoadedPage.None : LoadedPage.There;
+        if (e.NavigationId != _activeNavigationId) return;   // the page after this one is already on its way
         _waitingForPageSince = null;
-        if (_page == LoadedPage.There && _trouble is { Passing: false }) _trouble = null;
+        if (_page == LoadedPage.There)
+        {
+            _unfinishedSince = Clock();
+            if (_trouble is { Passing: false }) _trouble = null;
+        }
         ShowView();
     }
 
@@ -582,6 +592,7 @@ public partial class PlayerWindow : Window
     {
         if (_closing) return _navigationGeneration;
         _waitingForPageSince = Clock();
+        _unfinishedSince = null;
         if (_trouble is { Passing: false }) _trouble = null;
         LeavePage();
         SetStageTitle(null);
@@ -615,7 +626,7 @@ public partial class PlayerWindow : Window
         if (!IsNavigationCurrent(generation)) return false;
 
         _navCompleted = succeeded;
-        _waitingForPageSince = null;
+        _waitingForPageSince = _unfinishedSince = null;
         if (!succeeded)
         {
             _syncTimer.Stop();
@@ -707,7 +718,7 @@ public partial class PlayerWindow : Window
         if (!Counts() || LiveCore is not { } core) return;
 
         var opens = await DragBridgeAsync(core) is { } drag && Counts() && await drag.AuthorizeAsync() && Counts() &&
-            await FocusedBridgeAsync(core) is { } focused && Counts() && await focused.OpenAsync();
+            await FocusedBridgeAsync(core) is { } focused && Counts() && await focused.OpenAsync(FocusedSurfaceAppearance);
         if (opens || !Counts()) return;
         _view.Refuse();
         ShowView();
@@ -725,7 +736,7 @@ public partial class PlayerWindow : Window
         _viewPage = VideoOfWatchPage(_currentUrl);
         _view.PageLoaded(_viewPage is not null, Clock());
         ShowView();
-        _ = _view.IsWanted ? TryFocusedAsync() : LetPageDragAsync();
+        _ = _view.IsWanted && !_view.IsOpen ? TryFocusedAsync() : LetPageDragAsync();
     }
 
     /// <summary>YouTube goes from page to page without loading one. Another video is another try.</summary>
@@ -753,13 +764,13 @@ public partial class PlayerWindow : Window
             _timesGivenUpTold = _view.TimesGivenUp;
             Log.Info($"The Focused view is not shown ({_view.Problem}).");
             _viewNotice = _view.Problem == PopoutViewProblem.NoVideoPage
-                ? new Notice("The Focused view works on video pages only.", Clock(), Passing: true)
-                : new Notice("The Focused view did not open.", Clock(), "Try again",
+                ? new Notice("This page has no Focused view.", Clock(), Passing: true)
+                : new Notice("The Focused view does not work right now.", Clock(), "Try again",
                     () => AskForView(PopoutPresentation.Focused), Passing: true);
         }
 
         // Whatever the page has opened, or still will: in Standard view nothing of it may stay there.
-        if (!_view.MayBeInPage && _playerFirstSurfaceBridge is { MayBeInPage: true } focused)
+        if (!_view.BelongsInPage && _playerFirstSurfaceBridge is { MayBeInPage: true } focused)
             _ = focused.WithdrawAsync();
         ShowBarForView();
         UpdatePresentationAffordance();
@@ -785,6 +796,7 @@ public partial class PlayerWindow : Window
         }
         else
         {
+            _barTookOverAt = Clock();
             ChromeStrip.Opacity = 1;
             ChromeStrip.Visibility = Visibility.Visible;
             ChromeStrip.IsHitTestVisible = true;
@@ -801,12 +813,13 @@ public partial class PlayerWindow : Window
     private enum LoadedPage { None, There, Dead }
 
     private sealed record Notice(
-        string Text, long Since, string? Button = null, Action? Press = null, bool Passing = false);
+        string Text, long Since, string? Button = null, Action? Press = null, bool Passing = false)
+    {
+        public long Since { get; set; } = Since;
+    }
 
     private const int PassingNoticeMs = 10_000;
     private const int SlowPageMs = 15_000;
-
-    internal Func<long> Clock { get; set; } = () => Environment.TickCount64;
 
     private Notice BrowserDidNotStart() => new(
         "The Popout could not start its browser. Bring the video back and pop it out again.",
@@ -817,6 +830,11 @@ public partial class PlayerWindow : Window
         "This page did not load. Check your connection.", Clock(), "Reload", () => Reload());
     private Notice PageIsSlow() => new("YouTube is taking long to answer.", Clock(), "Reload", () => Reload());
     private Notice PageStopped() => new("The page stopped working.", Clock(), "Reload", () => Reload());
+    private Notice PageHangs() => new(HangsText, Clock(), "Reload", () => Reload(), Passing: true);
+    private const string HangsText = "The page does not respond.";
+
+    /// <summary>So long without an answer that nobody should wait for one any more.</summary>
+    private bool IsPageOverdue => _waitingForPageSince is { } since && Clock() - since >= SlowPageMs;
 
     private void Tell(Notice trouble)
     {
@@ -863,7 +881,8 @@ public partial class PlayerWindow : Window
     private void UpdateWatch()
     {
         var wanted = !_closing && !_capturedReturn &&
-            (_waitingForPageSince is not null || _view.IsWanted && !_view.IsPageLoading || _shownNotice is { Passing: true });
+            (_waitingForPageSince is not null || _unfinishedSince is not null ||
+             _view.IsWanted && !_view.IsPageLoading || _shownNotice is { Passing: true });
         if (!wanted) _watchTimer.Stop();
         else if (!_watchTimer.IsEnabled) _watchTimer.Start();
     }
@@ -872,11 +891,16 @@ public partial class PlayerWindow : Window
     {
         if (_closing) return;
         var now = Clock();
-        if (_waitingForPageSince is { } since && now - since >= SlowPageMs)
+        if (IsPageOverdue && _trouble is not { Passing: false })
         {
-            _waitingForPageSince = null;
             _view.PageLost();
             _trouble = _browserStarted ? PageIsSlow() : BrowserDidNotStart();
+        }
+        // A piece of the page that never comes holds the end of its load back. The video is there all the same.
+        if (_unfinishedSince is { } since && now - since >= SlowPageMs)
+        {
+            _unfinishedSince = null;
+            if (_profilePlaylist is null) TryViewOnLoadedPage();
         }
         bool Over(Notice? notice) => notice is { Passing: true } && now - notice.Since >= PassingNoticeMs;
         if (Over(_trouble)) _trouble = null;
@@ -951,7 +975,6 @@ public partial class PlayerWindow : Window
             bridge.ActionRequested += PlayerFirstSurfaceBridge_ActionRequested;
             bridge.ActiveChanged += PlayerFirstSurfaceBridge_ActiveChanged;
             _playerFirstSurfaceBridge = bridge;
-            RefreshFocusedSurfaceAppearance();   // what changed while the bridge was being made
         }
         catch (Exception ex) { Log.Error("Focused popout controls could not be initialized.", ex); }
     }
@@ -1100,8 +1123,9 @@ public partial class PlayerWindow : Window
 
     private async Task CaptureCurrentPlaybackStateAsync()
     {
-        // A dead page has nothing to say, and the wait for it would hold the video back.
-        if (_page == LoadedPage.Dead) return;
+        // A dead page has nothing to say, and until the next page comes the browser holds every question
+        // back. The wait for an answer would only hold up the video.
+        if (_page == LoadedPage.Dead || IsPageOverdue) return;
         try
         {
             if (Player.CoreWebView2 is not { } core) return;
@@ -1407,7 +1431,7 @@ public partial class PlayerWindow : Window
         UpdatePopoutEdgeBorder();
     }
 
-    /// <summary>What the Focused view's page controls are told, on creation and on every change.</summary>
+    /// <summary>What the Focused view's page controls are told, on every opening and on every change.</summary>
     internal PlayerFirstSurfaceAppearance FocusedSurfaceAppearance => new(
         _accentColor, _fadeEnabled, (int)_idleDelay.TotalMilliseconds, Topmost,
         WindowState == WindowState.Maximized, _pageSaved);
@@ -1550,6 +1574,8 @@ public partial class PlayerWindow : Window
     internal bool IsWindowOpacityIdleForTests => _windowOpacityIdle;
     internal bool IsOpacityHoverPollRunningForTests => _opacityHoverPoll.IsEnabled;
     internal bool IsPointerLeaveTimerRunningForTests => _pointerLeaveTimer.IsEnabled;
+    internal TimeSpan IdleRestForTests => _idleTimer.Interval;
+    internal void PointerMovedOverWindowForTests(double y) => PointerMovedOverWindow(y);
     internal void SchedulePointerLeaveHideForTests() => SchedulePointerLeaveHide();
     internal void TriggerPointerLeaveTickForTests() => PointerLeaveTimer_Tick(null, EventArgs.Empty);
     internal void EnterWindowOpacityIdleForTests() => EnterWindowOpacityIdle();
@@ -1574,6 +1600,12 @@ public partial class PlayerWindow : Window
     {
         if (_closing) return;
         Log.Error($"Popout WebView2 process failed ({kind}).");
+        if (kind == CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)
+        {
+            // WebView2 repeats this until the page answers again, and says nothing then. The line stays as long.
+            if (_trouble?.Text == HangsText) _trouble.Since = Clock();
+            else if (_trouble is null) Tell(PageHangs());
+        }
         if (!BrowserFailurePolicy.IsPageGone(kind)) return;
 
         if (!BrowserFailurePolicy.RequiresBrowserRebuild(kind))
@@ -1821,14 +1853,18 @@ public partial class PlayerWindow : Window
 
         _pointerWasInsideWindow = true;
         _pointerLeaveTimer.Stop();
-        if (!moved) return;
+        if (moved) PointerMovedOverWindow(p.Y);
+    }
+
+    private void PointerMovedOverWindow(double y)
+    {
         _lastInWindowCursorMoveMs = Clock();
 
         // Top-edge band reveals a collapsed strip (spec 7.2: hover restores full chrome), keeping
         // the outermost 6 DIP resize rim free of reveal-induced jumps (POP-02).
         if (!_focusedSurfaceActive && _stripAutoHide &&
-            p.Y >= BorderlessResizeHitTestPolicy.CollapsedResizeInsetDip &&
-            p.Y <= FadePolicy.TopEdgeRevealBandDip &&
+            y >= BorderlessResizeHitTestPolicy.CollapsedResizeInsetDip &&
+            y <= FadePolicy.TopEdgeRevealBandDip &&
             !BorderlessWindowHelper.IsLeftButtonDown() &&
             ChromeStrip.Visibility != Visibility.Visible)
         {
@@ -1908,8 +1944,15 @@ public partial class PlayerWindow : Window
     protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
     {
         _stripFocusFromMouse = true;
+        // The bar has come up where the page's own buttons were. The second click of a double click on one of
+        // them is not meant for the bar. The page's script does the same the other way round.
+        if (_barTookOverAt is { } since && Clock() - since < JustCameUpMs &&
+            e.OriginalSource is Visual pressed && ChromeStrip.IsAncestorOf(pressed)) e.Handled = true;
         base.OnPreviewMouseDown(e);
     }
+
+    /// <summary>The usual time of a double click, and a little for the switch between its two clicks.</summary>
+    private const int JustCameUpMs = 600;
 
     /// <summary>
     /// The bar goes, so the keyboard goes on to the video, as after a click on it. On a button that nobody

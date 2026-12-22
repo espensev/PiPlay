@@ -177,7 +177,8 @@ internal sealed class PlayerFirstSurfaceAppearancePump : IDisposable
 internal sealed class PlayerFirstSurfaceBridge : IDisposable
 {
     // The page's thread is busy at times; a page that says nothing for this long shows nothing either.
-    private static readonly TimeSpan AnswerDeadline = TimeSpan.FromSeconds(5);
+    // Tests do not wait that long.
+    internal static TimeSpan AnswerDeadline { get; set; } = TimeSpan.FromSeconds(5);
 
     private readonly CoreWebView2 _core;
     private readonly string _nonce;
@@ -240,12 +241,13 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
     }
 
     /// <summary>
-    /// Open the controls in the loaded page. False when it does not take them, and when something newer took
-    /// over before it had answered. A page that has no player yet opens them once it has.
+    /// Open the controls in the loaded page, as things are now. False when it does not take them, and when
+    /// something newer took over before it had answered. A page that has no player yet opens them once it has.
     /// </summary>
-    internal async Task<bool> OpenAsync()
+    internal async Task<bool> OpenAsync(PlayerFirstSurfaceAppearance appearance)
     {
         if (_disposed) return false;
+        ApplyAppearance(appearance);
         Revoke();
         var token = _documentToken = Guid.NewGuid().ToString("N");
         string? answer = null;

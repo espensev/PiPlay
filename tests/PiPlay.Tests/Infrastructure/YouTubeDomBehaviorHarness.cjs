@@ -455,6 +455,7 @@ function createEnvironment(options = {}) {
   const messages = [];
   let timerId = 0;
   const timers = new Map();
+  const time = { now: 1000 };
 
   window.top = options.topLevel === false ? {} : window;
   window.document = document;
@@ -491,11 +492,11 @@ function createEnvironment(options = {}) {
     Node: { ELEMENT_NODE: 1 },
     MutationObserver: observerClass(observers),
     Event: class { constructor(type) { this.type = type; } },
-    performance: { now: () => 1000 },
+    performance: { now: () => time.now },
     console,
   };
   const context = vm.createContext(sandbox);
-  return { context, window, document, messages, timers, observers };
+  return { context, window, document, messages, timers, observers, time };
 }
 
 function execute(environment, script) {
@@ -1308,6 +1309,35 @@ scenario("The buttons come up as things are, not as they were when the page got 
   };
   equal(execute(environment, input.focusedOpenSavedPinnedScript), true, "the page takes it");
   equal(atFirstSight, "Saved. Edit this profile; Unpin popout from top; true", "the star and the Pin at first sight");
+});
+
+scenario("The second click of a double click on the bar presses none of the buttons that come up under it", () => {
+  const environment = createEnvironment();
+  const requests = () => environment.messages.map(message => JSON.parse(message))
+    .filter(message => message.type === "request").map(message => message.action).join(",");
+  const click = (name, pointerType) => {
+    const { root, controls } = environment.document.focused;
+    root.emit("click", Object.assign(actionEvent(controls[name], true), { pointerType }));
+  };
+  execute(environment, input.focusedOpenScript);
+  click("settings", "mouse");
+  equal(requests(), "", "they have just come up");
+  click("settings", "");
+  equal(requests(), "settings", "a key or a screen reader finds them first, and means them");
+  environment.time.now += 599;
+  click("pinToggle", "touch");
+  equal(requests(), "settings", "still within the double click");
+  environment.time.now += 1;
+  click("pinToggle", "mouse");
+  equal(requests(), "settings,pinToggle", "and then they work");
+
+  execute(environment, input.focusedConfigurePinnedMaxScript);
+  click("saveProfile", "mouse");
+  equal(requests(), "settings,pinToggle,saveProfile", "a change is no reason to wait again");
+  withdrawFocused(environment);
+  execute(environment, input.focusedOpenScript);
+  click("close", "mouse");
+  equal(requests(), "settings,pinToggle,saveProfile", "coming up again is");
 });
 
 scenario("A page that does not take PiPlay's scripts says so and gets no listeners", () => {
