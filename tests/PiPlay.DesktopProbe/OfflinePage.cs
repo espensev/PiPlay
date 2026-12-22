@@ -71,10 +71,11 @@ internal static partial class Program
         // YouTube begins some pages at the first second that viewers may go back to (`first`), without a word in the address.
         const live = plan.live && Object.assign({ age: 8840000, dvr: true, open: 0, first: false }, plan.live), head = () => live.age + (Date.now() - EPOCH) / 1000, offset = live ? Math.max(0, head() - live.open - 46800) : 0;
         const $ = s => document.querySelector(s), P = $('#movie_player'), V = P.querySelector('video'), proto = HTMLMediaElement.prototype;
-        // The element of a stream ends one hour past the furthest place to which its page has gone. The browser cuts a longer jump there.
-        let length = live ? 0 : 1200, grows = () => { }; const reaches = s => { if (live) length = Math.max(length, s + 3600); grows(); };
+        // The element of a stream ends one hour past the live picture at which its page has opened, and one that YouTube began at the start an hour past that. The browser
+        // cuts a longer jump there; then the page goes on for another hour.
+        const atTheStart = !!live && live.dvr && live.first && !/[?&](t|start)=/.test(location.search); let length = !live ? 1200 : atTheStart ? 0 : head() - offset + 3600, grows = () => { }; const reaches = s => { if (live) length = Math.max(length, s + 3600); grows(); };
         const T = Object.getOwnPropertyDescriptor(proto, 'currentTime'), R = Object.getOwnPropertyDescriptor(proto, 'playbackRate');
-        const startOf = q => { const t = parseFloat(q.get('t') || q.get('start')) || 0; return !live ? t : (live.dvr && (t || live.first) ? Math.min(head(), Math.max(t, head() - 43200, 0)) : head()) - offset; }, here = () => new URLSearchParams(location.search);
+        const startOf = q => { const t = parseFloat(q.get('t') || q.get('start')) || 0; return !live ? t : (live.dvr && t || atTheStart ? Math.min(head(), Math.max(t, head() - 43200, 0)) : head()) - offset; }, here = () => new URLSearchParams(location.search);
         let video = here().get('v'), own = startOf(here()), ad = false, volume = 50, silenced = 0, rate = 1;
         const el = () => T.get.call(V), played = () => V.played.length > 0, play = () => proto.play.call(V).catch(() => { }), pause = () => proto.pause.call(V);
 
