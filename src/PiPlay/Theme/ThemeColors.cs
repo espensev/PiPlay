@@ -23,23 +23,23 @@ public static class ThemeColors
     /// <summary>The title-bar wash at accent intensity 50, where the upper half of the dial starts.</summary>
     internal const double ShellTintContrastMidpoint = 1.45;
 
-    // What the upper half of the dial reaches at 100, as contrast ratios (docs/Theme_Preset_Differences.md).
-    // A ratio is the same strength for every accent, where a fixed mix would leave blue dark and yellow glaring.
-    // Above these the window stops being tinted and becomes a banner.
+    // The washes at intensity 100 (docs/Theme_Preset_Differences.md), as contrast ratios: a ratio is the same strength
+    // for every accent, where a fixed mix would leave blue dark and yellow glaring. Above these a wash stops being a
+    // tint and becomes a saturated banner, which re-adds the heavy "framed" look the borderless shell exists to
+    // remove — so they are hard ceilings, pinned by the tests.
     internal const double ShellTintContrastCeiling = 2.10;
-    /// <summary>PiPlay's own surfaces wear at 100 what the start of the title bar wears at 50. No lighter than any
-    /// theme's SurfaceHover, so whatever is readable there is readable here.</summary>
+    /// <summary>The other surfaces end where the start of the title bar is at 50. That is no lighter than any theme's
+    /// SurfaceHover, so what is readable there is readable here.</summary>
     internal const double ShellBaseContrastCeiling = ShellTintContrastMidpoint;
-    /// <summary>The hover fill on those surfaces has to stay lighter than the start of the title bar.</summary>
+    /// <summary>A hovered button stays lighter than the start of the title bar.</summary>
     internal const double ShellHoverContrastCeiling = 2.35;
     internal const double ShellEdgeContrastCeiling = 2.00;
-    internal const double ShellRaisedMixCeiling = 0.80;
     internal const double BackgroundWashContrastCeiling = 1.40;
     internal const double PopoutHudTintContrastCeiling = 1.60;
     internal const double PopoutHudContrastCeiling = 1.20;
 
-    // How colorful a wash may get: its strongest channel minus its weakest. Past this a wash only gets lighter.
-    // Pure red would otherwise paint the title bar #970609.
+    // How colorful a wash may get: its strongest channel minus its weakest. Pure red would paint the title bar
+    // #970609 otherwise.
     internal const int ShellTintSpreadLimit = 84;
     internal const int SurfaceSpreadLimit = 56;
     internal const int ShellEdgeSpreadLimit = 120;
@@ -146,41 +146,21 @@ public static class ThemeColors
 
     /// <summary>
     /// <paramref name="from"/> tinted with <paramref name="accent"/> until it has <paramref name="ratio"/> against
-    /// <paramref name="adjacent"/>. A tint more colorful than <paramref name="spreadLimit"/> takes a greyer accent
-    /// of the same brightness instead.
+    /// <paramref name="adjacent"/>. A tint more colorful than <paramref name="spreadLimit"/> takes on grey instead.
     /// </summary>
-    internal static Color Wash(Color from, Color accent, Color adjacent, double ratio, int spreadLimit)
+    private static Color Wash(Color from, Color accent, Color adjacent, double ratio, int spreadLimit)
     {
-        Color Tint(double greyness) =>
-            MixTowardContrast(from, Mix(accent, GreyOf(accent), greyness), adjacent, ratio);
+        var tint = MixTowardContrast(from, accent, adjacent, ratio);
+        var spread = Spread(tint);
+        if (spread <= spreadLimit) return tint;
 
-        var tint = Tint(0.0);
-        if (Spread(tint) <= spreadLimit) return tint;
-
-        var low = 0.0;
-        var high = 1.0;
-        for (var i = 0; i < 16; i++)
-        {
-            var mid = (low + high) / 2.0;
-            if (Spread(Tint(mid)) <= spreadLimit)
-                high = mid;
-            else
-                low = mid;
-        }
-
-        return Tint(high);
+        var asBright = MixTowardContrast(Colors.Black, Colors.White, Colors.Black, ContrastRatio(tint, Colors.Black));
+        var calmer = Mix(tint, asBright, 1.0 - (double)spreadLimit / spread);
+        return MixTowardContrast(calmer, Colors.White, adjacent, ratio);   // the grey takes a little brightness away
     }
 
-    /// <summary>The strongest channel minus the weakest.</summary>
+    /// <summary>How colorful: the strongest channel minus the weakest.</summary>
     internal static int Spread(Color c) => Math.Max(c.R, Math.Max(c.G, c.B)) - Math.Min(c.R, Math.Min(c.G, c.B));
-
-    private static Color GreyOf(Color c)
-    {
-        var luminance = RelativeLuminance(c);
-        var value = luminance <= 0.0031308 ? luminance * 12.92 : 1.055 * Math.Pow(luminance, 1 / 2.4) - 0.055;
-        var channel = (byte)Math.Round(255 * Math.Clamp(value, 0.0, 1.0));
-        return Color.FromRgb(channel, channel, channel);
-    }
 
     private static double RelativeLuminance(Color c) =>
         0.2126 * Channel(c.R) + 0.7152 * Channel(c.G) + 0.0722 * Channel(c.B);
@@ -245,10 +225,13 @@ public static class ThemeColors
             _            => new ThemeAccentProfile(0.18, 0.16, 0.58, 0.10, 0x22, 0x33),   // sharp-dark / default
         };
 
-    /// <summary>Mix of the accent into the letterbox at 100, and into the window background at 50
-    /// (docs/Theme_Preset_Differences.md).</summary>
+    /// <summary>Accent mixed into the background room tones (docs/Theme_Preset_Differences.md): the letterbox at 100,
+    /// the window background at 50.</summary>
     private const double LetterboxMixCeiling = 0.06;
     private const double BackgroundWashMixMidpoint = 0.02;
+
+    /// <summary>The Popout's top bar without an accent: SurfaceBase, darkened.</summary>
+    private const double PopoutHudSurfaceMix = 0.35;
 
     /// <summary>
     /// Derive the accent state tokens for one base accent under a theme (the derivation
@@ -263,16 +246,11 @@ public static class ThemeColors
         var surfaceBase = ParseColor(preset.Palette.SurfaceBase);
         var surfaceRaised = ParseColor(preset.Palette.SurfaceRaised);
         var surfaceHover = ParseColor(preset.Palette.SurfaceHover);
-        // How far the accent reaches into the chrome (user-set). Up to 50 (lower) the glyphs fade in and the
-        // start of the title bar is tinted; default 50 reproduces v0.9.0 exactly. From there to 100 (upper)
-        // the tint deepens and spreads to the rest of PiPlay's own surfaces and lines: each goes from its color
-        // at 50 to its color at 100, a little ahead of a straight line so that 75 is plain to see.
-        var reach = ThemeCatalog.NormalizeAccentIntensity(accentIntensity) / 100.0;
+        // How far the accent reaches into the chrome (user-set). The lower half of the dial fades the glyphs in
+        // and washes the start of the title bar; default 50 reproduces v0.9.0 exactly. ReachFurther is the upper half.
+        var intensity = ThemeCatalog.NormalizeAccentIntensity(accentIntensity);
+        var reach = intensity / 100.0;
         var lower = Math.Min(reach * 2.0, 1.0);
-        var upper = Math.Max(reach * 2.0 - 1.0, 0.0);
-        upper *= 1.4 - 0.4 * upper;
-        Color Reach(Color at50, Color accent, Color adjacent, double ratio, int spreadLimit) =>
-            upper > 0 ? Mix(at50, Wash(at50, accent, adjacent, ratio, spreadLimit), upper) : at50;
         // Spec 5: arbitrary stored colors remain exact, while the presentation
         // token clears the 3:1 non-text contrast floor on the lightest shipped dark interaction surface.
         var primary = EnsureContrast(requested, surfaceHover);
@@ -288,6 +266,7 @@ public static class ThemeColors
             ? darkerPressed
             : MixTowardContrast(primary, Colors.White, primary, MinimumPressedStateContrast);
         var muted = Mix(primary, surfaceRaised, profile.MutedSurfaceMix);
+        var border = Mix(primary, Colors.White, profile.BorderWhiteMix);
         var subtle = WithAlpha(primary, profile.SubtleAlpha);
         // A selected card writes secondary text on this tint over these two surfaces, so a pale
         // color gets a thinner one.
@@ -299,37 +278,19 @@ public static class ThemeColors
         var glow = WithAlpha(primary, profile.GlowAlpha);
         // Decorative shell tint: visibly carries the accent into the title bar without becoming a
         // hard line, full fill, or another control boundary. The user's intensity dial scales it from
-        // "no wash at all" up to the banner ceiling. A loud accent may already be more colorful at 50 than
-        // the limit; it keeps that and gets no louder.
-        var shellTint = MixTowardContrast(surfaceBase, primary, surfaceBase,
-            ShellTintContrastFloor + (ShellTintContrastMidpoint - ShellTintContrastFloor) * lower);
-        shellTint = Reach(shellTint, primary, surfaceBase, ShellTintContrastCeiling,
-            Math.Max(ShellTintSpreadLimit, Spread(shellTint)));
+        // "no wash at all".
+        var shellTarget = ShellTintContrastFloor
+                          + (ShellTintContrastMidpoint - ShellTintContrastFloor) * lower;
+        var shellTint = MixTowardContrast(surfaceBase, primary, surfaceBase, shellTarget);
 
-        // PiPlay's own surfaces, their hover fill and their lines. Up to 50 these are the palette's.
-        var shellBase = Reach(surfaceBase, primary, surfaceBase, ShellBaseContrastCeiling, SurfaceSpreadLimit);
-        var shellHover = Reach(surfaceHover, primary, surfaceBase, ShellHoverContrastCeiling, ShellTintSpreadLimit);
-        // The fields and buttons on them stay as dark as the theme's and only take on the hue: Minimal's brown
-        // looks dirty on a blue bar.
-        var shellRaised = Mix(surfaceRaised,
-            MixTowardContrast(Colors.Black, primary, Colors.Black, ContrastRatio(surfaceRaised, Colors.Black)),
-            ShellRaisedMixCeiling * upper);
-        var shellEdge = Reach(ParseColor(preset.Palette.BorderSubtle), primary, shellBase,
-            ShellEdgeContrastCeiling, ShellEdgeSpreadLimit);
-        var shellText = EnsureContrast(ParseColor(preset.Palette.TextSecondary), shellTint, 4.5);
-
-        // Focus marks are drawn in this on every one of those surfaces, so above 50 it keeps 3:1 on the lightest.
-        var border = Mix(primary, Colors.White, profile.BorderWhiteMix);
-        if (upper > 0) border = EnsureContrast(border, shellHover);
-
-        // Toolbar chrome glyphs: neutral text at intensity 0, the full accent by 50. The glyphs sit on the
-        // title-bar gradient whose lightest point is the tint itself (the gradient start), so the 3:1 floor
-        // is checked against the TINT, not SurfaceHover — checking the wrong surface let Steel blue, Crimson
-        // and Steel fall to ~2.4:1 at full reach. Above 50 the hover fill is the lightest thing under them.
+        // Toolbar chrome glyphs: neutral text at intensity 0, the full accent by 50.
+        // The glyphs sit on the title-bar gradient whose lightest point is the tint
+        // itself (the gradient start), so the 3:1 floor is checked against the TINT, not SurfaceHover —
+        // checking the wrong surface let Steel blue, Crimson and Steel fall to ~2.4:1 at full reach
         // Re-run EnsureContrast on the BLEND because a midpoint between two
         // individually legible colors is not automatically legible.
         var chromeGlyph = EnsureContrast(
-            Mix(ParseColor(preset.Palette.TextPrimary), primary, lower), upper > 0 ? shellHover : shellTint);
+            Mix(ParseColor(preset.Palette.TextPrimary), primary, lower), shellTint);
 
         var onAccent = EnsureReadableForeground(primary);
         // Each button state paints its own fill, so each state gets its own AA-grade label: the
@@ -340,17 +301,10 @@ public static class ThemeColors
 
         // Background room tones (docs/Theme_Preset_Differences.md): the dial also reaches the letterbox framing
         // the video and the window background, as faint tints — 0 keeps them accent-free (pure
-        // black / the flat palette background). The letterbox stays near black to the end. The background is
-        // the frame around the browser, so above 50 it grows with the title bar.
+        // black / the flat palette background). The letterbox stays a tone, never a color, up to 100.
         var appBackground = ParseColor(preset.Palette.AppBackground);
         var letterbox = Mix(Colors.Black, primary, LetterboxMixCeiling * reach);
-        var backgroundWash = Reach(Mix(appBackground, primary, BackgroundWashMixMidpoint * lower), primary,
-            appBackground, BackgroundWashContrastCeiling, SurfaceSpreadLimit);
-
-        // The Popout's top bar, from its start to where its buttons stand.
-        var hud = Mix(Colors.Black, surfaceBase, 0.35);
-        var hudTint = Reach(hud, primary, hud, PopoutHudTintContrastCeiling, SurfaceSpreadLimit);
-        var hudBackground = Reach(hud, primary, hud, PopoutHudContrastCeiling, SurfaceSpreadLimit);
+        var backgroundWash = Mix(appBackground, primary, BackgroundWashMixMidpoint * lower);
 
         // Text-safe accent: AccentPrimary as SMALL text needs 4.5:1, not the
         // 3:1 presentation floor, and it is painted on several surfaces — the title tint ("• Pinned"),
@@ -365,10 +319,75 @@ public static class ThemeColors
         // popout chrome-free and 100 draws the full identity line.
         var popoutEdge = WithAlpha(border, (byte)Math.Round(0xFF * reach));
 
-        return new DerivedAccentSet(
+        // Up to 50 all that the upper half reaches is the theme's own.
+        var hud = Mix(Colors.Black, surfaceBase, PopoutHudSurfaceMix);
+        var set = new DerivedAccentSet(
             primary, hover, pressed, muted, border, subtle, glow, shellTint, chromeGlyph,
             onAccent, onAccentHover, onAccentPressed, accentText, letterbox, backgroundWash, popoutEdge,
-            shellBase, shellRaised, shellHover, shellEdge, shellText, hudTint, hudBackground);
+            ShellBase: surfaceBase, ShellRaised: surfaceRaised, ShellHover: surfaceHover,
+            ShellEdge: ParseColor(preset.Palette.BorderSubtle), ShellText: secondaryText, ShellMark: primary,
+            PopoutHudTint: hud, PopoutHudBackground: hud);
+        return intensity > 50 ? ReachFurther(set, preset, intensity - 50) : set;
+    }
+
+    /// <summary>
+    /// The upper half of the dial, on top of the colors at 50: the wash of the title bar deepens and spreads to
+    /// PiPlay's other surfaces and lines. Each color goes in a straight line from where it is at 50 to where it has
+    /// to be at 100, over 50 steps. What touches the video is not among them.
+    /// </summary>
+    private static DerivedAccentSet ReachFurther(DerivedAccentSet at50, ThemePreset preset, int step)
+    {
+        var accent = at50.Primary;
+        var surfaceBase = at50.ShellBase;
+
+        // The washes at 100. Some loud accents are past the limit at 50 already; they get no louder.
+        var tint = Wash(at50.ShellTint, accent, surfaceBase, ShellTintContrastCeiling,
+            Math.Max(ShellTintSpreadLimit, Spread(at50.ShellTint)));
+        var surface = Wash(surfaceBase, accent, surfaceBase, ShellBaseContrastCeiling, SurfaceSpreadLimit);
+        var hover = Wash(at50.ShellHover, accent, surfaceBase, ShellHoverContrastCeiling, ShellTintSpreadLimit);
+        var edge = Wash(at50.ShellEdge, accent, surface, ShellEdgeContrastCeiling, ShellEdgeSpreadLimit);
+        var frame = Wash(at50.BackgroundWash, accent, ParseColor(preset.Palette.AppBackground),
+            BackgroundWashContrastCeiling, SurfaceSpreadLimit);
+        var hud = at50.PopoutHudBackground;
+        var hudTint = Wash(hud, accent, hud, PopoutHudTintContrastCeiling, SurfaceSpreadLimit);
+        var hudEnd = Wash(hud, accent, hud, PopoutHudContrastCeiling, SurfaceSpreadLimit);
+        // Fields and buttons: a shade of the surface they stand on, as dark as that was.
+        var field = MixTowardContrast(surface, Colors.Black, surface, ShellBaseContrastCeiling);
+
+        static Color At(double step, Color from, Color to) => Mix(from, to, step / 50.0);
+
+        // What is drawn on the washes gets only as light as it has to be at 100, and goes ahead of them.
+        Color Mark(Color mark, Color wash, double ratio) => At(1.5 * step, mark, EnsureContrast(mark, wash, ratio));
+        var glyph = Mark(at50.ChromeGlyph, hover, 3.0);
+        var border = Mark(at50.Border, hover, 3.0);
+        var accentText = Mark(at50.AccentText, tint, 4.5);
+        var shellText = Mark(at50.ShellText, tint, 4.5);
+
+        // It can lag behind all the same: the first light that pure red takes on hardly counts. Its wash then waits
+        // at an earlier step.
+        Color Waiting(Color from, Color to, params (Color Mark, double Ratio)[] on)
+        {
+            var at = step;
+            while (at > 0 && on.Any(o => ContrastRatio(o.Mark, At(at, from, to)) < o.Ratio)) at--;
+            return At(at, from, to);
+        }
+
+        return at50 with
+        {
+            ShellTint = Waiting(at50.ShellTint, tint, (glyph, 3.0), (accentText, 4.5), (shellText, 4.5)),
+            ShellBase = At(step, surfaceBase, surface),
+            ShellRaised = At(step, at50.ShellRaised, field),
+            ShellHover = Waiting(at50.ShellHover, hover, (glyph, 3.0), (border, 3.0)),
+            ShellEdge = At(step, at50.ShellEdge, edge),
+            BackgroundWash = At(step, at50.BackgroundWash, frame),
+            PopoutHudTint = At(step, hud, hudTint),
+            PopoutHudBackground = At(step, hud, hudEnd),
+            ChromeGlyph = glyph,
+            ShellMark = glyph,
+            Border = border,
+            AccentText = accentText,
+            ShellText = shellText,
+        };
     }
 }
 
@@ -411,20 +430,23 @@ public sealed record DerivedAccentSet(
     /// <summary>The window background and the frame it leaves around the browser: washed faintly toward the accent up
     /// to 50, plainly at 100; the flat palette value at intensity 0.</summary>
     Color BackgroundWash,
-    /// <summary>The popout's 1px identity edge: Border alpha-scaled by the dial; transparent at 0.</summary>
+    /// <summary>The popout's 1px identity edge: Border alpha-scaled by the dial; transparent at 0. It touches the
+    /// video, so it keeps the Border tone of 50 above that.</summary>
     Color PopoutEdge,
     /// <summary>SurfaceBase as PiPlay's own surfaces wear it: the far end of the title bar, the line below it, the
-    /// card while the video is in the Popout, the head of Settings. The palette value up to intensity 50.</summary>
+    /// card while the video is in the Popout, the head of Settings.</summary>
     Color ShellBase,
-    /// <summary>SurfaceRaised for the fields and buttons on those surfaces: as dark, in the hue of the accent.</summary>
+    /// <summary>SurfaceRaised for the fields and buttons on those surfaces.</summary>
     Color ShellRaised,
-    /// <summary>SurfaceHover for buttons that stand on those surfaces.</summary>
+    /// <summary>SurfaceHover for the buttons on those surfaces.</summary>
     Color ShellHover,
     /// <summary>BorderSubtle for the lines around and below those surfaces.</summary>
     Color ShellEdge,
-    /// <summary>TextSecondary on the title bar: lifted to 4.5:1 on its lightest point.</summary>
+    /// <summary>TextSecondary on the title bar: 4.5:1 on its lightest point.</summary>
     Color ShellText,
-    /// <summary>The start of the Popout's top bar; the same as its end up to intensity 50.</summary>
+    /// <summary>AccentPrimary as the edge of a control on the title bar: 3:1 wherever it stands.</summary>
+    Color ShellMark,
+    /// <summary>The start of the Popout's top bar. The same as its end up to intensity 50.</summary>
     Color PopoutHudTint,
     /// <summary>The Popout's top bar where its buttons stand.</summary>
     Color PopoutHudBackground);

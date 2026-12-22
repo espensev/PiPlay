@@ -100,7 +100,8 @@ public class ThemeColorsTests
 
     /// <summary>
     /// Glyph reach finishes at the midpoint. Above 50 the glyph stays fully accented while the wash
-    /// deepens; only a glyph that would drop below 3:1 on it is lightened.
+    /// deepens. Only an accent that would drop below 3:1 on the hover fill of 100 gets lighter on the
+    /// way there, and no more than that takes.
     /// </summary>
     [Theory]
     [InlineData("sharp-dark")]
@@ -109,13 +110,17 @@ public class ThemeColorsTests
     public void Intensity_fifty_and_above_gives_the_glyphs_the_full_accent(string presetId)
     {
         var preset = ThemeCatalog.PresetFor(presetId);
-        var at50 = ThemeColors.DeriveAccentSet("#A78BFA", preset, 50);
-        Assert.Equal(at50.Primary, at50.ChromeGlyph);
-        foreach (var intensity in new[] { 75, 100 })
+        foreach (var intensity in new[] { 50, 75, 100 })
         {
-            var set = ThemeColors.DeriveAccentSet("#A78BFA", preset, intensity);
-            Assert.Equal(ThemeColors.EnsureContrast(set.Primary, set.ShellHover), set.ChromeGlyph);
+            var set = ThemeColors.DeriveAccentSet("#D69A2E", preset, intensity);
+            Assert.Equal(set.Primary, set.ChromeGlyph);
         }
+
+        var at50 = ThemeColors.DeriveAccentSet("#3F84C0", preset, 50);
+        Assert.Equal(at50.Primary, at50.ChromeGlyph);
+        var at100 = ThemeColors.DeriveAccentSet("#3F84C0", preset, 100);
+        Assert.NotEqual(at100.Primary, at100.ChromeGlyph);
+        Assert.Equal(ThemeColors.EnsureContrast(at100.Primary, at100.ShellHover), at100.ChromeGlyph);
     }
 
     // --- Background room tones (docs/Theme_Preset_Differences.md) ---

@@ -77,7 +77,7 @@
                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
               </Trigger>
               <Trigger Property="Tag" Value="Open">
-                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentPrimary}" />
+                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentShellMark}" />
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
                 <Setter Property="Opacity" Value="0.4" />
@@ -195,6 +195,7 @@
                  VerticalOffset="2" StaysOpen="False" AllowsTransparency="True"
                  Opened="ProfilesPopup_Opened" Closed="ProfilesPopup_Closed">
             <Popup.Resources>
+              <SolidColorBrush x:Key="SurfaceRaised" Color="{DynamicResource SurfaceRaisedColor}" />
               <SolidColorBrush x:Key="SurfaceHover" Color="{DynamicResource SurfaceHoverColor}" />
             </Popup.Resources>
             <controls:ProfilePanel x:Name="ProfilePanel" />

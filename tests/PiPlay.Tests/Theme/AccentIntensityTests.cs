@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Windows.Media;
@@ -63,7 +64,7 @@ public class AccentIntensityTests
     [InlineData("sharp-dark")]
     [InlineData("minimal")]
     [InlineData("soft-glass")]
-    public void Up_to_50_the_surfaces_that_the_upper_half_reaches_are_the_themes_own(string themeId)
+    public void Up_to_50_all_that_the_upper_half_reaches_is_the_themes_own(string themeId)
     {
         var preset = ThemeCatalog.PresetFor(themeId);
         var p = preset.Palette;
@@ -78,24 +79,86 @@ public class AccentIntensityTests
                 Color[] got =
                     [s.ShellBase, s.ShellRaised, s.ShellHover, s.ShellEdge, s.ShellText, s.PopoutHudTint, s.PopoutHudBackground];
                 Assert.Equal(own, got);
+                Assert.Equal(s.Primary, s.ShellMark);
             }
     }
 
-    /// <summary>What the upper half washes, each with what it stands out from.</summary>
-    private static (string Name, Color Color, Color From)[] Washes(ThemePreset preset, DerivedAccentSet s)
+    /// <summary>
+    /// The bars around the video and the 1 px edge of the Popout, at every step from 0 to 100. The hash was taken from
+    /// the code before the upper half grew.
+    /// </summary>
+    [Theory]
+    [InlineData("sharp-dark", "D49360F7E9306FA3")]
+    [InlineData("minimal", "F35E16B0A0BEACF1")]
+    [InlineData("soft-glass", "2BB39ADDC2BB21D4")]
+    public void What_touches_the_video_is_what_it_was_at_every_step(string themeId, string before)
     {
-        var surfaceBase = ThemeColors.ParseColor(preset.Palette.SurfaceBase);
-        var bar = ThemeColors.Mix(Colors.Black, surfaceBase, 0.35);
-        return
-        [
-            ("start of the title bar", s.ShellTint, surfaceBase),
-            ("PiPlay's own surfaces", s.ShellBase, surfaceBase),
-            ("hover fill", s.ShellHover, surfaceBase),
-            ("lines", s.ShellEdge, surfaceBase),
-            ("window frame", s.BackgroundWash, ThemeColors.ParseColor(preset.Palette.AppBackground)),
-            ("start of the Popout's bar", s.PopoutHudTint, bar),
-            ("Popout's bar at its buttons", s.PopoutHudBackground, bar),
-        ];
+        var preset = ThemeCatalog.PresetFor(themeId);
+        var all = new StringBuilder();
+        foreach (var accent in Accents)
+            for (var intensity = 0; intensity <= 100; intensity++)
+            {
+                var s = ThemeColors.DeriveAccentSet(accent, preset, intensity);
+                all.Append(accent).Append(' ').Append(intensity).Append(' ').Append(Hex(s.Letterbox)).Append(' ')
+                    .Append(Hex(s.PopoutEdge)).Append(';');
+            }
+        Assert.Equal(before, Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(all.ToString())))[..16]);
+    }
+
+    /// <summary>
+    /// A grid over the whole color cube, with the accents above and those that come closest to a limit. The latter are
+    /// from a sweep of every fourth value of each channel and of every color with a channel at 0 or 255.
+    /// </summary>
+    private static IEnumerable<string> AnyAccent()
+    {
+        int[] steps = [0, 51, 102, 153, 204, 255];
+        return Accents.Concat(from r in steps from g in steps from b in steps select $"#{r:X2}{g:X2}{b:X2}")
+            .Concat(["#F20C92", "#FF0015", "#204000", "#0C1B20", "#204020"]).Distinct();
+    }
+
+    private static readonly ConcurrentDictionary<string, List<(string Accent, DerivedAccentSet[] Sets)>> Swept = new();
+
+    /// <summary>The colors of any accent at every step of the upper half. Index 0 is intensity 50.</summary>
+    private static List<(string Accent, DerivedAccentSet[] Sets)> UpperHalf(string themeId) => Swept.GetOrAdd(themeId, id =>
+    [
+        .. AnyAccent().Select(accent => (accent, Enumerable.Range(50, 51)
+            .Select(i => ThemeColors.DeriveAccentSet(accent, ThemeCatalog.PresetFor(id), i)).ToArray())),
+    ]);
+
+    private static readonly (string Name, Func<DerivedAccentSet, Color> Of)[] Tokens =
+    [
+        .. typeof(DerivedAccentSet).GetProperties().Where(p => p.PropertyType == typeof(Color))
+            .Select(p => (p.Name, p.GetMethod!.CreateDelegate<Func<DerivedAccentSet, Color>>())),
+    ];
+
+    private static int[] Channels(Color c) => [c.A, c.R, c.G, c.B];
+
+    private static void None(List<string> failures) =>
+        Assert.True(failures.Count == 0, $"{failures.Count}: " + string.Join("; ", failures.Take(12)));
+
+    [Theory]
+    [InlineData("sharp-dark")]
+    [InlineData("minimal")]
+    [InlineData("soft-glass")]
+    public void From_50_to_100_no_color_jumps_or_turns_back(string themeId)
+    {
+        const int most = 5;   // of 255 in one step of the dial
+        var failures = new List<string>();
+        foreach (var (accent, sets) in UpperHalf(themeId))
+            foreach (var (name, of) in Tokens)
+            {
+                var way = sets.Select(s => Channels(of(s))).ToArray();
+                for (var step = 1; step <= 50; step++)
+                    for (var c = 0; c < 4; c++)
+                    {
+                        var moved = way[step][c] - way[step - 1][c];
+                        if (Math.Abs(moved) > most)
+                            failures.Add($"{accent} {name} jumps by {Math.Abs(moved)} at {50 + step}");
+                        if (moved != 0 && Math.Sign(moved) != Math.Sign(way[^1][c] - way[0][c]))
+                            failures.Add($"{accent} {name} turns back at {50 + step}");
+                    }
+            }
+        None(failures);
     }
 
     private static int LargestChannelChange(Color a, Color b) =>
@@ -105,92 +168,45 @@ public class AccentIntensityTests
     [InlineData("sharp-dark")]
     [InlineData("minimal")]
     [InlineData("soft-glass")]
-    public void From_50_to_100_every_wash_grows_without_a_step_back_or_a_jump(string themeId)
+    public void The_upper_half_is_plain_to_see_at_75_and_twice_as_much_at_100(string themeId)
     {
-        var preset = ThemeCatalog.PresetFor(themeId);
-        foreach (var accent in Accents)
-        {
-            // What stands on the washes only follows them, so it has no direction of its own.
-            static Color[] Marks(DerivedAccentSet s) => [s.ShellRaised, s.ChromeGlyph, s.Border, s.AccentText, s.ShellText];
-            var at50 = Washes(preset, ThemeColors.DeriveAccentSet(accent, preset, 50));
-            var before = at50;
-            var marksBefore = Marks(ThemeColors.DeriveAccentSet(accent, preset, 50));
-            for (var intensity = 51; intensity <= 100; intensity++)
-            {
-                var now = Washes(preset, ThemeColors.DeriveAccentSet(accent, preset, intensity));
-                for (var i = 0; i < now.Length; i++)
-                {
-                    var (name, color, _) = now[i];
-                    var (reached, was) = (LargestChannelChange(color, at50[i].Color), LargestChannelChange(before[i].Color, at50[i].Color));
-                    Assert.True(reached >= was, $"{accent} {name} went back from {was} to {reached} at {intensity}.");
-                    var jump = LargestChannelChange(color, before[i].Color);
-                    Assert.True(jump <= 5, $"{accent} {name} jumped by {jump} at {intensity}.");
-                }
-                var marks = Marks(ThemeColors.DeriveAccentSet(accent, preset, intensity));
-                for (var i = 0; i < marks.Length; i++)
-                {
-                    var jump = LargestChannelChange(marks[i], marksBefore[i]);
-                    Assert.True(jump <= 5, $"{accent} mark {i} jumped by {jump} at {intensity}.");
-                }
-                (before, marksBefore) = (now, marks);
-            }
-        }
-    }
-
-    [Theory]
-    [InlineData("sharp-dark")]
-    [InlineData("minimal")]
-    [InlineData("soft-glass")]
-    public void The_upper_half_is_plain_to_see_at_75_and_more_so_at_100(string themeId)
-    {
-        // Before, no more than 24 of 255 moved at the start of the title bar from 50 to 100, and nothing at its end.
-        (string Name, int At75, int At100)[] least =
+        // Before, at most 24 of 255 moved from 50 to 100 at the start of the title bar, and nothing at its far end.
+        (string Name, Func<DerivedAccentSet, Color> Of, int At75, int At100)[] least =
         [
-            ("start of the title bar", 10, 20), ("PiPlay's own surfaces", 18, 30), ("window frame", 15, 25),
-            ("start of the Popout's bar", 16, 27), ("lines", 20, 40),
+            ("start of the title bar", s => s.ShellTint, 12, 24),
+            ("its far end, the notice, the card, the head of Settings", s => s.ShellBase, 15, 30),
+            ("frame around the browser", s => s.BackgroundWash, 13, 26),
+            ("lines", s => s.ShellEdge, 27, 54),
+            ("start of the Popout's bar", s => s.PopoutHudTint, 22, 44),
+            ("its far end", s => s.PopoutHudBackground, 11, 22),
         ];
-        var preset = ThemeCatalog.PresetFor(themeId);
-        foreach (var accent in Accents)
-        {
-            Color[] Take(int intensity)
+        var failures = new List<string>();
+        foreach (var (accent, sets) in UpperHalf(themeId))
+            foreach (var (name, of, need75, need100) in least)
             {
-                var all = Washes(preset, ThemeColors.DeriveAccentSet(accent, preset, intensity));
-                return [.. least.Select(l => all.Single(w => w.Name == l.Name).Color)];
+                var (to75, to100) = (LargestChannelChange(of(sets[0]), of(sets[25])), LargestChannelChange(of(sets[0]), of(sets[50])));
+                if (to75 < need75 || to100 < need100) failures.Add($"{accent} {name}: {to75} at 75, {to100} at 100");
             }
-            var (at50, at75, at100) = (Take(50), Take(75), Take(100));
-            for (var i = 0; i < least.Length; i++)
-            {
-                var (to75, to100) = (LargestChannelChange(at50[i], at75[i]), LargestChannelChange(at50[i], at100[i]));
-                Assert.True(to75 >= least[i].At75 && to100 >= least[i].At100,
-                    $"{accent} {least[i].Name}: {to75} at 75, {to100} at 100.");
-            }
-        }
-    }
-
-    // A grid over all colors, for the two tests below. The named accents are in it too.
-    private static IEnumerable<string> AnyAccent()
-    {
-        int[] steps = [0, 51, 102, 153, 204, 255];
-        return Accents.Concat(from r in steps from g in steps from b in steps select $"#{r:X2}{g:X2}{b:X2}");
+        None(failures);
     }
 
     [Theory]
     [InlineData("sharp-dark")]
     [InlineData("minimal")]
     [InlineData("soft-glass")]
-    public void Text_glyphs_and_focus_marks_stay_readable_on_everything_that_is_tinted(string themeId)
+    public void Text_glyphs_edges_and_focus_marks_stay_readable_on_everything_that_is_tinted(string themeId)
     {
         var preset = ThemeCatalog.PresetFor(themeId);
-        var primaryText = ThemeColors.ParseColor(preset.Palette.TextPrimary);
-        var secondaryText = ThemeColors.ParseColor(preset.Palette.TextSecondary);
-        var hover = ThemeColors.ParseColor(preset.Palette.SurfaceHover);
+        var text = ThemeColors.ParseColor(preset.Palette.TextPrimary);
+        var secondary = ThemeColors.ParseColor(preset.Palette.TextSecondary);
+        var themeHover = ThemeColors.ParseColor(preset.Palette.SurfaceHover);
         var amber = ThemeColors.ParseColor("#D69A2E");
         var failures = new List<string>();
 
-        foreach (var accent in AnyAccent())
-            foreach (var intensity in new[] { 51, 60, 75, 90, 100 })
+        foreach (var (accent, sets) in UpperHalf(themeId))
+            for (var intensity = 51; intensity <= 100; intensity++)
             {
-                var s = ThemeColors.DeriveAccentSet(accent, preset, intensity);
+                var s = sets[intensity - 50];
                 void Need(double ratio, string what, Color on, params Color[] under)
                 {
                     foreach (var surface in under)
@@ -198,28 +214,60 @@ public class AccentIntensityTests
                             failures.Add($"{accent} @{intensity} {what} on {Hex(surface)}: {got:0.00}");
                 }
 
-                Need(4.5, "text", primaryText, s.ShellTint, s.ShellBase, s.ShellRaised, s.ShellHover, s.PopoutHudTint);
-                Need(4.5, "channel tag", s.ShellText, s.ShellTint);
-                // Settings tabs, the card's second line, the hint in the address box, a disabled Pop out video,
-                // the Popout's title.
-                Need(4.5, "secondary text", secondaryText, s.ShellBase, s.ShellRaised, s.PopoutHudTint, s.PopoutHudBackground);
+                // The title bar from its start to its end, the notice, the card and the head of Settings.
+                Need(4.5, "text", text, s.ShellTint, s.ShellBase, s.ShellRaised, s.ShellHover);
+                Need(4.5, "channel tag", s.ShellText, s.ShellTint, s.ShellBase);
+                Need(4.5, "secondary text", secondary, s.ShellBase, s.ShellRaised);   // also a disabled Pop out video
                 Need(4.5, "accent text", s.AccentText, s.ShellTint, s.ShellBase);
                 Need(4.5, "note on the card", amber, s.ShellBase);
                 Need(3.0, "toolbar glyph", s.ChromeGlyph, s.ShellTint, s.ShellBase, s.ShellHover);
-                Need(3.0, "Pin and Auto, off", secondaryText, s.ShellTint, s.ShellBase, s.ShellHover);
+                Need(3.0, "Pin and Auto, off", secondary, s.ShellTint, s.ShellBase, s.ShellHover);
                 Need(3.0, "Pin and Auto, on", s.Primary, s.ShellRaised);
-                Need(3.0, "Popout toggle, on", s.Primary, ThemeColors.CompositeOver(s.Subtle, s.PopoutHudBackground));
-                Need(3.0, "underline of a tab, main button", s.Primary, s.ShellBase);
-                Need(3.0, "profile rail", s.Primary, s.ShellRaised, hover, s.PopoutHudTint);
-                Need(3.0, "focus mark", s.Border, s.ShellTint, s.ShellBase, s.ShellRaised, s.ShellHover,
-                    s.PopoutHudBackground, hover);
+                Need(3.0, "Pin and Auto, on and hovered", s.OnAccentHover, s.Hover);
+                Need(3.0, "underline of a tab", s.Primary, s.ShellBase);
+                Need(3.0, "main button and its states", s.ShellBase, s.Primary, s.Hover, s.Pressed);
+                Need(3.0, "edge of the open Profiles button", s.ShellMark, s.ShellTint, s.ShellBase, s.ShellRaised);
+                Need(3.0, "profile rail", s.Primary, s.ShellRaised, themeHover);
+                Need(3.0, "focus mark", s.Border, s.ShellTint, s.ShellBase, s.ShellRaised, s.ShellHover, themeHover);
+
+                // The Popout's bar. Its buttons stand on the end of the gradient.
+                Need(4.5, "text on the Popout's bar", text, s.PopoutHudTint, s.PopoutHudBackground);
+                Need(4.5, "title of the Popout", secondary, s.PopoutHudTint, s.PopoutHudBackground);
+                Need(3.0, "rail of the Popout", s.Primary, s.PopoutHudTint);
+                var plate = ThemeColors.CompositeOver(s.Subtle, s.PopoutHudBackground);
+                Need(3.0, "Popout toggle, on", s.Primary, plate);
+                Need(3.0, "Popout focus mark", s.Border, s.PopoutHudBackground, plate);
+
                 // The title bar can be see-through down to the window behind it, which must not be the lighter one.
-                Need(1.0, "", s.ShellTint, s.BackgroundWash);
                 if (ThemeColors.ContrastRatio(s.BackgroundWash, Colors.Black) > ThemeColors.ContrastRatio(s.ShellBase, Colors.Black))
                     failures.Add($"{accent} @{intensity} the frame is lighter than the title bar");
             }
+        None(failures);
+    }
 
-        Assert.True(failures.Count == 0, $"{failures.Count}: " + string.Join("; ", failures.Take(12)));
+    [Theory]
+    [InlineData("sharp-dark")]
+    [InlineData("minimal")]
+    [InlineData("soft-glass")]
+    public void Buttons_and_fields_stand_out_from_the_tint_below_them(string themeId)
+    {
+        var failures = new List<string>();
+        static double Bright(Color c) => ThemeColors.ContrastRatio(c, Colors.Black);
+        foreach (var (accent, sets) in UpperHalf(themeId))
+        {
+            for (var intensity = 50; intensity <= 100; intensity++)
+                if (Bright(sets[intensity - 50].ShellHover) < Bright(sets[intensity - 50].ShellTint))
+                    failures.Add($"{accent} @{intensity} a hovered button is darker than the title bar");
+
+            // At 50 a field is a little lighter than the bar, at 100 it is darker, so it has to pass its brightness.
+            foreach (var (intensity, least) in new[] { (75, 1.09), (100, 1.40) })
+            {
+                var s = sets[intensity - 50];
+                if (Bright(s.ShellBase) / Bright(s.ShellRaised) is var got && got < least)
+                    failures.Add($"{accent} @{intensity} a field is {got:0.00}:1 against the bar");
+            }
+        }
+        None(failures);
     }
 
     [Theory]
@@ -231,26 +279,28 @@ public class AccentIntensityTests
         const double rounding = 0.05;   // of a color to 8 bits
         var preset = ThemeCatalog.PresetFor(themeId);
         var surfaceBase = ThemeColors.ParseColor(preset.Palette.SurfaceBase);
-        foreach (var accent in AnyAccent())
-        {
-            var at50 = ThemeColors.DeriveAccentSet(accent, preset, 50);
-            foreach (var intensity in new[] { 51, 75, 100 })
+        var bar = ThemeColors.Mix(Colors.Black, surfaceBase, 0.35);
+        var failures = new List<string>();
+        foreach (var (accent, sets) in UpperHalf(themeId))
+            for (var intensity = 51; intensity <= 100; intensity++)
             {
-                var s = ThemeColors.DeriveAccentSet(accent, preset, intensity);
-                void AtMost(double limit, double got, string what) =>
-                    Assert.True(got <= limit, $"{accent} @{intensity} {what}: {got:0.00}, limit {limit:0.00}.");
+                var s = sets[intensity - 50];
+                void AtMost(double limit, double got, string what)
+                {
+                    if (got > limit) failures.Add($"{accent} @{intensity} {what}: {got:0.00}, limit {limit:0.00}");
+                }
 
                 AtMost(2.10 + rounding, ThemeColors.ContrastRatio(s.ShellTint, surfaceBase), "brightness of the title bar");
                 AtMost(1.45 + rounding, ThemeColors.ContrastRatio(s.ShellBase, surfaceBase), "brightness of the surfaces");
-                // Some loud accents were above 84 at 50 already. They get no louder.
-                AtMost(Math.Max(84, ThemeColors.Spread(at50.ShellTint)), ThemeColors.Spread(s.ShellTint), "color of the title bar");
+                AtMost(1.60 + rounding, ThemeColors.ContrastRatio(s.PopoutHudTint, bar), "brightness of the Popout's bar");
+                AtMost(1.20 + rounding, ThemeColors.ContrastRatio(s.PopoutHudBackground, bar), "brightness of its end");
+                // Some loud accents were above 84 at 50 already. They get no louder; 1 is rounding.
+                AtMost(Math.Max(84, ThemeColors.Spread(sets[0].ShellTint)) + 1, ThemeColors.Spread(s.ShellTint), "color of the title bar");
                 foreach (var surface in new[] { s.ShellBase, s.BackgroundWash, s.PopoutHudTint, s.PopoutHudBackground })
-                    AtMost(56, ThemeColors.Spread(surface), "color of a surface");
-                AtMost(120, ThemeColors.Spread(s.ShellEdge), "color of a line");
-                // The bars around the video.
-                AtMost(16, Math.Max(s.Letterbox.R, Math.Max(s.Letterbox.G, s.Letterbox.B)), "bars around the video");
+                    AtMost(56 + 1, ThemeColors.Spread(surface), "color of a surface");
+                AtMost(120 + 1, ThemeColors.Spread(s.ShellEdge), "color of a line");
             }
-        }
+        None(failures);
     }
 
     private const string Frozen = """

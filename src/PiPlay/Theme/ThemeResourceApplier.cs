@@ -81,6 +81,7 @@ public static class ThemeResourceApplier
         SetColorPair(resources, "AccentShellHover", set.ShellHover);
         SetColorPair(resources, "AccentShellEdge", set.ShellEdge);
         SetColorPair(resources, "AccentShellText", set.ShellText);
+        SetColorPair(resources, "AccentShellMark", set.ShellMark);
         SetColorPair(resources, "PopoutHudTint", set.PopoutHudTint);
         SetColorPair(resources, "PopoutHudBackground", set.PopoutHudBackground);
     }

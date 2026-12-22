@@ -827,6 +827,7 @@ public class XamlInvariantTests
         Assert.Equal(Hex(set.ShellHover), t["AccentShellHoverColor"]);
         Assert.Equal(Hex(set.ShellEdge), t["AccentShellEdgeColor"]);
         Assert.Equal(Hex(set.ShellText), t["AccentShellTextColor"]);
+        Assert.Equal(Hex(set.ShellMark), t["AccentShellMarkColor"]);
         Assert.Equal(Hex(set.PopoutHudTint), t["PopoutHudTintColor"]);
         Assert.Equal(Hex(set.PopoutHudBackground), t["PopoutHudBackgroundColor"]);
     }
