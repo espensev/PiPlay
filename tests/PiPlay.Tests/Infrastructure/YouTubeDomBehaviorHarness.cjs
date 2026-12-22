@@ -295,6 +295,7 @@ class FakeMediaElement extends FakeElement {
     super("video", { classes: ["html5-main-video"] });
     this.paused = true;
     this.duration = 120;
+    this.readyState = 4;
     this.writes = [];
     this.playCount = 0;
     this.pauseCount = 0;
@@ -871,15 +872,18 @@ scenario("Focused and Popout titles follow one rule", () => {
   }
 });
 
-scenario("Return scripts leave time and speed alone during an ad or without a player", () => {
+scenario("Return scripts leave time and speed alone during an ad, without a player and before the video has loaded", () => {
   const postures = [
     { name: "no ad", retime: true },
     { name: "ad-showing", adClass: "ad-showing" },
     { name: "ad-interrupting", adClass: "ad-interrupting" },
     { name: "no player", includePlayer: false },
+    { name: "nothing loaded", readyState: 0 },
+    { name: "just loaded", readyState: 1, retime: true },
   ];
   const expected = {
-    seek: { retimed: "currentTime", rest: "", play: 0, pause: 0 },
+    retime: { retimed: "currentTime,playbackRate", rest: "", play: 0, pause: 0 },
+    retimeSpeedOnly: { retimed: "playbackRate", rest: "", play: 0, pause: 0 },
     seekAndPause: { retimed: "currentTime", rest: "", play: 0, pause: 1 },
     seekAndPlay: { retimed: "currentTime", rest: "", play: 1, pause: 0 },
     settings: { retimed: "playbackRate", rest: "volume,muted", play: 0, pause: 0 },
@@ -894,11 +898,14 @@ scenario("Return scripts leave time and speed alone during an ad or without a pl
         environment.document.body.appendChild(environment.document.media);
         environment.document.querySelector = selector => querySelectorWithin(environment.document.documentElement, selector);
       }
-      execute(environment, input.returnScripts[name]);
       const media = environment.document.media;
+      if (posture.readyState !== undefined) media.readyState = posture.readyState;
+      const taken = execute(environment, input.returnScripts[name]);
       const when = `${name} with ${posture.name}`;
-      equal(media.writes.filter(write => write === want.retimed).length, posture.retime ? 1 : 0, `${when}: ${want.retimed}`);
-      equal(media.writes.filter(write => write !== want.retimed).join(","), want.rest, `${when}: other writes`);
+      const retimes = write => write === "currentTime" || write === "playbackRate";
+      equal(media.writes.filter(retimes).join(","), posture.retime ? want.retimed : "", `${when}: time and speed`);
+      equal(media.writes.filter(write => !retimes(write)).join(","), want.rest, `${when}: other writes`);
+      if (name !== "settings") equal(taken, !!posture.retime, `${when}: says whether the page took it`);
       equal(media.playCount, want.play, `${when}: play`);
       equal(media.pauseCount, want.pause, `${when}: pause`);
     }
@@ -939,6 +946,14 @@ scenario("The playback read tells whose position it is, and an ad's clock from t
   ]) {
     const silent = read({}, { getVideoData });
     equal(`${silent.videoId ?? null} ${silent.currentTime}`, "null 12", `${what}: the read still works`);
+  }
+});
+
+scenario("Return scripts say no when the page has no video", () => {
+  for (const [name, script] of Object.entries(input.returnScripts)) {
+    const environment = createEnvironment({ includePlayer: false });
+    environment.document.querySelector = () => null;
+    if (name !== "settings") equal(execute(environment, script), false, name);
   }
 });
 

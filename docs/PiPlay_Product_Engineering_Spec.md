@@ -144,7 +144,7 @@ Hide the placeholder, restore Source and recover captured playback where possibl
 
 A position belongs to the video that YouTube's player has loaded. YouTube changes its address first and plays the video before for up to about half a second, so ask the player for its video ID and ignore a time that belongs to another. If the player does not say, the address counts. When the Popout moves to another video, forget the time and the pause; keep volume, mute and rate. This holds for Shorts opened in the Popout too. (`ReturnPositionTests`.)
 
-Prefer live Popout state to launch fallback. A null timestamp is unknown and zero is valid. Navigate for a different video or a new playlist/Mix. Otherwise seek when time is known. While YouTube shows an ad the seek is skipped and the Popout position is lost; after a pre-roll the video starts from its beginning. Restore play state, volume/mute and rate where YouTube permits. Restore Source placement and Pin and arm Auto de-duplication before asynchronous replay. (`ReturnPolicyTests`.)
+Prefer live Popout state to launch fallback. A null timestamp is unknown and zero is valid. Navigate for a different video or a new playlist/Mix. Otherwise seek when time is known. While YouTube shows an ad in the Source, or has not loaded the video yet, time and rate wait. Set both once, as soon as the video itself plays. Drop them when the address names another video; a new Popout takes them over. (`LateSeekTests`.) Restore play state, volume/mute and rate where YouTube permits. Restore Source placement and Pin and arm Auto de-duplication before asynchronous replay. (`ReturnPolicyTests`.)
 
 ## 15. WebView and navigation
 

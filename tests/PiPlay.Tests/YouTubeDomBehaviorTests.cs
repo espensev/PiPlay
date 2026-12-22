@@ -73,7 +73,8 @@ public class YouTubeDomBehaviorTests
             readStateScript = YouTubeDomBridge.ReadStateScript,
             returnScripts = new
             {
-                seek = YouTubeDomBridge.BuildSeekScript(95),
+                retime = YouTubeDomBridge.BuildRetimeScript(95, 1.5),
+                retimeSpeedOnly = YouTubeDomBridge.BuildRetimeScript(null, 1.5),
                 seekAndPause = YouTubeDomBridge.BuildSeekAndPauseScript(95),
                 seekAndPlay = YouTubeDomBridge.BuildSeekAndPlayScript(95),
                 settings = YouTubeDomBridge.BuildApplyPlaybackSettingsScript(0.4, true, 1.5),
@@ -169,11 +170,16 @@ public class YouTubeDomBehaviorTests
     public void Returning_video_reaches_the_page_only_through_the_guarded_seek_scripts()
     {
         var bridge = File.ReadAllText(Path.Combine(XamlTestFiles.SrcDir, "Services", "YouTubeDomBridge.cs"));
-        foreach (var name in new[] { "Seek", "SeekAndPause", "SeekAndPlay" })
+        foreach (var (name, takes, passes) in new[]
+        {
+            ("SeekAndPause", "int seconds", "seconds"),
+            ("SeekAndPlay", "int seconds", "seconds"),
+            ("Retime", @"int\? seconds, double\? playbackRate", "seconds, playbackRate"),
+        })
         {
             Assert.Matches(
-                $@"public static Task {name}Async\(CoreWebView2 webView, int seconds\) =>\s+" +
-                $@"ExecuteVoidAsync\(webView, Build{name}Script\(seconds\), ""[a-z-]+""\);",
+                $@"public static Task<bool> {name}Async\(CoreWebView2 webView, {takes}\) =>\s+" +
+                $@"ExecuteBoolAsync\(webView, Build{name}Script\({passes}\), ""[a-z-]+""\);",
                 bridge);
         }
 

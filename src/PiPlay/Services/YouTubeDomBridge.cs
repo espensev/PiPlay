@@ -54,8 +54,9 @@ public static class YouTubeDomBridge
         "const adShowing = !!player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));";
 
     // Moving or speeding up playback can skip an ad. Scripts that write either first ask the video's
-    // player; with an ad showing, or no player to ask, they leave time and speed alone.
-    private const string MayRetime = AskPlayer + "const mayRetime = !!player && !adShowing;";
+    // player; with an ad showing, or no player to ask, they leave time and speed alone. So they do
+    // while nothing is loaded, as between an ad and the video: YouTube's own start would undo it.
+    private const string MayRetime = AskPlayer + "const mayRetime = !!player && !adShowing && v.readyState > 0;";
 
     internal static readonly string ReadStateScript = $@"
 (() => {{
@@ -196,26 +197,35 @@ public static class YouTubeDomBridge
             $"(() => {{ const v = {VideoSelector}; if (v) {{ const p = v.play(); if (p && p.catch) p.catch(() => {{}}); }} }})()",
             "play");
 
-    public static Task SeekAsync(CoreWebView2 webView, int seconds) =>
-        ExecuteVoidAsync(webView, BuildSeekScript(seconds), "seek");
+    // The three below answer whether the page could take the time (see MayRetime). If not, it is still owed.
 
-    public static Task SeekAndPauseAsync(CoreWebView2 webView, int seconds) =>
-        ExecuteVoidAsync(webView, BuildSeekAndPauseScript(seconds), "seek-and-pause");
+    public static Task<bool> SeekAndPauseAsync(CoreWebView2 webView, int seconds) =>
+        ExecuteBoolAsync(webView, BuildSeekAndPauseScript(seconds), "seek-and-pause");
 
-    public static Task SeekAndPlayAsync(CoreWebView2 webView, int seconds) =>
-        ExecuteVoidAsync(webView, BuildSeekAndPlayScript(seconds), "seek-and-play");
+    public static Task<bool> SeekAndPlayAsync(CoreWebView2 webView, int seconds) =>
+        ExecuteBoolAsync(webView, BuildSeekAndPlayScript(seconds), "seek-and-play");
 
-    internal static string BuildSeekScript(int seconds) =>
-        $"(() => {{ const v = {VideoSelector}; if (v) {{ {BuildGuardedSeek(seconds)} }} }})()";
+    public static Task<bool> RetimeAsync(CoreWebView2 webView, int? seconds, double? playbackRate) =>
+        ExecuteBoolAsync(webView, BuildRetimeScript(seconds, playbackRate), "retime");
 
     internal static string BuildSeekAndPauseScript(int seconds) =>
-        $"(() => {{ const v = {VideoSelector}; if (v) {{ {BuildGuardedSeek(seconds)} v.pause(); }} }})()";
+        $"(() => {{ const v = {VideoSelector}; if (!v) return false; {MayRetime} {Seek(seconds)} v.pause(); return mayRetime; }})()";
 
     internal static string BuildSeekAndPlayScript(int seconds) =>
-        $"(() => {{ const v = {VideoSelector}; if (v) {{ {BuildGuardedSeek(seconds)} const p = v.play(); if (p && p.catch) p.catch(() => {{}}); }} }})()";
+        $"(() => {{ const v = {VideoSelector}; if (!v) return false; {MayRetime} {Seek(seconds)} const p = v.play(); if (p && p.catch) p.catch(() => {{}}); return mayRetime; }})()";
 
-    private static string BuildGuardedSeek(int seconds) =>
-        $"{MayRetime} if (mayRetime) {{ try {{ v.currentTime = {seconds}; }} catch (e) {{}} }}";
+    internal static string BuildRetimeScript(int? seconds, double? playbackRate) =>
+        $"(() => {{ const v = {VideoSelector}; if (!v) return false; {MayRetime} {Seek(seconds)} {SetRate(playbackRate)} return mayRetime; }})()";
+
+    private static string Seek(int? seconds) => seconds is null
+        ? string.Empty
+        : $"if (mayRetime) {{ try {{ v.currentTime = {seconds}; }} catch (e) {{}} }}";
+
+    private static string SetRate(double? playbackRate) => playbackRate is null
+        ? string.Empty
+        : $"const rate = {Js(playbackRate.Value)}; if (mayRetime && Number.isFinite(rate) && rate > 0) {{ try {{ v.playbackRate = rate; }} catch (e) {{}} }}";
+
+    private static string Js(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 
     public static Task ApplyPlaybackSettingsAsync(
         CoreWebView2 webView, double? volume, bool? muted, double? playbackRate)
@@ -227,16 +237,13 @@ public static class YouTubeDomBridge
 
     internal static string BuildApplyPlaybackSettingsScript(double? volume, bool? muted, double? playbackRate)
     {
-        static string Js(double value) => value.ToString("R", CultureInfo.InvariantCulture);
         var volumeScript = volume is null
             ? string.Empty
             : $"const volume = {Js(Math.Clamp(volume.Value, 0.0, 1.0))}; if (Number.isFinite(volume)) v.volume = volume;";
         var mutedScript = muted is null
             ? string.Empty
             : $"v.muted = {(muted.Value ? "true" : "false")};";
-        var rateScript = playbackRate is null
-            ? string.Empty
-            : $"{MayRetime} const rate = {Js(playbackRate.Value)}; if (mayRetime && Number.isFinite(rate) && rate > 0) {{ try {{ v.playbackRate = rate; }} catch (e) {{}} }}";
+        var rateScript = $"{MayRetime} {SetRate(playbackRate)}";
 
         return $@"
 (() => {{
@@ -977,6 +984,9 @@ public static class YouTubeDomBridge
         if (!result.Succeeded || string.IsNullOrEmpty(result.Value) || result.Value == "null") return null;
         return result.Value;
     }
+
+    private static async Task<bool> ExecuteBoolAsync(CoreWebView2 webView, string script, string operation) =>
+        IsTrue(await ExecuteAsync(webView, script, operation));
 
     private static async Task ExecuteVoidAsync(CoreWebView2 webView, string script, string operation)
     {
