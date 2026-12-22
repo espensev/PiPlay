@@ -126,7 +126,7 @@ Require a ready browser, a supported video or playlist, and no existing Popout, 
 
 ### 13.2 Launch
 
-Capture the Source state and target. Use the captured time only if it belongs to the target (§14); otherwise start at the time in the address, or at the beginning. For a video, require acknowledged mute and pause. Show the placeholder and open the Popout with the shared environment. On a playlist-only page, start the first rendered playable item at zero, ignoring any miniplayer timestamp. (`PopoutTargetResolverTests`, `ReturnPositionTests`.)
+Capture the Source state and target. Use the captured time only if it belongs to the target (§14); otherwise start at the time in the address, or at the beginning. For a video, require acknowledged mute and pause. Show the placeholder and open the Popout with the shared environment. If the video comes up paused although it played in the Source, start it once; any later pause is the user's. On a playlist-only page, start the first rendered playable item at zero, ignoring any miniplayer timestamp. (`PopoutTargetResolverTests`, `ReturnPositionTests`.)
 
 ### 13.3 Source Placeholder
 

@@ -137,6 +137,36 @@ public class ReturnPositionTests
         Assert.Contains("v.currentTime = 200;", main.LastSeekScriptForTests);
     });
 
+    [Fact]
+    public void A_Popout_that_came_up_playing_never_undoes_a_pause() => StaTestThread.Invoke(() =>
+    {
+        var popout = PopoutOnA();
+
+        Assert.False(popout.TakePlayNudge(Sample(Watch(A), A, 200)));
+        Assert.False(popout.TakePlayNudge(Sample(Watch(A), A, 201, paused: true)));   // someone paused it
+    });
+
+    [Fact]
+    public void A_Popout_that_came_up_paused_is_started_once_per_page() => StaTestThread.Invoke(() =>
+    {
+        var popout = PopoutOnA();
+        var paused = Sample(Watch(A), A, 200, paused: true);
+
+        Assert.True(popout.TakePlayNudge(paused));
+        Assert.False(popout.TakePlayNudge(paused));
+
+        Assert.True(popout.TryRetargetForNewWindow(Watch(B)));
+        Assert.True(popout.TakePlayNudge(paused));
+    });
+
+    [Fact]
+    public void A_Popout_opened_from_a_paused_video_is_not_started() => StaTestThread.Invoke(() =>
+    {
+        var popout = new PlayerWindow(null!, Watch(A), false, null, 960, 540, nudgePlayOnInitialPause: false);
+
+        Assert.False(popout.TakePlayNudge(Sample(Watch(A), A, 200, paused: true)));
+    });
+
     [Theory]
     [InlineData("https://www.youtube.com/watch?v=AAAAAAAAAAA", true)]
     [InlineData("https://www.youtube.com/shorts/AAAAAAAAAAA", true)]

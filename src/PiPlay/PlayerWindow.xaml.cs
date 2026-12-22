@@ -799,12 +799,8 @@ public partial class PlayerWindow : Window
             var state = await YouTubeDomBridge.ReadPlayerStateAsync(core);
             if (state is null || !IsSyncPollCurrent(generation) || _finalReturnPlaybackCaptured) return;
 
-            // The popout is the active surface now: if it came up paused, nudge play once
-            // (play() is an allowed control under docs/YouTube_Compliance.md). Best-effort; never forced again.
-            // A popout launched from a paused source is never auto-nudged.
-            if (_nudgePlayOnInitialPause && !_nudgedPlay && state.Paused)
+            if (TakePlayNudge(state))
             {
-                _nudgedPlay = true;
                 await YouTubeDomBridge.PlayAsync(core);
                 if (!IsSyncPollCurrent(generation) || _finalReturnPlaybackCaptured) return;
             }
@@ -817,6 +813,18 @@ public partial class PlayerWindow : Window
         {
             EndSyncPoll();
         }
+    }
+
+    /// <summary>
+    /// The popout is the active surface now: whether it came up paused and gets one nudge to play
+    /// (play() is an allowed control under docs/YouTube_Compliance.md). The first read decides, because
+    /// any later pause is somebody's own. A popout launched from a paused source is never nudged.
+    /// </summary>
+    internal bool TakePlayNudge(PlayerState state)
+    {
+        if (!_nudgePlayOnInitialPause || _nudgedPlay) return false;
+        _nudgedPlay = true;
+        return state.Paused;
     }
 
     /// <summary>A watch page, or a Short someone opened in the Popout.</summary>
