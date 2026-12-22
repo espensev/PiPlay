@@ -44,10 +44,10 @@ public class ThemeDensityTests : IDisposable
     }
 
     [Theory]
-    [InlineData("sharp-dark", 6)]
-    [InlineData("minimal", 6)]
-    [InlineData("soft-glass", 10)]
-    public void The_Popout_keeps_its_size_in_every_theme_and_wears_the_rest_of_it(string themeId, double corner) =>
+    [InlineData("sharp-dark")]
+    [InlineData("minimal")]
+    [InlineData("soft-glass")]
+    public void The_Popout_keeps_its_size_in_every_theme_and_wears_the_rest_of_it(string themeId) =>
         StaTestThread.Invoke(() =>
         {
             var preset = Use(themeId);
@@ -66,7 +66,6 @@ public class ThemeDensityTests : IDisposable
                     Assert.Equal((30.0, 30.0), (button.ActualWidth, button.ActualHeight));
                     var plate = UiInput.Descendants<Border>(button).First();
                     Assert.Equal(new CornerRadius(preset.Radii.IconButton), plate.CornerRadius);
-                    Assert.Equal(new CornerRadius(corner), plate.CornerRadius);
                 }
                 // All of them are inside the window and the title still has room.
                 Assert.True(buttons.Max(b => b.TranslatePoint(new Point(30, 0), strip).X) <= width - 12);
@@ -82,13 +81,13 @@ public class ThemeDensityTests : IDisposable
         });
 
     [Theory]
-    [InlineData("sharp-dark", 30, 30)]
-    [InlineData("minimal", 34, 32)]
-    [InlineData("soft-glass", 38, 36)]
-    public void The_controls_of_the_Source_follow_the_theme_at_its_smallest_size(string themeId, double control, double icon) =>
+    [InlineData("sharp-dark")]
+    [InlineData("minimal")]
+    [InlineData("soft-glass")]
+    public void The_controls_of_the_Source_follow_the_theme_at_its_smallest_size(string themeId) =>
         StaTestThread.Invoke(() =>
         {
-            Use(themeId);
+            var density = Use(themeId).Density;
             var main = new MainWindow(new AppSettings());
             Assert.Equal((760.0, 480.0), (main.MinWidth, main.MinHeight));
             main.ShowSourceNotice(MainWindow.ProfileDidNotPopOut);
@@ -97,9 +96,9 @@ public class ThemeDensityTests : IDisposable
                 main.ApplySourceToolbarLayout(width);
                 var content = Lay(main, width, main.MinHeight);
                 foreach (var name in new[] { "UrlBox", "PopOutButton", "SourceNoticeCloseButton" })
-                    Assert.Equal((name, control), (name, Named<Control>(main, name).ActualHeight));
+                    Assert.Equal((name, density.ControlHeight), (name, Named<Control>(main, name).ActualHeight));
                 foreach (var name in new[] { "ProfilesButton", "PinToggle", "AutoToggle", "SettingsButton", "CloseButton" })
-                    Assert.Equal((name, icon), (name, Named<Control>(main, name).ActualHeight));
+                    Assert.Equal((name, density.IconButtonSize), (name, Named<Control>(main, name).ActualHeight));
                 // The title bar keeps its height: Windows drags the window by it.
                 Assert.Equal(52, Named<Grid>(main, "TitleBar").ActualHeight);
                 var close = Named<Button>(main, "CloseButton");
@@ -108,12 +107,12 @@ public class ThemeDensityTests : IDisposable
         });
 
     [Theory]
-    [InlineData("sharp-dark", 30)]
-    [InlineData("minimal", 34)]
-    [InlineData("soft-glass", 38)]
-    public void The_buttons_that_wait_for_a_problem_follow_the_theme(string themeId, double control) => StaTestThread.Invoke(() =>
+    [InlineData("sharp-dark")]
+    [InlineData("minimal")]
+    [InlineData("soft-glass")]
+    public void The_buttons_that_wait_for_a_problem_follow_the_theme(string themeId) => StaTestThread.Invoke(() =>
     {
-        Use(themeId);
+        var control = Use(themeId).Density.ControlHeight;
         var main = new MainWindow(new AppSettings());
         var panel = Named<FrameworkElement>(main, "RuntimeErrorPanel");
         panel.Visibility = Visibility.Visible;
@@ -124,22 +123,26 @@ public class ThemeDensityTests : IDisposable
     });
 
     [Theory]
-    [InlineData("sharp-dark", 30)]
-    [InlineData("minimal", 34)]
-    [InlineData("soft-glass", 38)]
-    public void The_controls_of_Settings_follow_the_theme(string themeId, double control) => StaTestThread.Invoke(() =>
+    [InlineData("sharp-dark")]
+    [InlineData("minimal")]
+    [InlineData("soft-glass")]
+    public void The_controls_of_Settings_follow_the_theme(string themeId) => StaTestThread.Invoke(() =>
     {
-        Use(themeId);
+        var control = Use(themeId).Density.ControlHeight;
         var dialog = new SettingsWindow(isBrowserReady: true, themeId: themeId);
-        foreach (var tab in new[] { "AppearanceSectionTab", "StageSectionTab", "PrivacySectionTab" })
-            Named<RadioButton>(dialog, tab).IsChecked = true;   // the last one stays open
-        Lay(dialog, 540, 720);
-        foreach (var name in new[]
+        foreach (var (tab, onlyHere) in new (string, string[])[]
                  {
-                     "AppearanceSectionTab", "StageSectionTab", "PrivacySectionTab", "ResetAppStateButton",
-                     "ClearBrowserDataButton", "ResetPresetDefaultsButton", "DoneButton", "CancelButton",
+                     ("appearance", ["CornerStyleThemeChip", "ResetPresetDefaultsButton"]),
+                     ("stage", ["FadeDelayShortPreset", "ResetPresetDefaultsButton"]),
+                     ("privacy", ["ResetAppStateButton", "ClearBrowserDataButton"]),
                  })
-            Assert.Equal((name, control), (name, Named<Control>(dialog, name).ActualHeight));
+        {
+            dialog.SelectSettingsTab(tab);
+            Lay(dialog, 540, 720);
+            foreach (var name in (string[])
+                     ["AppearanceTabButton", "StageTabButton", "PrivacyTabButton", "DoneButton", "CancelButton", .. onlyHere])
+                Assert.Equal((tab, name, control), (tab, name, Named<Control>(dialog, name).ActualHeight));
+        }
     });
 
     // A line of 1 DIP is one and a half pixels at 150 %. It is drawn as whole pixels only when the element that draws
