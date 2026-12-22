@@ -19,7 +19,7 @@ internal static partial class Program
     static TaskCompletionSource s_lastResource = Loaded();
     static TaskCompletionSource Loaded() { var there = new TaskCompletionSource(); there.SetResult(); return there; }
     static int s_round;
-    static readonly long s_epoch = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();   // when the streams of this run had the age that the plan gives them
+    static long s_epoch = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();   // when the streams of this run had the age that the plan gives them
 
     static void Serve(CoreWebView2 core, string page)
     {
@@ -68,8 +68,9 @@ internal static partial class Program
         const plan = Object.assign({ opens: 30, empty: 0, buffer: 60, follows: 300, ad: false, adAtLook: false, player: true, deaf: false, stubborn: 0, name: null, live: null }, PLAN);
         // A live stream, as measured (seconds): how old it is, whether viewers may go back 12 hours, and how long this page has been open. All pages share the
         // stream's own clock, which the player tells and `t` in an address means. Past 13 hours of age the element has another one: 46,800 at the head when a page opens.
-        // YouTube begins some pages at the first second that viewers may go back to (`first`), without a word in the address.
-        const live = plan.live && Object.assign({ age: 8840000, dvr: true, open: 0, first: false }, plan.live), head = () => live.age + (Date.now() - EPOCH) / 1000, offset = live ? Math.max(0, head() - live.open - 46800) : 0;
+        // YouTube begins some pages at the first second that viewers may go back to (`first`), without a word in the address. And a page that stands still does not hear how far the
+        // live picture has gone. It cuts every jump at the last one it knows, and learns the new one as the next data comes.
+        const live = plan.live && Object.assign({ age: 8840000, dvr: true, open: 0, first: false }, plan.live); let epoch = EPOCH; const head = () => live.age + (Date.now() - epoch) / 1000, offset = live ? Math.max(0, head() - live.open - 46800) : 0;
         const $ = s => document.querySelector(s), P = $('#movie_player'), V = P.querySelector('video'), proto = HTMLMediaElement.prototype;
         // The element of a stream ends one hour past the live picture at which its page has opened, and one that YouTube began at the start an hour past that. The browser
         // cuts a longer jump there; then the page goes on for another hour.
@@ -90,10 +91,12 @@ internal static partial class Program
 
         P.getVideoData = () => ({ video_id: sim.name || video, isLive: !!live, title: 'OFFLINE' }); P.getCurrentTime = () => told() + offset; P.getDuration = () => length + offset; P.getPlaybackRate = () => rate;   // it knows nothing of a speed that the element got from outside
         const toHead = () => { if (live) seekTo(head() - offset); }, asked = what => { sim.writes.push(`${what}${ad ? ' DURING AN AD' : ''}`); if (window.__rec) window.__rec(`PiPlay asks the player for the ${what}`); };   // the page itself does not call these two
-        P.seekTo = s => { asked(`time ${s}`); seekTo(live ? Math.min(head(), Math.max(head() - 43200, 0, s)) - offset : s); then('onWrite'); }; P.seekToLiveHead = () => { asked('time of the live picture'); toHead(); then('onWrite'); };
+        let known = 0, stale = false; const hears = () => { if (live && !V.paused && !stale) known = head(); return known; }; setInterval(hears, 50);
+        P.seekTo = s => { asked(`time ${s}`); seekTo(live ? Math.min(hears(), Math.max(head() - 43200, 0, s)) - offset : s); then('onWrite'); }; P.seekToLiveHead = () => { asked('time of the live picture'); toHead(); then('onWrite'); };
         // While an ad shows, this one tells of the ad, and only this one. A test can let it do so for a moment longer.
+        sim.passes = s => { epoch -= s * 1000; };   // so much time goes by for a stream. Every page of it has to be told
         let adsWord = 0; P.getProgressState = () => ad || performance.now() < adsWord ? { current: el(), offset: 0, allowSeeking: false, isAtLiveHead: false, ingestionTime: null, seekableStart: 0, seekableEnd: V.duration }
-          : ({ current: told() + offset, offset, allowSeeking: !live || live.dvr, isAtLiveHead: !!live && behind() < 12, ingestionTime: live ? Date.now() / 1000 - 18 - behind() : null, seekableStart: live ? head() - 43200 : 0, seekableEnd: live ? head() : length });
+          : ({ current: told() + offset, offset, allowSeeking: !live || live.dvr, isAtLiveHead: !!live && behind() < 12, ingestionTime: live ? Date.now() / 1000 - 18 - behind() : null, seekableStart: live ? head() - 43200 : 0, seekableEnd: live ? Math.max(hears(), told() + offset) : length });
         const behind = () => live ? head() - offset - told() : 0;
         P.getPlayerState = () => V.readyState === 0 ? -1 : V.readyState < 3 || V.seeking ? 3 : V.paused ? 2 : 1;
 
@@ -108,11 +111,15 @@ internal static partial class Program
           T.set.call(V, A); given = A; native = false;
         }
         function ends() { A = given = NaN; C = native = false; }
-        V.addEventListener('seeking', () => { if (ad || C && !(native && el() !== A)) return; const f = el(); given = f; seekTo(f); native = true; });
+        V.addEventListener('seeking', () => {
+          if (ad || C && !(native && el() !== A)) return; const f = el(); given = f; if (!live || f + offset <= hears() + 5) { seekTo(f); native = true; return; }
+          A = B = f; C = native = true; reaches(f); setTimeout(() => { if (A === f) seekTo(known - offset); }, 100);   // beyond the live picture that it knows: told at once, and taken back
+        });
         V.addEventListener('seeked', () => { if (!ad && C) ends(); });
         // A stream in which nobody may go back moves to the live picture by itself when it is played again after more than ten seconds. A seek under way would hang it.
         V.addEventListener('play', () => setTimeout(() => { if (live && !live.dvr && !ad && !C && behind() > 10) seekTo(head() - offset); }, 600));
         for (const e of ['loadedmetadata', 'progress', 'durationchange']) V.addEventListener(e, apply);
+        V.addEventListener('pause', () => { if (live && !ad) { known = Math.max(known, told() + offset + 4); stale = true; } });   // its data comes in pieces of five seconds
 
         const frames = n => { const b = new Uint8Array(104 * n); for (let i = 0; i < n; i++) b.set([0xFF, 0xFB, 0x10, 0xC4], i * 104); return b; };   // silent MP3, 26 ms each
         /** The player loads its video and moves it to its start. */
@@ -120,7 +127,7 @@ internal static partial class Program
           const ms = new MediaSource(), from = performance.now() + (playing ? plan.empty : 0); let sb, timer = 0; const jobs = [];
           grows = () => { if (sb && !sb.updating && ms.readyState === 'open' && ms.duration < length) ms.duration = length; };
           const next = () => { if (ms.readyState !== 'open') return; grows(); const wait = from - performance.now(); if (wait > 0) return void setTimeout(next, wait); if (sb && !sb.updating && jobs.length) { const [at, n] = jobs.shift(); sb.timestampOffset = at; sb.appendBuffer(frames(n)); } };
-          ends(); B = 0; load = s => { clearTimeout(timer); if (live && !live.dvr && head() - offset - s > 60) return; timer = setTimeout(() => { jobs.push([s, 2300]); next(); }, sim.buffer); };
+          ends(); B = 0; load = s => { clearTimeout(timer); if (live && !live.dvr && head() - offset - s > 60) return; timer = setTimeout(() => { jobs.push([s, 2300]); next(); stale = false; known = head(); }, sim.buffer); };
           ms.addEventListener('sourceopen', () => { ms.duration = length; sb = ms.addSourceBuffer('audio/mpeg'); sb.addEventListener('updateend', next); jobs.push([own || .01, 2]); next(); }, { once: true });
           seekTo(own || .01); V.src = URL.createObjectURL(ms); if (playing) play();
         }

@@ -250,12 +250,12 @@ internal static partial class Program
         const int away = 600; double Behind(JsonElement now) => now.GetProperty("behind").GetDouble(); var popOut = Named<Button>("PopOutButton");
         // Who is ten minutes behind the live picture, and what happens: an ad shows, or somebody presses LIVE. The player tells of the ad then, as if nobody could
         // go back, and here for a moment after it too. Or YouTube begins the main window's page at the first second that it still has. Its element ends an hour after that,
-        // so the live picture lies beyond its end.
+        // so the live picture lies beyond its end. Or the Popout lasts, and the page that stands still meanwhile does not hear how far the live picture has gone.
         (string At, int Main, int Popout, string Then)[] cases = [("at the live picture", 0, 0, ""), ("the main window ten minutes behind", away, 0, ""), ("the Popout ten minutes behind", 0, away, ""),
             ("the main window ten minutes behind, popped out during an ad", away, 0, "out"), ("the main window's ad ends ten seconds further ahead", away, 0, "back"), ("the Popout closes during an ad", 0, 0, "Popout"),
             ("LIVE is pressed as soon as PiPlay has written the place", 0, away, "LIVE"), ("LIVE is pressed just as the main window's ad ends", 0, away, "LIVE after an ad"),
             ("the main window's page begins at the start, and Auto takes it before anything has loaded", 0, 0, "Auto"), ("the main window's page begins at the start, and Pop out video is pressed before anything has loaded", 0, 0, "early"),
-            ("the main window's page begins at the start, and LIVE is pressed in the Popout", 0, 0, "Popout LIVE")];
+            ("the main window's page begins at the start, and LIVE is pressed in the Popout", 0, 0, "Popout LIVE"), ("the Popout has it for three minutes", 0, 0, "long"), ("the Popout has it for three minutes, and ends one minute behind", 0, 60, "long")];
         foreach (var (what, age, dvr) in new[] { ("old, viewers may go back", 8840000, true), ("old, they may not", 8840000, false), ("younger than 13 hours", 30000, true) })
             foreach (var (at, there, here, then) in cases.Where(c => dvr || c.Main + c.Popout == 0))
             {
@@ -273,6 +273,7 @@ internal static partial class Program
                 // PiPlay reads whole seconds. One that has played less than that, or nothing, has no place, and no time in the address means the live picture.
                 var main = await Sim(MainPage); var goal = !fromStart ? there : main.GetProperty("played").GetBoolean() && main.GetProperty("told").GetDouble() >= 1 ? Behind(main) : 0;
                 Check($"{name}: the Popout {(goal > 0 || !fromStart ? "goes on where the main window was" : "shows the live picture")}", Math.Abs(Behind(popout) - goal) < 8, FormattableString.Invariant($"{Behind(popout):0.0} s behind the live picture instead of {goal:0}; {address}"));
+                if (then == "long") { await Js(MainPage, "sim.passes(180)"); await Js(page, "sim.passes(180)"); s_epoch -= 180_000; await Js(page, "document.querySelector('.ytp-live-badge').click()"); await JsUntil(page, "sim.now().plays&&sim.now().behind<5", 5_000); }
                 if (here > 0) { await Js(page, $"sim.seekTo(sim.now().at-{here})"); await JsUntil(page, "sim.now().plays", 5_000); }
                 if (then == "Popout LIVE") { await Js(page, "document.querySelector('.ytp-live-badge').click()"); await JsUntil(page, "sim.now().plays&&sim.now().behind<5", 5_000); }
                 await Js(page, "sim.speed(1.5)"); await Task.Delay(1500); if (then == "Popout") { await Js(page, "sim.adStarts()"); await Task.Delay(1500); }
