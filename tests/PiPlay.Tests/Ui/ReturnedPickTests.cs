@@ -92,6 +92,49 @@ public class ReturnedPickTests : IDisposable
     });
 
     [Fact]
+    public void What_is_picked_in_the_first_moment_of_the_page_stays() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB();
+
+        source.Page.Does("page.pickSpeed(2)");   // before PiPlay's timer has come round once
+        StaTestThread.PumpFor(150);
+        source.HasLoaded();
+        StaTestThread.PumpFor(150);
+
+        source.Expect(200, 2);
+    });
+
+    [Fact]
+    public void A_link_that_names_a_time_before_the_page_begins_counts() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source { LoadsSlowly = true };
+        source.PopOut();
+        source.BringBack(at: 0, video: B);
+        source.Window.NavigateTo($"{Watch}{B}&t=300s");   // from another program, say
+
+        source.StartsLoading(B);
+        source.HasLoaded();
+        StaTestThread.PumpFor(150);
+
+        source.Expect(300, 1.5);
+    });
+
+    [Fact]
+    public void Another_video_opened_before_the_page_has_loaded_is_left_alone() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB();
+        source.PageIsNow($"{Watch}{A}", $"(page.address = '{Watch}{A}', page.setVideo('{A}', 12), page.media.paused = true, page.media.muted = true, page.media.played.length = 0)");
+        source.Ran.Clear();
+
+        source.HasLoaded();
+        StaTestThread.PumpFor(150);
+
+        Assert.True(source.Page.Paused);
+        Assert.Equal("true", source.Page.Does("page.media.muted"));
+        source.Expect(12, 1);
+    });
+
+    [Fact]
     public void The_speed_comes_back_as_soon_as_the_video_plays_and_the_sound_when_the_page_is_there() => StaTestThread.Invoke(() =>
     {
         var source = ThatLoadsB();
@@ -109,6 +152,7 @@ public class ReturnedPickTests : IDisposable
 
     [Theory]
     [InlineData("the key", "(page.key('m'), page.media.muted = true)")]
+    [InlineData("the key, Russian keyboard", "(page.key('ь', { keyCode: 77 }), page.media.muted = true)")]
     [InlineData("the button", "(page.press(['.ytp-mute-button', '.ytp-volume-area', '#movie_player']), page.media.muted = true)")]
     [InlineData("the slider", "(page.input('keydown', ['.ytp-volume-panel', '#movie_player'], { key: 'Home' }), page.media.muted = true)")]
     public void A_sound_picked_before_the_page_has_loaded_stays(string with, string press) => StaTestThread.Invoke(() =>
@@ -124,6 +168,94 @@ public class ReturnedPickTests : IDisposable
         Assert.Equal("true", source.Page.Does("page.media.muted"));
     });
 
+    [Fact]
+    public void A_sound_picked_just_before_PiPlay_sets_it_stays() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB();
+        StaTestThread.PumpFor(150);
+
+        source.AfterLook = () => source.Page.Does("(page.key('m'), page.media.muted = true)");
+        source.HasLoaded();
+        StaTestThread.PumpFor(150);
+
+        Assert.Equal("true", source.Page.Does("page.media.muted"));
+    });
+
+    [Fact]
+    public void A_page_that_does_not_take_the_sound_when_it_has_loaded_gets_it_later() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB();
+        source.Page.Does("page.media.muted = true");
+        StaTestThread.PumpFor(150);
+
+        source.AfterLook = () => source.Page.Does("page.hasVideo = false");
+        source.HasLoaded();
+        Assert.Equal("true", source.Page.Does("page.media.muted"));
+        source.Page.Does("page.hasVideo = true");
+        StaTestThread.PumpFor(150);
+
+        Assert.Equal("[0.4,false]", source.Page.Does("[page.media.volume, page.media.muted]"));
+        Assert.Equal("true", source.Page.Does("page.window.__piplayWait === undefined"));
+    });
+
+    [Fact]
+    public void A_video_that_somebody_keeps_from_starting_is_not_started() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB();
+        source.Buffers(start: 200);
+        StaTestThread.PumpFor(100);
+
+        source.Page.Does("(page.key('k'), page.media.paused = true)");
+        source.HasLoaded();
+        StaTestThread.PumpFor(150);
+
+        Assert.True(source.Page.Paused);
+    });
+
+    [Fact]
+    public void A_page_that_does_not_start_its_video_is_started_when_it_has_loaded() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB();
+        source.Page.Does("(page.media.paused = true, page.media.played.length = 0)");
+
+        source.HasLoaded();
+        StaTestThread.PumpFor(150);
+
+        Assert.False(source.Page.Paused);
+        source.Expect(200, 1.5);
+    });
+
+    [Fact]
+    public void A_page_that_loads_itself_again_does_not_bring_back_what_a_pick_replaced() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB(at: 0, startsAt: 340);
+        source.Buffers(start: 340);
+        StaTestThread.PumpFor(100);
+        source.Page.Does("(page.press(['.ytp-progress-bar-container', '#movie_player']), page.pickSpeed(2))");
+        StaTestThread.PumpFor(100);
+
+        source.StartsLoadingAgain(B, at: 754);
+        StaTestThread.PumpFor(100);
+        source.HasLoaded();
+        StaTestThread.PumpFor(100);
+
+        Assert.Empty(source.Page.Writes);
+    });
+
+    [Fact]
+    public void A_page_that_loads_itself_again_is_no_jump_whoever_looks_first() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB(at: 0, startsAt: 340);
+        source.Buffers(start: 340);
+        StaTestThread.PumpFor(100);
+
+        source.StartsLoadingAgain(B, at: 90);
+        source.HasLoaded();   // so the first look at the new page is not the wait's own
+        StaTestThread.PumpFor(100);
+
+        source.Expect(0, 1.5);
+    });
+
     [Theory]
     [InlineData("nobody picks", "0", 0)]
     [InlineData("someone picks 754", "(page.press(['.ytp-progress-bar-container', '#movie_player']), page.values.currentTime = 754)", 754)]
@@ -131,6 +263,8 @@ public class ReturnedPickTests : IDisposable
     {
         _ = meanwhile;
         var source = ThatLoadsB(at: 0, startsAt: 340);   // YouTube goes on where it saw this person last
+        source.Buffers(start: 0);                        // but at first its player tells zero
+        StaTestThread.PumpFor(100);
         source.Buffers(start: 340);
         StaTestThread.PumpFor(100);
 
@@ -170,6 +304,172 @@ public class ReturnedPickTests : IDisposable
         StaTestThread.PumpFor(150);
 
         Assert.False(source.Page.Paused);
+    });
+
+    private const string InPlayer = "'#movie_player', '.html5-video-player'";
+
+    [Theory]
+    [InlineData("the picture", $"page.press([{InPlayer}])")]
+    [InlineData("the play button", $"page.press(['.ytp-play-button', '.ytp-button', 'button', '.ytp-chrome-bottom', {InPlayer}])")]
+    [InlineData("the key K", "page.key('k')")]
+    [InlineData("the key K, Russian keyboard", "page.key('л', { keyCode: 75 })")]
+    [InlineData("Space", "page.key(' ')")]
+    [InlineData("Enter on the play button", $"page.input('keydown', ['.ytp-play-button', '.ytp-button', 'button', {InPlayer}], {{ key: 'Enter' }})")]
+    public void A_paused_video_that_someone_plays_while_it_starts_plays_on(string with, string press) => StaTestThread.Invoke(() =>
+    {
+        _ = with;
+        var source = ThatLoadsB(paused: true);
+        source.Buffers(start: 200);
+        StaTestThread.PumpFor(100);
+
+        source.Page.Does(press);
+        source.Starts(at: 200);
+        source.HasLoaded();
+        StaTestThread.PumpFor(150);
+
+        Assert.False(source.Page.Paused);
+        source.Expect(200, 1.5);
+    });
+
+    [Fact]
+    public void A_paused_video_that_does_not_start_by_itself_is_played_by_whoever_plays_it() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB(paused: true);
+        source.Page.Does("(page.media.paused = true, page.media.played.length = 0)");
+        source.HasLoaded();
+        StaTestThread.PumpFor(150);
+        Assert.True(source.Page.Paused);
+
+        source.Page.Does("(page.media.paused = false, page.media.played.length = 1)");   // the keyboard's media key: no press in the page
+        StaTestThread.PumpFor(150);
+
+        Assert.False(source.Page.Paused);
+        source.Expect(200, 1.5);
+    });
+
+    [Theory]
+    [InlineData("the gear", $"page.press(['.ytp-settings-button', '.ytp-button', {InPlayer}])")]
+    [InlineData("the menu", $"page.press(['.ytp-settings-menu', {InPlayer}])")]
+    [InlineData("full screen", $"page.press(['.ytp-fullscreen-button', '.ytp-button', {InPlayer}])")]
+    [InlineData("captions", $"page.press(['.ytp-subtitles-button', '.ytp-button', {InPlayer}])")]
+    [InlineData("Enter on the captions button", $"page.input('keydown', ['.ytp-subtitles-button', '.ytp-button', 'button', {InPlayer}], {{ key: 'Enter' }})")]
+    [InlineData("Space on the captions button", $"page.input('keydown', ['.ytp-subtitles-button', '.ytp-button', 'button', {InPlayer}], {{ key: ' ' }})")]
+    [InlineData("Space on the Like button", "page.input('keydown', ['button'], { key: ' ' })")]
+    [InlineData("the mute button", $"page.press(['.ytp-mute-button', '.ytp-volume-area', {InPlayer}])")]
+    [InlineData("the end of the seek bar", $"page.press(['.ytp-chrome-bottom', {InPlayer}])")]
+    [InlineData("Enter on a link of the page", "page.key('Enter')")]
+    [InlineData("a right click on the picture", $"page.press([{InPlayer}], {{ button: 2 }})")]
+    [InlineData("typing a search", "page.input('keydown', ['input'], { key: ' ' })")]
+    public void A_press_that_plays_nothing_leaves_the_pause_waiting(string what, string press) => StaTestThread.Invoke(() =>
+    {
+        _ = what;
+        var source = ThatLoadsB(paused: true);
+        source.Buffers(start: 200);
+        StaTestThread.PumpFor(100);
+
+        source.Page.Does(press);
+        source.Starts(at: 200);
+        StaTestThread.PumpFor(150);
+
+        Assert.True(source.Page.Paused);
+    });
+
+    [Fact]
+    public void A_press_on_the_bar_moves_a_paused_video_and_leaves_it_paused() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB(paused: true);
+        source.Buffers(start: 200);
+        StaTestThread.PumpFor(100);
+
+        source.Page.Does($"page.press(['.ytp-progress-bar-container', '.ytp-chrome-bottom', {InPlayer}])");
+        source.Starts(at: 754);
+        StaTestThread.PumpFor(150);
+
+        Assert.True(source.Page.Paused);
+        source.Expect(754, 1.5);
+    });
+
+    [Fact]
+    public void An_ad_that_begins_just_before_the_pause_plays_on() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB(paused: true);
+
+        source.AfterLook = () => source.Page.Does("(page.ad(true), page.videoTime = 200)");   // it saw the video play
+        StaTestThread.PumpFor(150);
+        Assert.False(source.Page.Paused);
+        Assert.Empty(source.Page.Writes);
+
+        source.AdEnds();
+        StaTestThread.PumpFor(150);
+        Assert.True(source.Page.Paused);
+        source.Expect(200, 1.5);
+    });
+
+    [Fact]
+    public void A_press_on_an_ad_says_nothing_about_the_video() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB(paused: true);
+        source.Page.Does("(page.ad(true), page.videoTime = 200)");
+        StaTestThread.PumpFor(100);
+
+        source.Page.Does($"(page.press([{InPlayer}]), page.press([{InPlayer}]))");   // it stops the ad and lets it go on
+        source.AdEnds();
+        StaTestThread.PumpFor(150);
+
+        Assert.True(source.Page.Paused);
+    });
+
+    [Fact]
+    public void Another_video_opened_just_before_the_pause_plays_on() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB(paused: true);
+
+        source.AfterLook = () => source.PageIsNow($"{Watch}{A}", $"(page.address = '{Watch}{A}', page.setVideo('{A}', 12))");
+        StaTestThread.PumpFor(150);
+
+        Assert.False(source.Page.Paused);
+        source.Expect(12, 1);
+    });
+
+    // --- The same page again, and it is slow: a press comes before PiPlay's first look ---
+
+    [Theory]
+    [InlineData("the bar", $"(page.press(['.ytp-progress-bar-container', '.ytp-chrome-bottom', {InPlayer}]), page.values.currentTime = 754)", 754, 1.5)]
+    [InlineData("the speed menu", "page.pickSpeed(2)", 200, 2)]
+    public void A_pick_before_PiPlay_looks_stays(string what, string pick, int at, double speed) => StaTestThread.Invoke(() =>
+    {
+        _ = what;
+        var source = new Source();
+        source.PopOut();
+        source.SlowWith = _ => true;   // the main window shows the page again, and the page is busy
+        source.BringBack(at: 200);
+
+        source.Page.Does(pick);
+        source.SlowWith = _ => false;
+        source.AnswerNow();
+        StaTestThread.PumpFor(150);
+
+        source.Expect(at, speed);
+    });
+
+    [Theory]
+    [InlineData("somebody", $"(page.press([{InPlayer}]), page.media.paused = false)", false)]
+    [InlineData("YouTube itself", "page.media.paused = false", true)]
+    public void A_paused_video_that_plays_before_PiPlay_looks(string because, string plays, bool isPaused) => StaTestThread.Invoke(() =>
+    {
+        _ = because;
+        var source = new Source();
+        source.PopOut();
+        source.SlowWith = _ => true;
+        source.BringBack(at: 200, paused: true);
+
+        source.Page.Does(plays);
+        source.SlowWith = _ => false;
+        source.AnswerNow();
+        StaTestThread.PumpFor(150);
+
+        Assert.Equal(isPaused, source.Page.Paused);
+        source.Expect(200, 1.5);
     });
 
     [Fact]
@@ -308,6 +608,32 @@ public class ReturnedPickTests : IDisposable
         StaTestThread.PumpFor(150);
 
         source.Expect(200, stands);
+    });
+
+    [Fact]
+    public void A_slider_that_was_let_go_picks_nothing_any_more() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatBuffers();
+
+        source.Page.Does("(page.input('pointerdown', ['input', '.ytp-settings-menu', '.ytp-popup']), page.input('pointerup', []), page.now += 1500, page.youTubeSetsSpeed(1.25))");
+        Start(source);   // YouTube has started it at a speed of its own
+
+        source.Expect(200, 1.5);
+    });
+
+    [Theory]
+    [InlineData("the key L, Greek keyboard", "page.key('λ', { keyCode: 76 })")]
+    [InlineData("5 on the number pad", "page.key('5', { keyCode: 101 })")]
+    [InlineData("an arrow up on the bar", $"page.input('keydown', ['.ytp-progress-bar', '.ytp-progress-bar-container', '.ytp-chrome-bottom', {InPlayer}], {{ key: 'ArrowUp' }})")]
+    public void A_key_that_moves_the_video_a_little_counts(string what, string press) => StaTestThread.Invoke(() =>
+    {
+        _ = what;
+        var source = ThatBuffers();
+
+        source.Page.Does(press);
+        Start(source, at: 61);   // so near that the numbers alone say nothing
+
+        source.Expect(61, 1.5);
     });
 
     // --- Presses that move nothing ---

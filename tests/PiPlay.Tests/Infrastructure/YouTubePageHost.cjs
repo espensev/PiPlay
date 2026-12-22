@@ -23,6 +23,10 @@ const element = (names, more = {}) => ({
   ...more,
 });
 
+// Which key it is, for the keys that write the same on every keyboard. A test names the others.
+const keyCodes = { Enter: 13, " ": 32, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
+const keyCodeOf = key => keyCodes[key] ?? (/^[a-z0-9]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : 0);
+
 class Page {
   constructor({ address, video, at }) {
     this.adClasses = new Set();
@@ -30,7 +34,8 @@ class Page {
       classList: { contains: name => this.adClasses.has(name) },
       getVideoData: () => ({ video_id: this.video, isLive: !!this.stream }),
       getCurrentTime: () => this.videoTime ?? this.media.currentTime + (this.stream ? this.stream.ahead : 0),
-      getProgressState: () => ({ allowSeeking: !this.stream || this.stream.rewinds }),
+      // While an ad shows this is the ad's, also on a stream (measured).
+      getProgressState: () => ({ allowSeeking: !this.adClasses.size && (!this.stream || this.stream.rewinds) }),
     });
     this.load(address, video, at);
   }
@@ -67,7 +72,7 @@ class Page {
       paused: false, readyState: 4, played: { length: 1 }, duration: 635, volume: 0.4, muted: false,
       seekable: { length: 1, start: () => 0, end: () => page.media.duration },
       closest: () => page.player,
-      play() { this.paused = false; return { catch() {} }; },
+      play() { this.paused = false; if (this.readyState > 2) this.played.length = 1; return { catch() {} }; },
       pause() { this.paused = true; },
     });
     for (const name of Object.keys(values)) {
@@ -98,7 +103,7 @@ class Page {
   press(names, more) { this.input("pointerdown", names, more); this.input("pointerup", names, more); this.input("click", names, more); }
   input(type, names, more = {}) {
     const target = element(names, more.target);
-    this.window.emit(type, { isTrusted: true, button: 0, target, composedPath: () => [target], ...more, target });
+    this.window.emit(type, { isTrusted: true, button: 0, keyCode: keyCodeOf(more.key), target, composedPath: () => [target], ...more, target });
   }
   key(key, more = {}) { this.input("keydown", [], { key, ...more }); }
 

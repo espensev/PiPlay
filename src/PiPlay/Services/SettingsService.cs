@@ -12,7 +12,8 @@ namespace PiPlay.Services;
 /// <summary>
 /// Loads/saves <see cref="AppSettings"/> with atomic writes and corruption recovery
 /// (spec 12.6, 26.4). Never loses settings to a partial write; a corrupt file is
-/// quarantined and defaults are used. PiPlay replaces only what it has read or written itself.
+/// quarantined and defaults are used. Nobody else's version is replaced, unless PiPlay could not start
+/// with it.
 /// </summary>
 public sealed class SettingsService
 {
@@ -71,8 +72,9 @@ public sealed class SettingsService
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            DeleteCorruptFiles(f => File.GetLastWriteTime(f) < DateTime.Now.AddDays(-30));
-            json = Read(patience);
+            foreach (var files in new[] { Damaged, Displaced })
+                DeleteFiles(files, f => File.GetLastWriteTime(f) < DateTime.Now.AddDays(-30));
+            json = Read(patience) ?? FinishCutOffSave();
         }
         catch (Exception ex)
         {
@@ -87,24 +89,32 @@ public sealed class SettingsService
             return New();
         }
 
-        try
-        {
-            using var document = JsonDocument.Parse(json);
-            // Migration seed (presence-based): a file saved before the theme model has no theme
-            // block; derive one from the legacy player values so the effective look is unchanged.
-            var seededTheme = HasThemeBlock(document.RootElement) ? null : SeedThemeFromLegacy(document.RootElement);
-            var rawSchemaVersion = TryReadSchemaVersion(document.RootElement);
-            var settings = document.RootElement.Deserialize<AppSettings>(Options)
-                ?? throw new JsonException("The settings are null.");
-            settings.OnDisk = json;
-            return Sanitize(settings, seededTheme, rawSchemaVersion);
-        }
+        try { return Parse(json); }
         catch (Exception ex)
         {
             Log.Error("Settings are damaged; quarantining and using defaults.", ex);
             // Not moved aside, the damaged file is still the only copy.
             return Quarantine(json, patience) ? New() : StandIn();
         }
+    }
+
+    private static AppSettings Parse(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        // Migration seed (presence-based): a file saved before the theme model has no theme
+        // block; derive one from the legacy player values so the effective look is unchanged.
+        var seededTheme = HasThemeBlock(document.RootElement) ? null : SeedThemeFromLegacy(document.RootElement);
+        var rawSchemaVersion = TryReadSchemaVersion(document.RootElement);
+        var settings = document.RootElement.Deserialize<AppSettings>(Options)
+            ?? throw new JsonException("The settings are null.");
+        settings.OnDisk = json;
+        return Sanitize(settings, seededTheme, rawSchemaVersion);
+    }
+
+    private static bool CanStartWith(string json)
+    {
+        try { return Parse(json) is not null; }
+        catch { return false; }
     }
 
     private static AppSettings StandIn() => Sanitize(new AppSettings { IsStandIn = true });
@@ -127,6 +137,20 @@ public sealed class SettingsService
         }, patience);
     }
 
+    /// <summary>
+    /// A kill or a power cut in the middle of a swap: the old file is gone, and the new one is whole beside
+    /// it. Puts it in place and returns what is in it, or null when there was no such save.
+    /// </summary>
+    private string? FinishCutOffSave()
+    {
+        if (!File.Exists(Unfinished)) return null;
+        var json = File.ReadAllText(Unfinished);
+        if (!CanStartWith(json)) return null;   // cut off before the swap, while it was being written
+        File.Move(Unfinished, _path);
+        Log.Warn("Settings file was missing; put the one in place that a cut-off save had left.");
+        return json;
+    }
+
     /// <param name="wait">
     /// Wait for the file even if the last write failed: the user is told how this one ends, or PiPlay is
     /// closing. Otherwise a file that stays unwritable would cost the wait with every click on Pin.
@@ -134,7 +158,8 @@ public sealed class SettingsService
     /// <returns>False when the settings did not reach the file.</returns>
     public bool Save(AppSettings settings, bool wait = false)
     {
-        if (settings.IsStandIn)
+        // Defaults in place of a file nobody could read. They are not written even once it is gone.
+        if (settings is { IsStandIn: true, OnDisk: null, HadNoFile: false })
         {
             Log.Info("Settings not saved: settings.json holds something that PiPlay has not read.");
             return false;
@@ -144,10 +169,11 @@ public sealed class SettingsService
         {
             Sanitize(settings);
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            if (AtomicWrite(settings, wait || !_writeFailed)) return true;
-            Log.Warn("Settings not saved, now and until the next start: settings.json was changed outside PiPlay.");
-            settings.IsStandIn = true;
-            return false;
+            var written = AtomicWrite(settings, wait || !_writeFailed);
+            if (!written && !settings.IsStandIn)
+                Log.Warn("Settings not saved: settings.json was changed outside PiPlay, and that version stays.");
+            settings.IsStandIn = !written;
+            return written;
         }
         catch (Exception ex)
         {
@@ -177,9 +203,7 @@ public sealed class SettingsService
             return null;
         }
 
-        DeleteCorruptFiles(_ => true);
-        // Drop any orphaned temp left by a crashed AtomicWrite (harmless, but a clean slate).
-        try { File.Delete(_path + ".tmp"); } catch { /* best-effort cleanup */ }
+        foreach (var files in new[] { Damaged, Displaced }) DeleteFiles(files);   // the old settings are in there
         Log.Info("App state reset to defaults (WebView2 session preserved).");
         return fresh;
     }
@@ -188,9 +212,10 @@ public sealed class SettingsService
     /// Atomic write (spec 26.4): temp file, durable flush, atomic same-volume swap. Shared by
     /// <see cref="Save"/> and <see cref="Reset"/>. DO NOT use File.Copy or a direct overwrite — a
     /// crash mid-write would leave settings.json half-written. The live file is always either the
-    /// previous content or the new content — never absent or partial.
+    /// previous content or the new content, never partial. It is gone only for the moment of the swap;
+    /// see <see cref="FinishCutOffSave"/>.
     /// </summary>
-    /// <returns>False when the file holds something else than PiPlay last read or wrote; it stays.</returns>
+    /// <returns>False when somebody else's version is there; it stays.</returns>
     private bool AtomicWrite(AppSettings settings, bool wait)
     {
         var json = JsonSerializer.Serialize(settings, Options);
@@ -203,30 +228,37 @@ public sealed class SettingsService
 
     private bool WriteOnce(string json, AppSettings settings)
     {
-        var tmp = _path + ".tmp";
-        using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+        using (var stream = new FileStream(Unfinished, FileMode.Create, FileAccess.Write, FileShare.None))
         {
             stream.Write(Encoding.UTF8.GetBytes(json));
             stream.Flush(flushToDisk: true);
         }
 
-        if (!File.Exists(_path))
+        if (File.Exists(_path))
         {
-            File.Move(tmp, _path);   // never replaces a file that turns up just now
-            return true;
+            // While it is open here, nobody can write into it between the comparison and the swap. The swap
+            // needs FileShare.Delete, so other programs can still move or delete it: the gap in spec 12.6.
+            var replacesAnything = settings is { OnDisk: null, HadNoFile: false };
+            using var held = replacesAnything ? null
+                : new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            var found = held is null ? null : new StreamReader(held).ReadToEnd();
+            if (found == settings.OnDisk)
+            {
+                BeforeSwap();
+                File.Replace(Unfinished, _path, destinationBackupFileName: null);
+                return true;
+            }
+            if (CanStartWith(found!))
+            {
+                File.Delete(Unfinished);
+                return false;
+            }
+            // Emptied, cut off or mistyped. PiPlay still has what was in it, and the next start would not.
+            if (!MoveAside(found!)) throw new IOException("settings.json is being written.");
         }
 
-        // While it is open here, nobody can write into it or move another over it between the comparison
-        // and the swap. The swap needs FileShare.Delete, so another program's File.Replace still can.
-        using var held = settings.OnDisk is null ? null
-            : new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-        if (settings.HadNoFile || held is not null && new StreamReader(held).ReadToEnd() != settings.OnDisk)
-        {
-            File.Delete(tmp);
-            return false;
-        }
         BeforeSwap();
-        File.Replace(tmp, _path, destinationBackupFileName: null);
+        File.Move(Unfinished, _path);   // never replaces a file that turns up just now
         return true;
     }
 
@@ -247,24 +279,7 @@ public sealed class SettingsService
     /// <summary>Whether the damaged file is out of the way. False when there is still a file in its place.</summary>
     private bool Quarantine(string damaged, TimeSpan patience)
     {
-        try
-        {
-            var dest = $"{_path}.corrupt.{DateTime.Now:yyyyMMdd-HHmmss}.json";
-            var moved = Patiently<bool?>(() =>
-            {
-                if (!File.Exists(_path)) return null;
-                // The program that held it may have written it anew, and whole.
-                if (File.ReadAllText(_path) != damaged) return false;
-                File.Move(_path, dest);
-                return true;
-            }, patience);
-            if (moved is not true) return moved is null;
-
-            Log.Warn($"Quarantined corrupt settings to {Path.GetFileName(dest)}.");
-            // The 30 days it is kept count from today, not from when PiPlay last wrote it.
-            try { File.SetLastWriteTime(dest, DateTime.Now); } catch { /* best effort */ }
-            return true;
-        }
+        try { return Patiently(() => MoveAside(damaged), patience); }
         catch (Exception ex)
         {
             Log.Error("Failed to quarantine corrupt settings.", ex);
@@ -272,11 +287,30 @@ public sealed class SettingsService
         }
     }
 
-    private void DeleteCorruptFiles(Func<string, bool> which)
+    private bool MoveAside(string damaged)
+    {
+        if (!File.Exists(_path)) return true;
+        // The program that held it may have written it anew, and whole.
+        if (File.ReadAllText(_path) != damaged) return false;
+
+        var dest = $"{_path}.corrupt.{DateTime.Now:yyyyMMdd-HHmmss}.json";
+        File.Move(_path, dest);
+        Log.Warn($"Quarantined corrupt settings to {Path.GetFileName(dest)}.");
+        // The 30 days it is kept count from today, not from when PiPlay last wrote it.
+        try { File.SetLastWriteTime(dest, DateTime.Now); } catch { /* best effort */ }
+        return true;
+    }
+
+    // What can lie beside the file.
+    private const string Damaged = "*.corrupt.*.json";
+    private string Unfinished => _path + ".tmp";
+    private string Displaced => Path.GetFileName(_path) + "~RF*.TMP";   // Windows' own name for it during a swap
+
+    private void DeleteFiles(string pattern, Func<string, bool>? which = null)
     {
         try
         {
-            foreach (var f in Directory.EnumerateFiles(Path.GetDirectoryName(_path)!, "*.corrupt.*.json").Where(which))
+            foreach (var f in Directory.EnumerateFiles(Path.GetDirectoryName(_path)!, pattern).Where(which ?? (_ => true)))
             {
                 try { File.Delete(f); } catch { /* best-effort cleanup */ }
             }

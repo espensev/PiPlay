@@ -484,12 +484,14 @@ public partial class MainWindow : Window
     /// </summary>
     private void Core_ContentLoading(object? sender, CoreWebView2ContentLoadingEventArgs e)
     {
-        if (e.IsErrorPage || _pendingReturnReplay is not { VideoId: { } video } state || ReferenceEquals(_awaitedReturn, state)
+        if (_pendingReturnReplay is not { VideoId: { } video } state || ReferenceEquals(_awaitedReturn, state)
             || TryGetSourceCore() is not { } core || !IsCurrentSourceReturnReplayTarget(core, state)) return;
         _awaitedReturn = state;
         // YouTube starts the video at the second that the address names. A zero is not named (BuildWatchUrl).
-        var owed = state.LastKnownSeconds is > 0 ? null : state.LastKnownSeconds;
-        BeginLateSeek(new LateSeek(video, owed, state.PlaybackRate, pause: state.Paused == true));
+        var isNamed = YouTubeUrlHelper.TryParse(core.Source, out var page) && page.StartSeconds is not null;
+        var late = new LateSeek(video, isNamed ? null : state.LastKnownSeconds, state.PlaybackRate, pause: state.Paused == true);
+        BeginLateSeek(late);
+        _ = LookAsync(core, late);   // from its first moment on the page notes what someone picks
     }
 
     private async void Core_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
@@ -637,7 +639,7 @@ public partial class MainWindow : Window
                 late?.Correct(current);
                 if (current is not null)
                 {
-                    await ApplyReturnedPlaybackStateAsync(core, state, current);
+                    await ApplyReturnedPlaybackStateAsync(core, state);
                     if (ReferenceEquals(_pendingReturnReplay, state)) _pendingReturnReplay = null;
                     return;
                 }
@@ -673,11 +675,12 @@ public partial class MainWindow : Window
         ReferenceEquals(_pendingReturnReplay, state) && IsSourceWindowCurrent;
 
     /// <summary>What the wait does not bring. A pause goes with the wait: it comes as soon as the video plays.</summary>
-    private async Task ApplyReturnedPlaybackStateAsync(CoreWebView2 core, PlayerReturnState state, PlayerState current)
+    private async Task ApplyReturnedPlaybackStateAsync(CoreWebView2 core, PlayerReturnState state)
     {
-        if (!current.SoundPicked) await YouTubeDomBridge.ApplySoundAsync(core, state.Volume, state.Muted);
+        if (!await YouTubeDomBridge.ApplySoundAsync(core, state.Volume, state.Muted) && _lateSeek is { } late)
+            late.Sound = (state.Volume, state.Muted);
         if (!IsPendingReturnReplayCurrent(state)) return;
-        if (state.Paused != true && !current.PlayPicked) await YouTubeDomBridge.PlayAsync(core, unlessPlayed: true);
+        if (state.Paused != true) await YouTubeDomBridge.PlayAsync(core, unlessPlayed: true);
     }
 
     // --- The position and speed of a returned video (spec 14) ---
@@ -687,13 +690,32 @@ public partial class MainWindow : Window
     private bool _lateSeekTickInProgress;
     internal TimeSpan LateSeekInterval { get; init; } = TimeSpan.FromMilliseconds(250);   // tests look more often
 
+    // The marks that the Source's page keeps while the Popout has the video.
+    private string? _listening;
+
+    /// <summary>
+    /// From now on the Source's page notes what someone picks in it. A slow page can take in a press after
+    /// the return before it answers PiPlay's first look.
+    /// </summary>
+    private void ListenInSource(CoreWebView2 core)
+    {
+        _listening = Guid.NewGuid().ToString("N");
+        _ = YouTubeDomBridge.ReadPlayerStateAsync(core, _listening);
+    }
+
     /// <param name="play">Null leaves it as it is.</param>
-    private async Task RestoreSourceAsync(CoreWebView2 core, string? videoId, int? seconds, double? playbackRate, bool? play)
+    /// <param name="sound">What the page has not taken yet.</param>
+    private async Task RestoreSourceAsync(CoreWebView2 core, string? videoId, int? seconds, double? playbackRate, bool? play,
+        (double? Volume, bool? Muted)? sound)
     {
         ForgetLateSeek();
-        if (videoId is not null && (seconds is not null || playbackRate is not null))
+        if (videoId is not null)
         {
-            var late = new LateSeek(videoId, seconds, playbackRate);
+            var late = new LateSeek(videoId, seconds, playbackRate, pause: play == false)
+            {
+                Id = _listening ?? Guid.NewGuid().ToString("N"),
+                Sound = sound,
+            };
             BeginLateSeek(late);
             await LookAsync(core, late);   // before it plays, so that nobody hears the wrong place
         }
@@ -701,7 +723,6 @@ public partial class MainWindow : Window
         if (!IsSourceWindowCurrent || (videoId is not null
             && YouTubeUrlHelper.TryParse(core.Source, out var page) && page.VideoId is { } open && open != videoId)) return;
         if (play == true) await YouTubeDomBridge.PlayAsync(core);
-        else if (play == false) await YouTubeDomBridge.PauseAsync(core);
     }
 
     private void BeginLateSeek(LateSeek late)
@@ -749,10 +770,8 @@ public partial class MainWindow : Window
         {
             var done = await late.TryFinishAsync(core.Source,
                 () => ReadSourceStateAsync(core, late),
-                (seen, seconds, rate) => ReferenceEquals(_lateSeek, late)
-                    ? YouTubeDomBridge.RetimeAsync(core, late.Id, seen, seconds, rate)
-                    : Task.FromResult(RetimeResult.NoAnswer),
-                () => ReferenceEquals(_lateSeek, late) ? YouTubeDomBridge.PauseAsync(core) : Task.CompletedTask);
+                (seen, seconds, rate, pause) => YouTubeDomBridge.RetimeAsync(core, late.Id, seen, seconds, rate, pause),
+                (volume, muted) => YouTubeDomBridge.ApplySoundAsync(core, volume, muted));
             // While the page still loads it listens on: the sound is set last, unless someone has set it.
             if (!done || _pendingReturnReplay is not null || !ReferenceEquals(_lateSeek, late)) return;
             ForgetLateSeek();
@@ -1696,7 +1715,8 @@ public partial class MainWindow : Window
     /// </summary>
     private void SaveSettings()
     {
-        if (_settingsService.Save(_settings) || !_settings.IsStandIn || _saidNotSaved) return;
+        if (_settingsService.Save(_settings)) _saidNotSaved = false;   // the other version is gone again
+        if (!_settings.IsStandIn || _saidNotSaved) return;
         _saidNotSaved = true;
         Dispatcher.BeginInvoke(() =>
         {
@@ -2625,6 +2645,7 @@ public partial class MainWindow : Window
             SuspendSourcePinForPopout();
             ShowPopout(player);
             ForgetLateSeek();   // the Popout has it now; a launch that failed leaves it waiting
+            ListenInSource(core);
 
             if (target.FallbackReason is not null) Log.Info($"Popout fallback: {target.FallbackReason}");
             Log.Info($"Video Popout started at t={launchSeconds?.ToString() ?? "0"}s, " +
@@ -3131,9 +3152,10 @@ public partial class MainWindow : Window
         var (volume, muted, rate) = ReturnPolicy.ResolveReturnSettings(
             state.Volume, state.Muted, state.PlaybackRate,
             _sourceVolumeAtPopout, _sourceMutedAtPopout, _sourcePlaybackRateAtPopout);
+        var isHeard = true;
         if (action != ReturnAction.Navigate && core is not null)
         {
-            await YouTubeDomBridge.ApplySoundAsync(core, volume, muted);
+            isHeard = await YouTubeDomBridge.ApplySoundAsync(core, volume, muted);
             if (!IsSourceWindowCurrent) return;
         }
 
@@ -3159,7 +3181,8 @@ public partial class MainWindow : Window
                     _ => null,
                 };
                 LastRestoreForTests = (state.LastKnownSeconds, play);
-                if (core is not null) await RestoreSourceAsync(core, returnedSourceVideoId, state.LastKnownSeconds, rate, play);
+                if (core is not null)
+                    await RestoreSourceAsync(core, returnedSourceVideoId, state.LastKnownSeconds, rate, play, isHeard ? null : (volume, muted));
                 break;
         }
     }
