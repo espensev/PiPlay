@@ -40,10 +40,13 @@ internal static partial class Program
     {
         await Js(v, "document.querySelectorAll('ytd-consent-bump-v2-lightbox,tp-yt-iron-overlay-backdrop').forEach(e=>e.remove());document.activeElement&&document.activeElement.blur&&document.activeElement.blur();(()=>{const m=document.querySelector('#movie_player video');if(m){m.muted=true;m.play().catch(()=>{})}})()"); await Task.Delay(700);
     }
-    /// <summary>Moves the video of a watch page. Waits while an ad runs: nothing may write the time then (docs/YouTube_Compliance.md).</summary>
+    /// <summary>
+    /// Moves the video of a watch page. Waits while an ad runs: nothing may write the time then
+    /// (docs/YouTube_Compliance.md). Waits for YouTube's own start too, which would undo it.
+    /// </summary>
     static async Task<bool> Seek(WebView2 v, int seconds)
     {
-        var moved = await JsUntil(v, $"(()=>{{const p=document.querySelector('#movie_player'),m=p&&p.querySelector('video');if(!m||!(m.duration>0)||p.classList.contains('ad-showing')||p.classList.contains('ad-interrupting'))return false;m.currentTime={seconds};return true}})()", 60_000);
+        var moved = await JsUntil(v, $"(()=>{{const p=document.querySelector('#movie_player'),m=p&&p.querySelector('video');if(!m||!(m.duration>0)||!m.paused&&!m.played.length||p.classList.contains('ad-showing')||p.classList.contains('ad-interrupting'))return false;m.currentTime={seconds};return true}})()", 60_000);
         if (!moved) Say("     an ad was still running after a minute, so the video was not moved");
         return moved;
     }
@@ -110,14 +113,15 @@ internal static partial class Program
         foreach (var way in new[] { "from a watch page, inside YouTube", "opened directly" })
         {
             if (way.StartsWith("from")) await Js(browser, "(()=>{const a=document.querySelector('a[href^=\"/shorts\"]');if(a){a.click();return}location.href='https://www.youtube.com/shorts'})()");
-            else browser.CoreWebView2.Navigate(browser.CoreWebView2.Source);
+            else { await Js(browser, "window.__before=true"); browser.CoreWebView2.Navigate(browser.CoreWebView2.Source); }
             await Until(() => browser.CoreWebView2.Source.Contains("/shorts/"), 10_000);
-            await JsUntil(browser, $"(()=>{{const v={shown};if(!v)return false;v.muted=false;if(v.paused)v.play().catch(()=>{{}});return !v.paused&&v.currentTime>2}})()", 10_000);
+            await JsUntil(browser, $"(()=>{{const v={shown};if(!v||window.__before)return false;v.muted=false;if(v.paused)v.play().catch(()=>{{}});return !v.paused&&v.currentTime>2}})()", 10_000);
             var url = browser.CoreWebView2.Source; Say($"  == {way}: {url}"); Say("     Source before: " + await Js(browser, videos));
             await Click(button); Check("the Popout opens", await Until(() => Player is { IsLoaded: true }, 12_000), Dialog()?.Title); if (Player is null) { Dialog()?.Close(); continue; }
             await Mute(); var page = PageOf(Player); await JsUntil(page, "(()=>{const v=document.querySelector('#movie_player video');return !!v&&v.currentTime>0})()", 10_000);
             Say("     Popout: " + page.CoreWebView2.Source); await Task.Delay(1500);
-            Check("the Short stops in the Source", await Js(browser, $"(()=>{{const v={shown};return !!v&&v.paused&&v.muted}})()") == "true", await Js(browser, videos));
+            // Should YouTube start it again, PiPlay stops it within a second. It makes no sound meanwhile.
+            Check("the Short stops in the Source", await JsUntil(browser, $"(()=>{{const v={shown};return !!v&&v.paused&&v.muted}})()", 1_500), await Js(browser, videos));
             await Seek(page, 5); await Js(page, "document.querySelector('#movie_player video').play().catch(()=>{})"); await Task.Delay(700);
             Native.SetWindowPos(Hwnd(Player), IntPtr.Zero, 70, 800, 520, 293, 0x14); await Task.Delay(300);
             await Click(Named<Button>("PlaceholderBringBackButton")); Check("Bring video back closes the Popout", await Until(() => Player is null, 8_000)); await Task.Delay(1200);
