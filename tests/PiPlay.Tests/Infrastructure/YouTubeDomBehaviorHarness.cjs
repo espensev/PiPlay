@@ -969,17 +969,25 @@ scenario("A live stream goes to the moment on the player's clock, by the distanc
 
   const retime = (seconds, looks = 2) => JSON.parse(JSON.stringify(execute(environment,
     input.returnScripts.retime.replace("seconds = 95", `seconds = ${seconds}`).replace("mark.looks !== 1", `mark.looks !== ${looks}`))));
+  const asked = [];
+  player.seekTo = (...how) => asked.push(how.join(","));
   const answer = retime(17379081);
   equal(media.currentTime, 46867, "the same moment in this page");
   equal(`${answer.from} ${answer.aim}`, "17379134 17379081", "and the answer counts as the player does");
 
+  equal(asked.length, 0, "without its player, as far as the element reaches");
+  execute(environment, input.waitingLookScript);
+  equal(retime(17390000, 3).aim, 17390000, "beyond that its player gets there");
+  equal(`${asked} ${media.currentTime}`, "17390000,true 46867", "and the element stays where it is");
+
   media.played.length = 0;
-  equal(retime(17379081).refused, "the video is still starting", "before it has played its clocks say nothing");
+  equal(retime(17390000, 3).refused, "the video is still starting", "before it has played its clocks say nothing");
+  equal(asked.length, 1, "and nobody asks the player to move");
 
   media.played.length = 1;
   player.getCurrentTime = undefined;
   execute(environment, input.waitingLookScript);
-  equal(retime(17379081, 3).refused, "the stream tells no place", "never on the element's own clock");
+  equal(retime(17379081, 4).refused, "the stream tells no place", "never on the element's own clock");
   equal(media.currentTime, 46867);
 });
 

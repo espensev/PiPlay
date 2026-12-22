@@ -34,6 +34,11 @@ class Page {
       classList: { contains: name => this.adClasses.has(name) },
       getVideoData: () => ({ video_id: this.video, isLive: !!this.stream }),
       getCurrentTime: () => this.videoTime ?? this.media.currentTime + (this.stream ? this.stream.ahead : 0),
+      // The player reaches the whole stream, the element only an hour past where its page has been (measured).
+      seekTo: seconds => {
+        this.writes.push(`${this.video} seekTo=${seconds}`);
+        this.goesTo(seconds - (this.stream ? this.stream.ahead : 0));
+      },
       // While an ad shows this is the ad's, also on a stream (measured).
       getProgressState: () => ({ allowSeeking: !this.adClasses.size && (!this.stream || this.stream.rewinds) }),
     });
@@ -81,7 +86,9 @@ class Page {
         set: value => {
           this.writes.push(`${this.video} ${name}=${value}`);
           if (this.refuses === "throws") throw new TypeError("refused");
-          if (this.refuses !== "ignores") values[name] = value;
+          if (this.refuses === "ignores") return;
+          if (name === "currentTime" && this.stream) this.goesTo(Math.min(value, this.stream.reaches));
+          else values[name] = value;
         },
       });
     }
@@ -90,10 +97,15 @@ class Page {
 
   /** A live stream: the player counts from its start, `ahead` of what this page's element tells. */
   goesLive(ahead, element, rewinds = true) {
-    this.stream = { ahead, rewinds };
-    this.values.currentTime = element;
-    this.media.seekable.end = () => 50400;
+    this.stream = { ahead, rewinds, reaches: 0 };
+    this.goesTo(element);
+    this.media.seekable.end = () => this.stream.reaches;
     this.media.duration = Infinity;
+  }
+
+  goesTo(element) {
+    this.values.currentTime = element;
+    if (this.stream) this.stream.reaches = Math.max(this.stream.reaches, element + 3600);
   }
 
   ad(shows) {

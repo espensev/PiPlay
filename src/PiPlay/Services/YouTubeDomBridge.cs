@@ -160,7 +160,7 @@ public static class YouTubeDomBridge
     if (window.__piplayWait) window.__piplayWait.end();
     const menu = '.ytp-settings-menu,.ytp-popup', volume = '.ytp-volume-area,.ytp-volume-panel,.ytp-mute-button';
     const bar = '.ytp-progress-bar-container,.ytPlayerProgressBarHost,#progress-bar';
-    // A press on the picture or on one of these plays and pauses. The player's other controls do not.
+    // A press on the picture or on one of these plays and pauses, and LIVE plays. The player's other controls do not.
     const plays = '.ytp-play-button,.ytp-large-play-button,#play-pause-button';
     const others = 'button,a,.ytp-button,.ytp-chrome-top,.ytp-chrome-bottom,.caption-window,' + bar;
     const live = '.ytp-live-badge';
@@ -178,7 +178,7 @@ public static class YouTubeDomBridge
       if (at(event, volume)) { mark.sound = true; return; }
       // During an ad YouTube's bar and keys do not move the video. A link that names a time still does.
       const ad = adShowing();
-      if (!ad && (at(event, plays) || at(event, {{PlayerSelector}}) && !at(event, others))) mark.play = true;
+      if (!ad && (at(event, plays + ',' + live) || at(event, {{PlayerSelector}}) && !at(event, others))) mark.play = true;
       if (event.type !== 'click') {
         if (at(event, bar + ',' + live) && !ad) mark.time = true;
         return;
@@ -204,8 +204,9 @@ public static class YouTubeDomBridge
       if (event.shiftKey && (code === comma || code === period)) speedAt = performance.now();
       else if (code === M || inPlayer && !onBar && (code === up || code === down)) mark.sound = true;
       else if (adShowing()) return;
+      else if (presses && at(event, live)) mark.time = mark.play = true;   // YouTube's button plays too
       else if (code === K || code === space && !at(event, 'button,a') || presses && at(event, plays)) mark.play = true;
-      else if (digit || [J, L, left, right].includes(code) || onBar && moves || inPlayer && (code === home || code === end) || presses && at(event, live)) mark.time = true;
+      else if (digit || [J, L, left, right].includes(code) || onBar && moves || inPlayer && (code === home || code === end)) mark.time = true;
     };
     const speed = () => { if ((menuIsHeld || performance.now() - speedAt < 1000) && !adShowing()) mark.speed = true; };
     const listen = [['pointerdown', press], ['pointerup', press], ['pointercancel', press], ['click', press], ['keydown', key]];
@@ -257,8 +258,11 @@ public static class YouTubeDomBridge
   if (seconds !== null && ((place === null) !== (mark.seen.place === null) || moved < -1 || moved > canHavePlayed + 1)) return refuse('the video has jumped');
   if (rate !== null && v.playbackRate !== mark.seen.rate) return refuse('the speed has changed');
   const errors = [], reach = v.seekable, last = reach.length - 1, fromRate = v.playbackRate, ahead = live ? place - v.currentTime : 0;
-  const aim = seconds === null ? null : last < 0 ? seconds : Math.min(Math.max(seconds, reach.start(0) + ahead), reach.end(last) + ahead);
-  if (seconds !== null) { try { v.currentTime = seconds - ahead; } catch (e) { errors.push(String(e)); } }
+  // On a stream the element reaches an hour past the furthest place its page has been, and no farther while the
+  // page stands still. Beyond that only the player gets there, as YouTube's own bar does.
+  const far = seconds !== null && live && last >= 0 && seconds - ahead > reach.end(last) && typeof player.seekTo === 'function';
+  const aim = seconds === null ? null : far || last < 0 ? seconds : Math.min(Math.max(seconds, reach.start(0) + ahead), reach.end(last) + ahead);
+  if (seconds !== null) { try { if (far) player.seekTo(seconds, true); else v.currentTime = seconds - ahead; } catch (e) { errors.push(String(e)); } }
   if (rate !== null) { try { v.playbackRate = rate; } catch (e) { errors.push(String(e)); } }
   if (pause) v.pause();
   return { error: errors.length ? errors.join('; ') : null, from: place, aim, fromRate };
@@ -287,13 +291,23 @@ public static class YouTubeDomBridge
   return null;
 })()";
 
-    internal static readonly string SuppressPlaybackScript = $@"
+    /// <summary>Keeps the video silent while the Popout is open.</summary>
+    internal static readonly string SuppressPlaybackScript = SilenceScript("");
+
+    /// <summary>
+    /// Silences the video for the pop-out, and forgets what was pressed before: from here on the silence is
+    /// PiPlay's, and so is ending it. Only this one forgets. The other can reach a busy page after the
+    /// Popout has closed, and somebody may have pressed something there by then.
+    /// </summary>
+    internal static readonly string SilenceForPopoutScript =
+        SilenceScript("const mark = window.__piplayWait; if (mark) mark.sound = mark.play = false;");
+
+    private static string SilenceScript(string first) => $@"
 (() => {{
   const v = {VideoSelector};
   if (!v) return false;
   try {{
-    const mark = window.__piplayWait;
-    if (mark) mark.sound = mark.play = false;   // from here on the silence is PiPlay's, and so is ending it
+    {first}
     v.muted = true;
     v.pause();
     return v.muted === true && v.paused === true;
@@ -369,20 +383,21 @@ public static class YouTubeDomBridge
     /// Mute and pause Source playback. True means the script found a video and observed both
     /// post-command states; false means no video, script refusal, or host execution failure.
     /// </summary>
-    public static Task<bool> SuppressPlaybackAsync(CoreWebView2 webView) =>
+    /// <param name="forPopout">The pop-out itself, see <see cref="SilenceForPopoutScript"/>.</param>
+    public static Task<bool> SuppressPlaybackAsync(CoreWebView2 webView, bool forPopout = false) =>
         SuppressPlaybackAsync(async script =>
-            (await ExecuteRawAsync(webView, script, "source suppression")).Value ?? string.Empty);
+            (await ExecuteRawAsync(webView, script, "source suppression")).Value ?? string.Empty, forPopout: forPopout);
 
     /// <summary>Injected executor seam for the suppression acknowledgement contract.</summary>
     internal static async Task<bool> SuppressPlaybackAsync(
         Func<string, Task<string>> executeScriptAsync,
-        TimeSpan? executionTimeout = null)
+        TimeSpan? executionTimeout = null, bool forPopout = false)
     {
         ArgumentNullException.ThrowIfNull(executeScriptAsync);
         try
         {
             var value = await AsyncOperationDeadline.RunAsync(
-                _ => executeScriptAsync(SuppressPlaybackScript),
+                _ => executeScriptAsync(forPopout ? SilenceForPopoutScript : SuppressPlaybackScript),
                 executionTimeout ?? ExecutionTimeout);
             return IsTrue(value);
         }

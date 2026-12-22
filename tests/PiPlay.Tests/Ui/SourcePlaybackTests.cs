@@ -192,7 +192,7 @@ public class SourcePlaybackTests : IDisposable
         source.PopOut();
 
         Assert.Equal($"{Watch(A)}&t=60s", source.Popout!.CurrentUrlForTests);
-        Assert.Equal((YouTubeDomBridge.SuppressPlaybackScript, true), source.Ran[^1]);
+        Assert.Equal((YouTubeDomBridge.SilenceForPopoutScript, true), source.Ran[^1]);
         Assert.True(source.Muted);
         Assert.True(source.Page.Paused);
 
@@ -354,7 +354,7 @@ public class SourcePlaybackTests : IDisposable
     public void A_look_that_ends_after_the_pop_out_sets_nothing_any_more() => StaTestThread.Invoke(() =>
     {
         var source = Source.WithAPositionThatWaits();
-        source.SlowWith = script => script == YouTubeDomBridge.SuppressPlaybackScript;
+        source.SlowWith = script => script == YouTubeDomBridge.SilenceForPopoutScript;
         var launch = source.Window.StartVideoPopoutForTests();
         StaTestThread.PumpFor(150);   // the next look queues behind the launch
 
@@ -673,6 +673,22 @@ public class SourcePlaybackTests : IDisposable
         source.Expect(46800 + 120, 1);
         Assert.Equal([$"{A} currentTime={46800 + 120}"], source.Page.Writes);
         Assert.False(source.Page.Paused);
+    });
+
+    [Theory]
+    [InlineData(3615, 46800)]           // its page had begun hours back (seen with DW News)
+    [InlineData(46800, 46800 + 7200)]   // two hours in the Popout, and the page has stood still since
+    public void A_live_stream_comes_back_from_farther_than_its_page_reaches(int page, int popout) => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.Page.Does($"page.goesLive({StreamToElement}, {page})");
+        source.PopOut();
+
+        source.BringBack(at: StreamToElement + popout, rate: 1);
+        StaTestThread.PumpFor(150);
+
+        source.Expect(popout, 1);
+        Assert.Equal([$"{A} seekTo={StreamToElement + popout}"], source.Page.Writes);
     });
 
     [Fact]

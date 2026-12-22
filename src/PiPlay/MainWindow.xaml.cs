@@ -2558,10 +2558,10 @@ public partial class MainWindow : Window
                 if (PopoutLaunchPolicy.RequiresAcknowledgedSuppression(target))
                 {
                     var attempts = await PopoutLaunchPolicy.RequireAcknowledgedSourceSuppressionAsync(
-                        () => YouTubeDomBridge.SuppressPlaybackAsync(core), () => IsPopoutLaunchCurrent(core));
+                        () => YouTubeDomBridge.SuppressPlaybackAsync(core, forPopout: true), () => IsPopoutLaunchCurrent(core));
                     if (attempts > 1) Log.Info($"The Source took {attempts} attempts to go silent.");
                 }
-                else if (!await YouTubeDomBridge.SuppressPlaybackAsync(core))
+                else if (!await YouTubeDomBridge.SuppressPlaybackAsync(core, forPopout: true))
                 {
                     // Playlist page: no video element is guaranteed, so "no video found" is a
                     // legitimate outcome here, not a failed ownership transfer — a launch that owns
