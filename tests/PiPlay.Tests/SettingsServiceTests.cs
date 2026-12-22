@@ -695,6 +695,7 @@ public class SettingsServiceTests : IDisposable
 
         Assert.Equal(Enumerable.Repeat("Saved", profiles), settings.Profiles.Select(p => p.Name));
         Assert.False(settings.IsStandIn);
+        Assert.Empty(Directory.GetFiles(_dir, "*.corrupt.*"));   // half a save is not the user's damaged file
     }
 
     [Theory]
