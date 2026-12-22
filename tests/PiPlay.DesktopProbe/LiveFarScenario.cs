@@ -16,10 +16,10 @@ internal static partial class Program
         const look = () => {
           const g = ask(() => p.getProgressState()) || {}, b = p.querySelector('.ytp-live-badge'), r = v.seekable;
           return { ms: Math.round(performance.now() - from), told: ask(() => p.getCurrentTime()), at: v.currentTime, seeking: v.seeking, ready: v.readyState, played: v.played.length, paused: v.paused, end: r.length ? r.end(r.length - 1) : null,
-            behind: g.ingestionTime ? Date.now() / 1000 - g.ingestionTime : null, head: g.seekableEnd ?? null, live: !!b && b.classList.contains('ytp-live-badge-is-livehead'), ad: p.matches('.ad-showing,.ad-interrupting') };
+            behind: g.ingestionTime ? Date.now() / 1000 - g.ingestionTime : null, head: g.seekableEnd ?? null, loaded: g.loaded ?? null, live: !!b && b.classList.contains('ytp-live-badge-is-livehead'), ad: p.matches('.ad-showing,.ad-interrupting') };
         };
         clearInterval(window.__jumpTimer); const from = performance.now(), before = look(), T = {{to}}; if (!Number.isFinite(T)) throw new Error('no place to go to'); {{act}}
-        const log = [look()]; window.__jump = { T, from, before, log }; window.__jumpTimer = setInterval(() => { if (log.length < 250) log.push(look()); }, 100); return T;
+        const log = [look()]; window.__jump = { T, before, log }; window.__jumpTimer = setInterval(() => { if (log.length < 250) log.push(look()); }, 100); return T;
         """;
     const string ByPlayer = "p.seekTo(T, true);", ByElement = "v.currentTime += T - p.getCurrentTime();";
 
@@ -35,7 +35,7 @@ internal static partial class Program
         for (var i = 1; i < x.Length && plays < 0; i++) if (!Is(x[i], "seeking") && !Is(x[i], "paused") && N(x[i], "ready") > 2 && N(x[i], "at") - N(x[i - 1], "at") is > 0.005 and < 1 && Math.Abs(N(x[i], "at") - N(before, "at") - N(x[i], "ms") / 1000) > 2) plays = i;
         var told = Array.FindIndex(x, s => Math.Abs(N(s, "told") - target) < 1.5); var ad = Array.FindIndex(x, s => Is(s, "ad")); var lost = told < 0 ? -1 : Array.FindIndex(x, told, s => N(s, "told") - target is < -3 || N(s, "told") - target > N(s, "ms") / 1000 + 3);
         Say(FormattableString.Invariant($"     {what}: the player tells the new place {(told < 0 ? "never" : $"after {N(x[told], "ms")} ms")}{(lost < 0 ? "" : $", ANOTHER ONE after {N(x[lost], "ms")} ms")}; {(plays < 0 ? "it does not play there" : $"it plays after {N(x[plays], "ms")} ms, {N(x[plays], "told") - target:0.0} s off")}{(ad < 0 ? "; no ad" : $"; AN AD after {N(x[ad], "ms")} ms")}"));
-        if (all.RootElement.TryGetProperty("again", out var again)) Say($"         (the second act came after {again} ms)"); Say($"         before  {Look(before)}{Behind(before)}");
+        Say($"         before  {Look(before)}{Behind(before)}");
         for (var i = 0; i < x.Length; i++) if (i <= 16 || i is 25 or 50 or 75 or 100 or 150) Say($"     {N(x[i], "ms"),6} ms  {Look(x[i])}{Behind(x[i])}");
     }
 
@@ -89,22 +89,23 @@ internal static partial class Program
     static async Task LiveFarScenario()
     {
         var browser = Named<WebView2>("Browser"); Check("the browser starts", await Until(() => browser.CoreWebView2 is not null, 15_000)); browser.CoreWebView2.IsMuted = true; const int stands = 160;
-        if (await StreamsWithAStart(browser, 1) is not [var id]) return; browser.CoreWebView2.Navigate(YouTubeHistory); Case($"{id}: pages at the live picture are paused and hidden for {stands} s, as PiPlay leaves them, and played again. T is where the live picture is by then");
+        if (await StreamsWithAStart(browser, 1) is not [var id]) return; browser.CoreWebView2.Navigate(YouTubeHistory); Case($"{id}: pages are paused and hidden for {stands} s, as PiPlay leaves them, and played again. How do they get to the live picture of now?");
 
-        // The first act comes 250 ms after the page plays again, the next one 250 ms after that, as PiPlay looks.
-        async Task Try(int place, string how, int behind, params string[] acts)
+        // While it stands, a page does not hear how far the live picture has gone, and it cuts every jump at the one it knows. It is asked every 250 ms, as PiPlay does.
+        async Task Try(int place, int back, bool waits, string by, string act)
         {
+            var how = $"a page {(back == 0 ? "at the live picture" : $"{back} s behind the live picture")}; {(waits ? "it plays until it has heard" : "at once to the live picture it knows, by the element, and 250 ms later")}, then {by} to the live picture of now"; string Js2(double x) => x.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var page = await OwnPage(place); page.CoreWebView2.Navigate($"https://www.youtube.com/watch?v={id}"); await Task.Delay(1000);
-            if (await LivePlays(page, 40_000) is not { } s || s.Head - s.Told > 60) { NotTested(how, $"no page at the live picture: {await LiveNow(page)}"); return; }
-            await Task.Delay(3000); var head = (await LiveSoon(page)).Head; var from = Ms; if (await Send(page, id, "pauses and mutes, as PiPlay does", "v.muted = true; v.pause(); return v.paused", 5_000, stream: true) is not "true") { NotTested(how); return; }
-            page.Visibility = Visibility.Hidden; await Task.Delay(stands * 1000); page.Visibility = Visibility.Visible; await Send(page, id, "plays", "v.muted = false; v.play(); return 'played'", stream: true);
-            for (var i = 0; i < acts.Length; i++)
-            {
-                await Task.Delay(250); var goal = (head!.Value + (Ms - from) / 1000.0 - behind).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                if (await Send(page, id, how, i == 0 ? Jump(goal, acts[0]) : $"const j = window.__jump, T = j.T; {acts[i]} j.again = Math.round(performance.now() - j.from); return T;", stream: true) is null) return;
-            }
-            await Task.Delay(15_500); await SayJump(page, how); page.CoreWebView2.Navigate("about:blank");
+            if (await LivePlays(page, 40_000) is not { } s || s.Head - s.Told > 60) { NotTested(how, $"no page at the live picture: {await LiveNow(page)}"); return; } await Task.Delay(3000);
+            if (back > 0) { if (await Send(page, id, $"goes back {back} s", $"p.seekTo(p.getCurrentTime() - {back}, true); return 'sent'", stream: true) is null) { NotTested(how); return; } await Task.Delay(12_000); }
+            var head = (await LiveSoon(page)).Head!.Value; var from = Ms; double Now() => head + (Ms - from) / 1000.0; if (await Send(page, id, "pauses and mutes, as PiPlay does", "v.muted = true; v.pause(); return v.paused", 5_000, stream: true) is not "true") { NotTested(how); return; }
+            page.Visibility = Visibility.Hidden; await Task.Delay(stands * 1000); page.Visibility = Visibility.Visible; var stood = await LiveSoon(page); var played = Ms;
+            if (await Send(page, id, "plays", $"v.muted = false; v.play(); {Jump(Js2(Now()), "")}", stream: true) is null) { NotTested(how); return; } long? heard = null;
+            for (var end = Ms + (waits ? 40_000 : 1); Ms < end && heard is null;) { await Task.Delay(250); if (await LiveNow(page) is { } now && now.Head > Now() - 8) heard = Ms - played; }
+            Say(FormattableString.Invariant($"     {how}. It stood {Now() - stood.Told:0} s behind, with {stood.Loaded - stood.Told:0} s of its data ahead{(!waits ? "" : heard is { } ms ? $", and had heard of the live picture after {ms} ms of playing" : ", and did not hear of the live picture in 40 s of playing")}"));
+            if (!waits) { await Send(page, id, "to the live picture it knows", Jump("before.head", ByElement), stream: true); await Task.Delay(250); }
+            if (await Send(page, id, by, Jump(Js2(Now()), act), stream: true) is not null) await Task.Delay(10_500); await SayJump(page, "        the last jump"); page.CoreWebView2.Navigate("about:blank");
         }
-        await Task.WhenAll(Try(0, "nothing but play()", 0, ""), Try(1, "player.seekToLiveHead(), then player.seekTo(T), T being a minute behind the live picture", 60, "p.seekToLiveHead();", ByPlayer), Try(2, "player.seekTo(T) twice", 0, ByPlayer, ByPlayer), Try(3, "the element to T twice", 0, ByElement, ByElement));
+        await Task.WhenAll(Try(0, 0, true, "by the element", ByElement), Try(1, 0, true, "by the player", ByPlayer), Try(2, 150, true, "by the element", ByElement), Try(3, 150, false, "by the element", ByElement));
     }
 }
