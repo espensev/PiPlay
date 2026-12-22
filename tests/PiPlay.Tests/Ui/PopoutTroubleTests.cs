@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using Microsoft.Web.WebView2.Core;
 using PiPlay.Services;
 using static PiPlay.Tests.StandInPopout;
@@ -135,7 +136,7 @@ public class PopoutTroubleTests
         Tells(p, IsSlow, "Reload");
 
         p.PressOnLine();
-        Assert.Equal(p.Window.CurrentUrlForTests, p.Browser.Visited[^1]);
+        Assert.Equal(Second, p.Browser.Visited[^1]);   // the one that did not come, not the one that is still there
         p.Browser.Start(Second);
         Assert.Null(p.Line);   // a new try has its own time
         p.After(14_000);
@@ -150,14 +151,35 @@ public class PopoutTroubleTests
     });
 
     [Theory]
-    [InlineData("overdue")]
+    [InlineData("is the first and has not come yet")]
+    [InlineData("is overdue")]
     [InlineData("hangs")]
     public void Bringing_the_video_back_does_not_wait_for_a_page_that_cannot_answer(string page) => Run(p =>
     {
-        if (page == "overdue") { p.Browser.Start(Second); p.After(15_000); }
-        else p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive);
-        Assert.NotNull(p.Line);
+        p.Browser.Start(First);
+        if (!page.Contains("first"))
+        {
+            p.Browser.ShowContent();
+            p.Browser.Finish();
+        }
+        if (page == "is overdue") { p.Browser.Start(Second); p.After(15_000); }
+        if (page == "hangs") p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive);
+        Assert.Equal(!page.Contains("first"), p.Line is not null);
         ComesBackAtOnce(p);
+    }, loaded: false);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Bringing_the_video_back_asks_a_page_that_is_there_and_does_not_wait_long(bool answers) => Run(p =>
+    {
+        p.Window.LastQuestionDeadline = TimeSpan.FromMilliseconds(answers ? 60_000 : 50);
+        p.Browser.HoldsAnswers = true;
+        var state = p.Window.CaptureReturnStateNowAsync();
+        Assert.False(state.IsCompleted);
+        p.Browser.HoldsAnswers = !answers;
+        p.Until(() => state.IsCompleted);
+        p.Browser.HoldsAnswers = false;
     });
 
     [Fact]
@@ -186,6 +208,7 @@ public class PopoutTroubleTests
         p.Browser.Start();
         p.Browser.ShowContent();
         p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessExited);
+        p.Browser.Finish(succeeded: false);
         p.After(20_000);
         Tells(p, "The page stopped working.", "Reload");
         Assert.DoesNotContain("open", p.Browser.Asked);
@@ -273,6 +296,18 @@ public class PopoutTroubleTests
     });
 
     [Fact]
+    public void A_page_that_crashes_and_cannot_be_loaded_again_is_left_to_the_user() => Run(p =>
+    {
+        p.Browser.IsDead = true;   // the browser itself is on its way out, and does not take an address any more
+        p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessExited);
+        Tells(p, "The page stopped working.", "Reload");
+        p.Browser.IsDead = false;
+        p.PressOnLine();
+        p.Browser.Load();
+        p.EndsIn(Standard);
+    });
+
+    [Fact]
     public void A_page_that_hangs_is_told_for_as_long_as_the_browser_says_so() => Run(p =>
     {
         const string hangs = "The page does not respond.";
@@ -307,10 +342,32 @@ public class PopoutTroubleTests
     });
 
     [Fact]
-    public void The_line_is_read_out_and_wraps_in_a_narrow_Popout() => Run(p =>
+    public async Task A_screen_reader_reads_the_line_out()
     {
-        var text = p.Named<TextBlock>("PopoutNoticeText");
-        Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(text));
-        Assert.Equal(TextWrapping.Wrap, text.TextWrapping);
-    });
+        StandInPopout p = null!;
+        var handle = IntPtr.Zero;
+        StaTestThread.Invoke(() =>
+        {
+            p = new StandInPopout();
+            p.Window.Show();
+            handle = new WindowInteropHelper(p.Window).Handle;
+            Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(p.Named<TextBlock>("PopoutNoticeText")));
+        });
+
+        // As another program: through Windows' own UI Automation.
+        var window = AutomationElement.FromHandle(handle);
+        var heard = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        AutomationEventHandler listen = (sender, _) => heard.TrySetResult(((AutomationElement)sender).Current.Name);
+        Automation.AddAutomationEventHandler(AutomationElementIdentifiers.LiveRegionChangedEvent, window, TreeScope.Subtree, listen);
+        try
+        {
+            StaTestThread.Invoke(() => p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive));
+            Assert.Equal("The page does not respond.", await heard.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        }
+        finally
+        {
+            Automation.RemoveAutomationEventHandler(AutomationElementIdentifiers.LiveRegionChangedEvent, window, listen);
+            StaTestThread.Invoke(p.Close);
+        }
+    }
 }

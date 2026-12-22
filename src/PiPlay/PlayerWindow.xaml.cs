@@ -335,6 +335,7 @@ public partial class PlayerWindow : Window
             NavigationPolicy.IsAllowed(uri))
         {
             _activeNavigationId = e.NavigationId;
+            _currentUrl = e.Uri;   // for a reload: the page itself may have started this, and it may never come
             BeginNavigation();
             ResetPlaybackSamplingForNavigation();
             return;
@@ -1135,16 +1136,20 @@ public partial class PlayerWindow : Window
         return _returnState;
     }
 
+    // PiPlay has asked every 250 ms, so a page that takes longer than this has nothing newer to say that is
+    // worth holding the video up for.
+    internal TimeSpan LastQuestionDeadline { get; set; } = TimeSpan.FromSeconds(2);
+
     private async Task CaptureCurrentPlaybackStateAsync()
     {
-        // A page that is dead or hangs says nothing, and until the next one comes the browser holds every
-        // question back. The wait for an answer would only hold up the video.
-        if (_page == LoadedPage.Dead || IsPageOverdue || IsPageHanging) return;
+        // Without a page there is nothing to know. One that hangs says nothing, and until an overdue one
+        // comes the browser holds every question back. To wait for an answer would only hold up the video.
+        if (_page != LoadedPage.There || IsPageOverdue || IsPageHanging) return;
         try
         {
             if (Player.CoreWebView2 is not { } core) return;
             var generation = _navigationGeneration;
-            var state = await YouTubeDomBridge.ReadPlayerStateAsync(core);
+            var state = await YouTubeDomBridge.ReadPlayerStateAsync(core).WaitAsync(LastQuestionDeadline);
             if (IsNavigationCurrent(generation) && state is not null)
                 ApplyReturnPlaybackState(state, core.Source);
         }

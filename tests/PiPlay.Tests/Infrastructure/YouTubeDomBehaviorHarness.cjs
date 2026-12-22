@@ -1340,6 +1340,23 @@ scenario("The second click of a double click on the bar presses none of the butt
   equal(requests(), "settings,pinToggle,saveProfile", "coming up again is");
 });
 
+scenario("Half a surface is none, and the next question brings up the whole", () => {
+  const refuse = () => { throw new Error("The page refuses it."); };
+  for (const part of ["head", "body"]) {   // the style, and the buttons
+    const environment = createEnvironment();
+    const { document } = environment;
+    document[part].appendChild = refuse;
+    execute(environment, input.focusedOpenScript);
+    equal(states(environment), "false", `${part}: the window hears that it is not there, and keeps its bar`);
+    assert(!document.documentElement.classList.contains("piplay-focused-active"), `${part}: YouTube's page keeps its own layout`);
+    equal(execute(environment, input.focusedShownScript), false, `${part}: still refused`);
+
+    delete document[part].appendChild;
+    equal(execute(environment, input.focusedShownScript), true, `${part}: taken now`);
+    equal(states(environment), "false,true", `${part}: and told`);
+  }
+});
+
 scenario("A page that does not take PiPlay's scripts says so and gets no listeners", () => {
   const listening = environment => ["pointerdown", "pointermove", "keydown", "click", "yt-navigate-finish"]
     .reduce((sum, type) => sum + environment.window.listenerCount(type) + environment.document.listenerCount(type), 0) +

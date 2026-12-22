@@ -312,6 +312,17 @@ public class PopoutViewTests
         p.EndsIn(takes ? Focused : Standard, takes ? null : DoesNotWork);
     }, loaded: false);
 
+    [Fact]
+    public void In_Standard_view_too_the_window_moves_by_its_video() => Run(p =>
+    {
+        p.EndsIn(Standard);
+        Assert.True(p.Browser.CanDrag);
+        p.Browser.Load(Second);
+        Assert.True(p.Browser.CanDrag);
+        p.Browser.MoveTo(First);
+        Assert.Equal(["drag", "drag"], p.Browser.Asked);   // once for every page that was loaded
+    });
+
     // --- From page to page ---
 
     [Fact]

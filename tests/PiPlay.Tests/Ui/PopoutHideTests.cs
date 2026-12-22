@@ -107,6 +107,7 @@ public class PopoutHideTests
             p.Window.TriggerPointerLeaveTickForTests();
             p.Window.CompleteHideFadeForTests();
             Assert.True(p.HasBar);
+            Assert.False(p.Window.IsWindowOpacityIdleForTests);   // nor does it get hard to read
             p.After(1_000);
         }
         p.After(1_000);
