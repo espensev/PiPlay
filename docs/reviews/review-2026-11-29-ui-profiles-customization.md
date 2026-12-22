@@ -17,10 +17,8 @@ The owner retained three presets, three Settings tabs, the accent dial and color
 |---|---|---|
 | L-1, L-33 | Selecting a playable profile can pop it out with Auto off. With a Popout open, Auto can be turned off only. | `MainWindow.OpenProfile`, `AutoToggle` |
 | L-7 | With a curated global accent, new profiles cycle after six distinct colors. | `ProfileAccentService.PickDistinctProfileAccent` |
-| L-8 | Measure in-window hide after the pointer stops. The timer suggests one to two selected delays. | `PlayerWindow.IdleTimer_Tick` |
 | L-10, L-11 | Returning an opacity slider to its preset still stores an override. Idle above active is accepted and clamped. Settings displays 45% for stored values of 10–44%. A change to those floors requires revisiting ADR-0006. | `SettingsWindow.OpacitySlider_ValueChanged`, `WindowOpacityPolicy` |
 | L-12 | Confirm whether 72% idle opacity suits Soft Glass. The preset comment calls 82% active “near-opaque.” | `ThemeCatalog.cs` |
-| L-13, L-14 | The presentation switch lasts for the session and profile retargeting can replace it. If the Focused overlay fails, the switch can still show Focused over the Standard view. | `PlayerWindow.SetPresentationAsync` |
 | L-16 | Focused forwards accent, fade, pin and maximized state. Other overlay colors and sizes are fixed. | `YouTubeDomBridge` |
 | L-19–L-21, L-38 | The hue disc takes mouse input only. Its “readability” check validates hex. Partial input warns and disables **Done** on every tab. The swatch shows the stored color even when contrast correction lightens the painted accent. | `AccentColorPicker.xaml`, `AccentReadabilityPolicy`, `SettingsWindow.xaml` |
 | L-25 | Check whether a repeat Settings request reaches the existing-dialog branch while `ShowDialog` is modal. | `MainWindow.OpenSettings` |
@@ -37,7 +35,7 @@ The owner retained three presets, three Settings tabs, the accent dial and color
 ## 8. Verification
 
 - Check browser-process recovery with a playing Popout open. Use the Default channel and a fresh `PIPLAY_DATA_ROOT`. Headless tests cannot exercise a dead WebView2 control's native getters.
-- The live Focused overlay can fail while every unit test passes. Only `Test-UiSmoke.ps1` opens it, on the deployed build.
+- The live Focused overlay can fail while every unit test passes. `Test-UiSmoke.ps1` opens it on the deployed build, and the [desktop probe](../../tests/PiPlay.DesktopProbe/README.md) on a development build.
 - Check native corners, screen readers and scales other than 150%. For off-screen measurements see the [UI review tool](../../tests/PiPlay.UiReview/README.md).
 - Account for queued `SizeChanged` events that can correct a WPF layout before its assertion.
 - Test modal Settings invisibly by applying `Opacity` 0 and `ShowActivated` false in its implicit style before construction. `Loaded` runs after rendering and WPF can pull an off-screen dialog back onto a monitor.
