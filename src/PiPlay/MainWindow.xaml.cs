@@ -673,7 +673,7 @@ public partial class MainWindow : Window
             : await YouTubeDomBridge.SeekAndPauseAsync(core, seconds);
         if (taken || videoId is null || !IsSourceWindowCurrent) return;
 
-        Log.Info("Returned video: an ad is showing or nothing is loaded yet; the position waits.");
+        Log.Info("Returned video: an ad is showing or the video has not started yet; the position waits.");
         _lateSeek = new LateSeek(videoId, seconds, playbackRate);
         if (_lateSeekTimer is null)
         {
