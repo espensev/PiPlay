@@ -194,6 +194,29 @@ public class ReleaseScriptPolicyTests
         Assert.Contains("SMOKE PASS", script);
     }
 
+    [Theory]
+    [InlineData("could not authorize the current document", "src/PiPlay/Services/PlayerFirstSurfaceBridge.cs")]
+    [InlineData("Switch to Standard view", "src/PiPlay/Services/YouTubeDomBridge.cs")]
+    [InlineData("Switch to Focused view", "src/PiPlay/PlayerWindow.xaml.cs")]
+    [InlineData("PresentationToggle", "src/PiPlay/PlayerWindow.xaml")]
+    [InlineData("Pop out video", "src/PiPlay/MainWindow.xaml.cs")]
+    [InlineData("OK", "src/PiPlay/Prompt.cs")]
+    public void Ui_smoke_looks_for_what_the_app_really_says(string words, string source)
+    {
+        Assert.Contains(words, Script("scripts/Test-UiSmoke.ps1"));
+        Assert.Contains(words, Script(source));
+    }
+
+    [Fact]
+    public void Ui_smoke_mutes_its_video_and_does_not_blame_PiPlay_for_an_outage()
+    {
+        var script = Script("scripts/Test-UiSmoke.ps1");
+
+        Assert.Contains("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--mute-audio'", script);
+        Assert.Contains("if ($answers -or $proc.HasExited) { throw }", script);
+        Assert.Contains("NOT TESTED", script);
+    }
+
     [Fact]
     public void Verify_stable_fails_closed_on_missing_source_commit()
     {
