@@ -42,7 +42,7 @@ The owner retained three presets, three Settings tabs, the accent dial and color
 ## 8. Verification
 
 - Check browser-process recovery with a playing Popout open. Use the Default channel and a fresh `PIPLAY_DATA_ROOT`. Headless tests cannot exercise a dead WebView2 control's native getters.
-- The live Focused overlay can fail while every test passes. After a Focused launch, look for `could not authorize the current document` in `piplay.log`. `Test-UiSmoke.ps1` does not open a Popout.
+- The live Focused overlay can fail while every unit test passes. Only `Test-UiSmoke.ps1` opens it, on the deployed build.
 - Check native corners, screen readers and scales other than 150%. For off-screen measurements see the [UI review tool](../../tests/PiPlay.UiReview/README.md).
 - Account for queued `SizeChanged` events that can correct a WPF layout before its assertion.
 - Test modal Settings invisibly by applying `Opacity` 0 and `ShowActivated` false in its implicit style before construction. `Loaded` runs after rendering and WPF can pull an off-screen dialog back onto a monitor.

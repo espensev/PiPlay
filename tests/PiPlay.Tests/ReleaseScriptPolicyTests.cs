@@ -194,6 +194,130 @@ public class ReleaseScriptPolicyTests
         Assert.Contains("SMOKE PASS", script);
     }
 
+    [Theory]
+    [InlineData("could not authorize the current document", "src/PiPlay/Services/PlayerFirstSurfaceBridge.cs")]
+    [InlineData("could not authorize the current document", "src/PiPlay/Services/PlayerSurfaceDragBridge.cs")]
+    [InlineData("piplay.log", "src/PiPlay/Services/AppPaths.cs")]
+    [InlineData("Switch to Standard view", "src/PiPlay/Services/YouTubeDomBridge.cs")]
+    [InlineData("Switch to Focused view", "src/PiPlay/PlayerWindow.xaml.cs")]
+    [InlineData("PresentationToggle", "src/PiPlay/PlayerWindow.xaml")]
+    [InlineData("Pop out video", "src/PiPlay/MainWindow.xaml.cs")]
+    [InlineData("OK", "src/PiPlay/Prompt.cs")]
+    public void Ui_smoke_looks_for_what_the_app_really_says(string words, string source)
+    {
+        Assert.Contains(words, Script("scripts/Test-UiSmoke.ps1"));
+        Assert.Contains(words, Script(source));
+    }
+
+    [Fact]
+    public void Ui_smoke_mutes_its_video_and_does_not_blame_PiPlay_for_an_outage()
+    {
+        var script = Script("scripts/Test-UiSmoke.ps1");
+
+        Assert.Contains("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--mute-audio'", script);
+        Assert.Contains("if ($answers -or $proc.HasExited) { throw }", script);
+        Assert.Contains("NOT TESTED", script);
+    }
+
+    [Fact]
+    public async Task Ui_smoke_blames_only_a_refusal_that_this_run_logged()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "PiPlaySmokeLogTest-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            // The smoke script's own two functions, on logs that fill and move the way PiPlay's do.
+            var harness = Path.Combine(root, "harness.ps1");
+            await File.WriteAllTextAsync(harness, """
+                param([string]$Smoke)
+                $ErrorActionPreference = 'Stop'
+                $script = [Management.Automation.Language.Parser]::ParseFile($Smoke, [ref]$null, [ref]$null)
+                foreach ($name in 'Get-RefusalLine', 'Assert-NoNewRefusal') {
+                    $function = $script.Find({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -eq $name }, $true)
+                    . ([scriptblock]::Create($function.Extent.Text))
+                }
+                function Add-Line([string]$Text) { Add-Content -LiteralPath "$DataRoot\logs\piplay.log" "2026-12-22 18:00:00.000 $Text" }
+                function Move-FullLog { Move-Item -LiteralPath "$DataRoot\logs\piplay.log" "$DataRoot\logs\piplay.log.1" -Force }
+                function Test-Run([string]$Name, [scriptblock]$Earlier, [scriptblock]$Now) {
+                    $DataRoot = Join-Path $PSScriptRoot "[$Name]"
+                    [void][IO.Directory]::CreateDirectory("$DataRoot\logs")
+                    . $Earlier
+                    $known = @(Get-RefusalLine)
+                    . $Now
+                    $says = try { Assert-NoNewRefusal $known; 'passes' } catch { $_.Exception.Message }
+                    "${Name}: $says"
+                }
+                $old = '[ERROR] OLD could not authorize the current document.'
+                $older = '[ERROR] OLDER could not authorize the current document.'
+                $new = '[ERROR] NEW could not authorize the current document.'
+
+                Test-Run 'clean' { } { Add-Line 'starts' }
+                Test-Run 'old' { Add-Line $old } { Add-Line 'starts' }
+                Test-Run 'old, log moved' { Add-Line $old } { Move-FullLog; Add-Line 'starts' }
+                Test-Run 'old in both, log moved' { Add-Line $older; Move-FullLog; Add-Line $old } { Move-FullLog; Add-Line 'starts' }
+                Test-Run 'new' { } { Add-Line $new }
+                Test-Run 'new after old' { Add-Line $old } { Add-Line $new }
+                Test-Run 'new, then log moved' { Add-Line $old } { Add-Line $new; Move-FullLog; Add-Line 'goes on' }
+                Test-Run 'log moved, then new' { Add-Line $old } { Move-FullLog; Add-Line $new }
+                Test-Run 'no log' { } { }
+                """);
+            var (exitCode, output, error) = await RunPwshScriptAsync(
+                harness, "-Smoke", Path.Combine(RepoRoot, "scripts", "Test-UiSmoke.ps1"));
+
+            Assert.True(exitCode == 0, error + output);
+            const string blames = "YouTube's page refused PiPlay's script: 2026-12-22 18:00:00.000 [ERROR] NEW could not authorize the current document.";
+            Assert.Equal(
+                [
+                    "clean: passes",
+                    "old: passes",
+                    "old, log moved: passes",
+                    "old in both, log moved: passes",
+                    $"new: {blames}",
+                    $"new after old: {blames}",
+                    $"new, then log moved: {blames}",
+                    $"log moved, then new: {blames}",
+                    "no log: PiPlay wrote no log, so a page that refused its script would go unnoticed.",
+                ],
+                output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Ui_smoke_notes_earlier_refusals_before_PiPlay_starts_and_looks_again_in_the_Focused_view()
+    {
+        var script = Script("scripts/Test-UiSmoke.ps1");
+        string[] inOrder =
+        [
+            "$earlierRefusals = @(Get-RefusalLine)",
+            "$proc = Start-PiPlay",
+            "$back = Find-Element $inPage -name 'Switch to Standard view' -timeoutSec 30",
+            "Assert-NoNewRefusal $earlierRefusals",
+            "if (-not $back) { throw",
+        ];
+
+        var places = inOrder.Select(line => script.IndexOf(line, StringComparison.Ordinal)).ToArray();
+
+        Assert.DoesNotContain(-1, places);
+        Assert.Equal(places.Order(), places);
+    }
+
+    [Fact]
+    public void Ui_smoke_takes_either_first_view_and_leaves_no_second_launch_behind()
+    {
+        var script = Script("scripts/Test-UiSmoke.ps1");
+
+        // The main window tells whether a Popout is open. The Popout's own bar can be hidden.
+        Assert.Contains("while (($button = Get-PopOutButton).Current.Name -eq 'Pop out video')", script);
+        Assert.Contains("while ((Get-PopOutButton).Current.Name -ne 'Pop out video')", script);
+        Assert.Contains("\"stripAutoHide\": false", script);
+        Assert.Contains("if ($view.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::Off) { $view.Toggle() }", script);
+        Assert.Contains("if (-not $handOver.HasExited) { $handOver.Kill($true)", script);
+    }
+
     [Fact]
     public void Verify_stable_fails_closed_on_missing_source_commit()
     {
