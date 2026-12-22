@@ -407,19 +407,22 @@ public static class YouTubeDomBridge
   let lastPaused = null;
   let lastPointerRevealAt = 0;
 
+  // YouTube enforces Trusted Types (CSP require-trusted-types-for 'script'): assigning an HTML
+  // string to innerHTML throws there. Every overlay node is created with DOM calls instead.
+  const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
   const icons = {
-    volume: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zm12.2-.8a5.4 5.4 0 0 1 0 7.6M18.8 5.6a9 9 0 0 1 0 12.8"/></svg>',
-    muted: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zM16 9l5 6M21 9l-5 6"/></svg>',
-    pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8l-1 5 3 3v2h-5v8l-2-2v-6H6v-2l3-3-1-5z"/></svg>',
-    settings: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>',
-    expand: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg>',
-    restore: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14h5v5M20 10h-5V5M14 4v5h5M10 20v-5H5"/></svg>',
-    close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>',
-    save: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.8 1-6.1-4.4-4.3 6.1-.9z"/></svg>',
-    standardView: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg>',
-    play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M8 5l11 7-11 7z"/></svg>',
-    pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>',
-    next: '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M5 5l10 7-10 7zM16 5h3v14h-3z"/></svg>'
+    volume: [["path", { d: "M4 9v6h4l5 4V5L8 9H4zm12.2-.8a5.4 5.4 0 0 1 0 7.6M18.8 5.6a9 9 0 0 1 0 12.8" }]],
+    muted: [["path", { d: "M4 9v6h4l5 4V5L8 9H4zM16 9l5 6M21 9l-5 6" }]],
+    pin: [["path", { d: "M8 3h8l-1 5 3 3v2h-5v8l-2-2v-6H6v-2l3-3-1-5z" }]],
+    settings: [["circle", { cx: "12", cy: "12", r: "3" }], ["path", { d: "M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1" }]],
+    expand: [["path", { d: "M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5" }]],
+    restore: [["path", { d: "M4 14h5v5M20 10h-5V5M14 4v5h5M10 20v-5H5" }]],
+    close: [["path", { d: "M5 5l14 14M19 5L5 19" }]],
+    save: [["path", { d: "M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.8 1-6.1-4.4-4.3 6.1-.9z" }]],
+    standardView: [["rect", { x: "3", y: "4", width: "18", height: "16", rx: "2" }], ["path", { d: "M3 9h18" }]],
+    play: [["path", { class: "fill", d: "M8 5l11 7-11 7z" }]],
+    pause: [["path", { class: "fill", d: "M7 5h4v14H7zM13 5h4v14h-4z" }]],
+    next: [["path", { class: "fill", d: "M5 5l10 7-10 7zM16 5h3v14h-3z" }]]
   };
 
   function ensureStyle() {
@@ -537,45 +540,86 @@ public static class YouTubeDomBridge
         .piplay-focused-button.is-primary { width: 44px; height: 44px; border-radius: 14px; }
         .piplay-focused-time { display: none; }
       }
+      /* This overlay replaces the native strip, so at the minimum Popout size all eight top
+         controls must fit, Close included. Windows text scaling shrinks the page further, so the
+         top row follows the width. */
+      @media (max-width: 360px) {
+        .piplay-focused-group { gap: 4px; }
+        .piplay-focused-button {
+          width: min(34px, calc((100vw - 54px) / 8)); height: min(34px, calc((100vw - 54px) / 8));
+        }
+        .piplay-focused-button:not(.is-primary) svg { width: 62%; height: 62%; }
+      }
+      /* Too short to center Play on the video: use the gap between the top row and the seek bar. */
+      @media (max-height: 220px) {
+        .piplay-focused-center { inset: 43px 0 70px; justify-content: center; transform: none; }
+        .piplay-focused-overlay:not(.is-visible) .piplay-focused-center { transform: translateY(8px); }
+        .piplay-focused-button.is-primary { width: 36px; height: 36px; border-radius: 12px; }
+      }
+      /* No gap left between them. YouTube's own Play button and progress bar are right here. */
+      @media (max-height: 149px) {
+        .piplay-focused-center, .piplay-focused-bottom { display: none; }
+      }
     `;
     document.head.appendChild(style);
   }
 
-  function button(action, label, icon, extraClass = "") {
-    return `<button type="button" class="piplay-focused-button ${extraClass}" data-action="${action}" data-piplay-no-drag="true" aria-label="${label}" title="${label}">${icon}</button>`;
+  function node(tag, attributes, ...children) {
+    const element = document.createElement(tag);
+    for (const name of Object.keys(attributes)) element.setAttribute(name, attributes[name]);
+    for (const child of children) element.appendChild(child);
+    return element;
+  }
+
+  function icon(name) {
+    const svg = document.createElementNS(SVG_NAMESPACE, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    for (const [tag, attributes] of icons[name]) {
+      const shape = document.createElementNS(SVG_NAMESPACE, tag);
+      for (const key of Object.keys(attributes)) shape.setAttribute(key, attributes[key]);
+      svg.appendChild(shape);
+    }
+    return svg;
+  }
+
+  function textSpan(attributes, text) {
+    const element = node("span", attributes);
+    element.textContent = text;
+    return element;
+  }
+
+  function button(action, label, content, extraClass = "") {
+    return node("button", {
+      type: "button", class: `piplay-focused-button ${extraClass}`.trim(),
+      "data-action": action, "data-piplay-no-drag": "true", "aria-label": label, title: label
+    }, content);
   }
 
   function buildRoot() {
-    const overlay = document.createElement("div");
-    overlay.id = ROOT_ID;
-    overlay.className = "piplay-focused-overlay is-visible";
-    overlay.setAttribute("data-piplay-no-drag", "true");
-    overlay.innerHTML = `
-      <div class="piplay-focused-top">
-        <div class="piplay-focused-group">
-          ${button("mute", "Mute", icons.volume)}
-          ${button("captions", "Captions", '<span class="piplay-focused-cc" aria-hidden="true">CC</span>')}
-          ${button("settings", "PiPlay settings", icons.settings)}
-          ${button("pinToggle", "Pin popout on top", icons.pin)}
-        </div>
-        <div class="piplay-focused-group">
-          ${button("saveProfile", "Save as profile", icons.save)}
-          ${button("togglePresentation", "Switch to Standard view", icons.standardView)}
-          ${button("fullscreenToggle", "Expand or restore popout", icons.expand)}
-          ${button("close", "Close popout and return video", icons.close, "is-danger")}
-        </div>
-      </div>
-      <div class="piplay-focused-center">
-        ${button("playPause", "Play", icons.play, "is-primary")}
-        ${button("next", "Next video", icons.next)}
-      </div>
-      <div class="piplay-focused-bottom">
-        <span class="piplay-focused-time" data-time="current">0:00</span>
-        <input class="piplay-focused-progress" data-action="seek" data-piplay-no-drag="true"
-               type="range" min="0" max="1000" value="0" step="1" aria-label="Video progress" title="Video progress" />
-        <span class="piplay-focused-time" data-time="duration">0:00</span>
-      </div>`;
-    return overlay;
+    return node("div", { id: ROOT_ID, class: "piplay-focused-overlay is-visible", "data-piplay-no-drag": "true" },
+      node("div", { class: "piplay-focused-top" },
+        node("div", { class: "piplay-focused-group" },
+          button("mute", "Mute", icon("volume")),
+          button("captions", "Captions", textSpan({ class: "piplay-focused-cc", "aria-hidden": "true" }, "CC")),
+          button("settings", "PiPlay settings", icon("settings")),
+          button("pinToggle", "Pin popout on top", icon("pin"))),
+        node("div", { class: "piplay-focused-group" },
+          button("saveProfile", "Save as profile", icon("save")),
+          button("togglePresentation", "Switch to Standard view", icon("standardView")),
+          button("fullscreenToggle", "Expand or restore popout", icon("expand")),
+          button("close", "Close popout and return video", icon("close"), "is-danger"))),
+      node("div", { class: "piplay-focused-center" },
+        button("playPause", "Play", icon("play"), "is-primary"),
+        button("next", "Next video", icon("next"))),
+      node("div", { class: "piplay-focused-bottom" },
+        textSpan({ class: "piplay-focused-time", "data-time": "current" }, "0:00"),
+        node("input", {
+          class: "piplay-focused-progress", "data-action": "seek", "data-piplay-no-drag": "true",
+          type: "range", min: "0", max: "1000", step: "1", value: "0",
+          "aria-label": "Video progress", title: "Video progress"
+        }),
+        textSpan({ class: "piplay-focused-time", "data-time": "duration" }, "0:00")));
   }
 
   function isWatchPage() {
@@ -659,9 +703,9 @@ public static class YouTubeDomBridge
     if (element && element.textContent !== value) element.textContent = value;
   }
 
-  function setIcon(element, name, markup) {
+  function setIcon(element, name) {
     if (!element || element.dataset.piplayIcon === name) return;
-    element.innerHTML = markup;
+    element.replaceChildren(icon(name));
     element.dataset.piplayIcon = name;
   }
 
@@ -784,14 +828,14 @@ public static class YouTubeDomBridge
       const paused = media.paused;
       const label = paused ? "Play" : "Pause";
       setDisabled(controls.play, false);
-      setIcon(controls.play, paused ? "play" : "pause", paused ? icons.play : icons.pause);
+      setIcon(controls.play, paused ? "play" : "pause");
       setAttribute(controls.play, "aria-label", label);
       if (controls.play.title !== label) controls.play.title = label;
     }
     if (controls.mute) {
       const muted = media.muted || media.volume === 0;
       const label = muted ? "Unmute" : "Mute";
-      setIcon(controls.mute, muted ? "muted" : "volume", muted ? icons.muted : icons.volume);
+      setIcon(controls.mute, muted ? "muted" : "volume");
       setAttribute(controls.mute, "aria-pressed", muted);
       setAttribute(controls.mute, "aria-label", label);
       if (controls.mute.title !== label) controls.mute.title = label;
@@ -804,7 +848,7 @@ public static class YouTubeDomBridge
     }
     if (controls.fullscreenToggle) {
       const isMax = !!config.maximized;
-      setIcon(controls.fullscreenToggle, isMax ? "restore" : "expand", isMax ? icons.restore : icons.expand);
+      setIcon(controls.fullscreenToggle, isMax ? "restore" : "expand");
       setAttribute(controls.fullscreenToggle, "aria-pressed", isMax ? "true" : "false");
       const expandTitle = isMax ? "Restore popout" : "Expand popout";
       if (controls.fullscreenToggle.title !== expandTitle) controls.fullscreenToggle.title = expandTitle;

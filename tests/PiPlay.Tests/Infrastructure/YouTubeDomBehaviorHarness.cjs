@@ -113,51 +113,20 @@ function dataPropertyName(attributeName) {
   return attributeName.slice(5).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
 }
 
-function parseHtmlInto(parent, html) {
-  const stack = [parent];
-  const tokenPattern = /<!--[\s\S]*?-->|<\/([a-zA-Z0-9-]+)\s*>|<([a-zA-Z0-9-]+)([\s\S]*?)(\/?)>|([^<]+)/g;
-  const attrPattern = /([a-zA-Z0-9_:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
-  const voidTags = new Set(["INPUT", "PATH", "CIRCLE", "BR", "HR", "IMG", "META", "LINK"]);
-
-  let match;
-  while ((match = tokenPattern.exec(String(html))) !== null) {
-    const [, closeTag, openTag, rawAttrs, selfClose, textNode] = match;
-    if (closeTag) {
-      if (stack.length > 1 && stack[stack.length - 1].tagName === closeTag.toUpperCase()) {
-        stack.pop();
-      }
-      continue;
-    }
-    if (openTag) {
-      const element = new FakeElement(openTag);
-      attrPattern.lastIndex = 0;
-      let attrMatch;
-      while ((attrMatch = attrPattern.exec(rawAttrs)) !== null) {
-        const attrName = attrMatch[1];
-        const attrValue = attrMatch[2] ?? attrMatch[3] ?? attrMatch[4] ?? "";
-        element.setAttribute(attrName, attrValue);
-      }
-      stack[stack.length - 1].appendChild(element);
-      if (!selfClose && !voidTags.has(element.tagName)) {
-        stack.push(element);
-      }
-      continue;
-    }
-    if (textNode !== undefined) {
-      const trimmed = textNode.trim();
-      if (trimmed) {
-        const current = stack[stack.length - 1];
-        current.textContent = (current.textContent || "") + trimmed;
-      }
-    }
-  }
+function refuseHtmlString(sink) {
+  throw new TypeError(`Failed to set the '${sink}' property on 'Element': ` +
+    "This document requires 'TrustedHTML' assignment.");
 }
+
+const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
+const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 
 class FakeElement extends EventHub {
   constructor(tagName = "div", options = {}) {
     super();
     this.nodeType = 1;
     this.tagName = String(tagName).toUpperCase();
+    this.namespaceURI = options.namespaceURI || HTML_NAMESPACE;
     this.id = options.id || "";
     this._className = "";
     this.classList = new FakeClassList(this, options.classes || []);
@@ -171,7 +140,6 @@ class FakeElement extends EventHub {
     this.title = "";
     this.value = options.value === undefined ? "" : String(options.value);
     this.textContent = options.textContent || "";
-    this._innerHTML = "";
     this._connected = false;
     this.clickCount = 0;
     this.blurCount = 0;
@@ -193,16 +161,12 @@ class FakeElement extends EventHub {
     this.classList.reset(value);
   }
 
-  get innerHTML() {
-    return this._innerHTML;
-  }
+  // YouTube serves "Content-Security-Policy: require-trusted-types-for 'script'", so the browser
+  // refuses HTML strings here. A fake that accepted them kept this suite green while every real
+  // Focused Popout lost its overlay.
+  set innerHTML(value) { refuseHtmlString("innerHTML"); }
 
-  set innerHTML(value) {
-    this._innerHTML = String(value);
-    this.children = [];
-    this.textContent = "";
-    parseHtmlInto(this, this._innerHTML);
-  }
+  set outerHTML(value) { refuseHtmlString("outerHTML"); }
 
   get isConnected() {
     return this._connected;
@@ -213,11 +177,25 @@ class FakeElement extends EventHub {
     for (const child of this.children) child.connect();
   }
 
+  disconnect() {
+    this._connected = false;
+    for (const child of this.children) child.disconnect();
+  }
+
   appendChild(child) {
     child.parentNode = this;
     this.children.push(child);
     if (this.isConnected) child.connect();
     return child;
+  }
+
+  replaceChildren(...children) {
+    for (const child of this.children) {
+      child.parentNode = null;
+      child.disconnect();
+    }
+    this.children = [];
+    for (const child of children) this.appendChild(child);
   }
 
   contains(candidate) {
@@ -407,6 +385,10 @@ class FakeDocument extends EventHub {
 
   createElement(tagName) {
     return new FakeElement(tagName);
+  }
+
+  createElementNS(namespaceURI, tagName) {
+    return new FakeElement(tagName, { namespaceURI });
   }
 
   getElementById(id) {
@@ -792,6 +774,18 @@ scenario("Focused surface buildRoot, configure, zero-volume unmute, seek fill, a
   for (const name of ["mute", "captions", "saveProfile", "togglePresentation", "settings", "pinToggle", "fullscreenToggle", "close", "playPause", "next", "seek", "current", "duration"]) {
     assert(controls[name] && controls[name].isConnected, `buildRoot() must populate connected control '${name}'`);
   }
+  const assertPaintsIcon = (name, when) => {
+    const [svg, ...rest] = controls[name].children;
+    assert(svg && rest.length === 0, `${when} '${name}' must hold exactly one icon`);
+    equal(svg.namespaceURI, SVG_NAMESPACE, `${when} '${name}' icon namespace`);
+    assert(svg.children.length > 0 && svg.children.every(shape => shape.namespaceURI === SVG_NAMESPACE),
+      `${when} '${name}' icon must hold SVG shapes`);
+  };
+  for (const name of ["mute", "saveProfile", "togglePresentation", "settings", "pinToggle", "fullscreenToggle", "close", "playPause", "next"]) {
+    assertPaintsIcon(name, "initial");
+  }
+  equal(controls.captions.children[0].textContent, "CC", "captions control label");
+  equal(controls.current.textContent, "0:12", "position label follows the video");
   equal(controls.pinToggle.title, "Pin popout on top", "initial pin title");
   equal(controls.pinToggle.getAttribute("aria-label"), "Pin popout on top", "initial pin aria-label");
   equal(controls.pinToggle.getAttribute("aria-pressed"), "false", "initial pin aria-pressed");
@@ -833,6 +827,7 @@ scenario("Focused surface buildRoot, configure, zero-volume unmute, seek fill, a
   equal(controls.fullscreenToggle.getAttribute("aria-pressed"), "true", "maximized aria-pressed");
   equal(controls.fullscreenToggle.title, "Restore popout", "maximized title");
   equal(controls.fullscreenToggle.dataset.piplayIcon, "restore", "maximized icon");
+  assertPaintsIcon("fullscreenToggle", "maximized");
 
   execute(environment, input.focusedConfigureUnpinnedRestoreScript);
   equal(controls.pinToggle.getAttribute("aria-pressed"), "false", "unpinned aria-pressed");

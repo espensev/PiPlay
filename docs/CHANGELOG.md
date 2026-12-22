@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The Focused overlay shows its controls again. YouTube blocked the way PiPlay added them, so a Focused Popout kept the top bar and offered neither Save as profile nor Settings.
+- Focused overlay controls no longer run off the edge or cover each other in the smallest Popout. Close was cut off there, and Play covered the seek bar.
+
 ## 0.16.3 — 2026-12-03 (build 47)
 
 - With PowerToys FancyZones' "Move newly created windows to the current active monitor" option on, the Source Window now stays on the display it was closed on when PiPlay starts. FancyZones moved it to the display the pointer was on; 0.16.2 was meant to stop that and did not.
