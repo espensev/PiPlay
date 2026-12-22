@@ -68,6 +68,7 @@
   <Color x:Key="AccentShellEdgeColor">#FF1F2733</Color>
   <Color x:Key="AccentShellTextColor">#FF9AA2AD</Color>
   <Color x:Key="AccentShellMarkColor">#FF2BAED0</Color>
+  <Color x:Key="AccentShellOutlineColor">#002D3447</Color>
   <Color x:Key="PopoutHudTintColor">#FF040506</Color>
   <Color x:Key="PopoutHudBackgroundColor">#FF040506</Color>
 
@@ -105,6 +106,7 @@
   <SolidColorBrush x:Key="AccentShellEdge" Color="{StaticResource AccentShellEdgeColor}" />
   <SolidColorBrush x:Key="AccentShellText" Color="{StaticResource AccentShellTextColor}" />
   <SolidColorBrush x:Key="AccentShellMark" Color="{StaticResource AccentShellMarkColor}" />
+  <SolidColorBrush x:Key="AccentShellOutline" Color="{StaticResource AccentShellOutlineColor}" />
   <SolidColorBrush x:Key="PopoutHudTint" Color="{StaticResource PopoutHudTintColor}" />
   <SolidColorBrush x:Key="PopoutHudBackground" Color="{StaticResource PopoutHudBackgroundColor}" />
 

@@ -80,6 +80,7 @@ public class AccentIntensityTests
                     [s.ShellBase, s.ShellRaised, s.ShellHover, s.ShellEdge, s.ShellText, s.PopoutHudTint, s.PopoutHudBackground];
                 Assert.Equal(own, got);
                 Assert.Equal(s.Primary, s.ShellMark);
+                Assert.Equal(0, s.ShellOutline.A);
             }
     }
 
@@ -125,10 +126,24 @@ public class AccentIntensityTests
             .Select(i => ThemeColors.DeriveAccentSet(accent, ThemeCatalog.PresetFor(id), i)).ToArray())),
     ]);
 
-    private static readonly (string Name, Func<DerivedAccentSet, Color> Of)[] Tokens =
+    /// <summary>
+    /// How far the gradient of the title bar has come at the end of the address box, at the end of Profiles and at Pin.
+    /// 1 is its own end, the notice and the card.
+    /// </summary>
+    private static readonly double[] Places = [0.63, 0.86, 0.90, 1];
+
+    private static Color Below(DerivedAccentSet s, double place) => ThemeColors.Mix(s.ShellTint, s.ShellBase, place);
+
+    private static Color Line(DerivedAccentSet s, double place) => ThemeColors.CompositeOver(s.ShellOutline, Below(s, place));
+
+    // The line around the fields and buttons fades in, so it counts as it is seen on what is below it. That mix is
+    // rounded twice.
+    private static readonly (string Name, Func<DerivedAccentSet, Color> Of, int Rounding)[] Tokens =
     [
-        .. typeof(DerivedAccentSet).GetProperties().Where(p => p.PropertyType == typeof(Color))
-            .Select(p => (p.Name, p.GetMethod!.CreateDelegate<Func<DerivedAccentSet, Color>>())),
+        .. typeof(DerivedAccentSet).GetProperties()
+            .Where(p => p.PropertyType == typeof(Color) && p.Name != nameof(DerivedAccentSet.ShellOutline))
+            .Select(p => (p.Name, p.GetMethod!.CreateDelegate<Func<DerivedAccentSet, Color>>(), 0)),
+        .. Places.Select(place => ($"line at {place}", (Func<DerivedAccentSet, Color>)(s => Line(s, place)), 1)),
     ];
 
     private static int[] Channels(Color c) => [c.A, c.R, c.G, c.B];
@@ -145,18 +160,22 @@ public class AccentIntensityTests
         const int most = 5;   // of 255 in one step of the dial
         var failures = new List<string>();
         foreach (var (accent, sets) in UpperHalf(themeId))
-            foreach (var (name, of) in Tokens)
+            foreach (var (name, of, rounding) in Tokens)
             {
                 var way = sets.Select(s => Channels(of(s))).ToArray();
-                for (var step = 1; step <= 50; step++)
-                    for (var c = 0; c < 4; c++)
+                for (var c = 0; c < 4; c++)
+                {
+                    var forward = way[^1][c] < way[0][c] ? -1 : 1;
+                    var furthest = forward * way[0][c];
+                    for (var step = 1; step <= 50; step++)
                     {
-                        var moved = way[step][c] - way[step - 1][c];
-                        if (Math.Abs(moved) > most)
-                            failures.Add($"{accent} {name} jumps by {Math.Abs(moved)} at {50 + step}");
-                        if (moved != 0 && Math.Sign(moved) != Math.Sign(way[^1][c] - way[0][c]))
+                        var moved = Math.Abs(way[step][c] - way[step - 1][c]);
+                        if (moved > most) failures.Add($"{accent} {name} jumps by {moved} at {50 + step}");
+                        furthest = Math.Max(furthest, forward * way[step][c]);
+                        if (furthest - forward * way[step][c] > rounding)
                             failures.Add($"{accent} {name} turns back at {50 + step}");
                     }
+                }
             }
         None(failures);
     }
@@ -233,6 +252,7 @@ public class AccentIntensityTests
                 Need(3.0, "rail and edge of Profiles", s.ShellMark, s.ShellTint, s.ShellBase, s.ShellRaised, s.ShellHover);
                 Need(3.0, "rail in its panel", s.Primary, themeHover);
                 Need(3.0, "focus mark", s.Border, s.ShellTint, s.ShellBase, s.ShellRaised, s.ShellHover, themeHover);
+                Need(3.0, "focus mark, against the line it replaces", s.Border, [.. Places.Select(place => Line(s, place))]);
 
                 // The Popout's bar. Its buttons stand on the end of the gradient and are hovered like those above.
                 Need(4.5, "text on the Popout's bar", text, s.PopoutHudTint, s.PopoutHudBackground);
@@ -273,6 +293,48 @@ public class AccentIntensityTests
                     failures.Add($"{accent} @{intensity} a hovered button is {light:0.00}:1 against the start of the bar");
             }
         }
+        None(failures);
+    }
+
+    /// <summary>CIE 1976. A difference of 2.3 is the least an eye notices.</summary>
+    private static double Difference(Color one, Color other)
+    {
+        static double[] Lab(Color c)
+        {
+            static double Linear(byte v) => v / 255.0 is var x && x <= 0.04045 ? x / 12.92 : Math.Pow((v / 255.0 + 0.055) / 1.055, 2.4);
+            static double Root(double t) => t > 0.008856 ? Math.Cbrt(t) : 7.787 * t + 16.0 / 116;
+            var (r, g, b) = (Linear(c.R), Linear(c.G), Linear(c.B));
+            var x = Root((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047);
+            var y = Root(0.2126 * r + 0.7152 * g + 0.0722 * b);
+            var z = Root((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
+            return [116 * y, 500 * (x - y), 200 * (y - z)];
+        }
+        return Math.Sqrt(Lab(one).Zip(Lab(other), (p, q) => (p - q) * (p - q)).Sum());
+    }
+
+    /// <summary>
+    /// Near 60 the fill of a field or button has the brightness of what it stands on. The line around it, which has
+    /// come in by then, keeps its shape.
+    /// </summary>
+    [Theory]
+    [InlineData("sharp-dark")]
+    [InlineData("minimal")]
+    [InlineData("soft-glass")]
+    public void Fields_and_buttons_keep_their_shape_at_every_step(string themeId)
+    {
+        var failures = new List<string>();
+        foreach (var (accent, sets) in UpperHalf(themeId))
+            foreach (var place in Places)
+            {
+                var shape = sets.Select(s => Math.Max(Difference(s.ShellRaised, Below(s, place)),
+                    Difference(Line(s, place), Below(s, place)))).ToArray();
+                for (var step = 0; step <= 50; step++)
+                {
+                    // On the title bar some of them can hardly be seen at 50. There it holds from 55.
+                    var least = step >= 8 ? 4 : place == 1 || step >= 5 ? 2.3 : 0;
+                    if (shape[step] < least) failures.Add($"{accent} @{50 + step} at {place}: {shape[step]:0.0}, needs {least}");
+                }
+            }
         None(failures);
     }
 
