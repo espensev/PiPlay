@@ -8,7 +8,7 @@ The owner retained three presets, three Settings tabs, the accent dial and color
 
 | ID | Evidence | Open decision |
 |---|---|---|
-| M-11 | Settings tabs are named, keyboard-operable `ToggleButton` controls in `SettingsWindow.xaml`. | Expose them as tab items to UI Automation? |
+| M-11 | Settings tabs are named `RadioButton` controls that follow the arrow keys (`SettingsWindow.xaml`, `ChoiceRow`). A screen reader calls them radio buttons. | Expose them as tab items to UI Automation? |
 | M-13 | In 0.15.1 renders, moving intensity from 50 to 100 changed no header pixel by more than 24/255. Glyphs reach full accent at 50. | Should the upper half affect more than the wash and edge? |
 | M-14 | `PlayerWindow.xaml` fixes the strip at 38 DIP and its buttons at 30 × 30 DIP across all presets. | Use `DensityIconButtonSize` for the strip or limit density to Source and Settings? |
 | M-21 | On the closed profile list, an arrow key, **End**, a typed letter or one wheel notch opens a profile at once. Editing or deleting a profile means opening it first. Clicking the active profile does nothing. (`ProfilesCombo_SelectionChanged`.) | Replace the list with a panel where only Enter or a click opens? |
@@ -29,7 +29,7 @@ The owner retained three presets, three Settings tabs, the accent dial and color
 | L-13, L-14 | The presentation switch lasts for the session and profile retargeting can replace it. If the Focused overlay fails, the switch can still show Focused over the Standard view. | `PlayerWindow.SetPresentationAsync` |
 | L-29 | The Source card trims the video title at 440 DIP. Check its freshness after in-Popout navigation. | `MainWindow.xaml` |
 | L-16 | Focused forwards accent, fade, pin and maximized state. Other overlay colors and sizes are fixed. | `YouTubeDomBridge` |
-| L-18–L-21, L-38 | The picker occupied 42% of Appearance in 0.15.1. The hue disc takes mouse input only. Its “readability” check validates hex. Partial input warns and disables **Done** on every tab. The swatch shows the stored color even when contrast correction lightens the painted accent. | `AccentColorPicker.xaml`, `AccentReadabilityPolicy`, `SettingsWindow.xaml` |
+| L-19–L-21, L-38 | The hue disc takes mouse input only. Its “readability” check validates hex. Partial input warns and disables **Done** on every tab. The swatch shows the stored color even when contrast correction lightens the painted accent. | `AccentColorPicker.xaml`, `AccentReadabilityPolicy`, `SettingsWindow.xaml` |
 | L-25 | Check whether a repeat Settings request reaches the existing-dialog branch while `ShowDialog` is modal. | `MainWindow.OpenSettings` |
 | L-27, L-31, L-39 | The 1 px divider before Settings was barely visible at 100%. `AccentAmber` has one fixed-color consumer. `DarkButton`, `IconButton`, `CloseIconButton` and `PinToggle` lack pressed states. | `MainWindow.xaml`, `src/PiPlay/Theme/ControlStyles.xaml` |
 | L-30, L-32 | Launch has no in-progress label, the return label disappears at narrow widths, and return failures go to the log. Generic browser initialization failures show the exception message. | `MainWindow.ApplyPopoutActionState`, `Player_OnClosed`, `InitializeBrowserAsync` |

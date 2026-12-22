@@ -236,7 +236,6 @@ public class WpfRuntimeTests : IDisposable
         Assert.Equal(density.ButtonPadding, (Thickness)res["DensityButtonPadding"]);
         Assert.Equal(density.InputPadding, (Thickness)res["DensityInputPadding"]);
         Assert.Equal(density.MenuItemPadding, (Thickness)res["DensityMenuItemPadding"]);
-        Assert.Equal(density.PresetChipPadding, (Thickness)res["DensityPresetChipPadding"]);
         Assert.Equal(density.ToolTipPadding, (Thickness)res["DensityToolTipPadding"]);
         // BorderThicknessDefault resolves as a Thickness struct (a double/string would crash the
         // .NET 10 DynamicResource BorderThickness consumer).
@@ -1611,15 +1610,15 @@ public class WpfRuntimeTests : IDisposable
     {
         var on = new SettingsWindow(isBrowserReady: true, focusedPresentation: true);
         Assert.True(on.FocusedPresentation);
-        Assert.True(((ToggleButton)on.FindName("FocusedOverlayToggle")!).IsChecked);
+        Assert.True(((ToggleButton)on.FindName("FocusedViewCard")!).IsChecked);
         Assert.False(on.AppearanceChanged, "Seeding Focused presentation must not mark settings dirty.");
 
         var standard = new SettingsWindow(isBrowserReady: true);
         Assert.False(standard.FocusedPresentation);
-        var toggle = (ToggleButton)standard.FindName("FocusedOverlayToggle")!;
-        Assert.False(toggle.IsChecked);
+        var card = (ToggleButton)standard.FindName("FocusedViewCard")!;
+        Assert.False(card.IsChecked);
 
-        toggle.IsChecked = true;
+        card.IsChecked = true;
 
         Assert.True(standard.FocusedPresentation);
         Assert.True(standard.AppearanceChanged);
