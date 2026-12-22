@@ -27,7 +27,8 @@ internal sealed class StandInPopout
     /// <summary>What the main window's card was told, in order.</summary>
     public readonly List<PopoutPresentation> Told = [];
 
-    public long Now { get; private set; } = 1_000_000;
+    public readonly TestTime Time = new();
+    public long Now => Time.Now;
 
     /// <param name="start">What the browser does when the Popout starts it.</param>
     public StandInPopout(PopoutPresentation asked = PopoutPresentation.Standard, bool loaded = true,
@@ -35,7 +36,7 @@ internal sealed class StandInPopout
     {
         Window = new PlayerWindow(null!, First, topmost: false, null, 960, 540, presentation: asked, stripAutoHide: autoHide)
         {
-            Clock = () => Now,
+            Time = Time,
             StartBrowserForTests = start ?? (() =>
             {
                 Browser.OpenIn((WebView2)Window!.FindName("Player"));
@@ -80,15 +81,15 @@ internal sealed class StandInPopout
         Browser.Settle();
     }
 
-    /// <summary>Time passes, and nothing in the window looks at it.</summary>
-    public void Pass(int milliseconds) => Now += milliseconds;
+    /// <summary>Time passes, and the window's second hand does not look at it.</summary>
+    public void Pass(int milliseconds) => Time.Pass(milliseconds);
 
     /// <summary>Time passes, as the window's own second hand sees it while that runs.</summary>
     public void After(int milliseconds)
     {
         for (var end = Now + milliseconds; Now < end;)
         {
-            Now = Math.Min(Now + 1_000, end);
+            Pass((int)Math.Min(1_000, end - Now));
             if (Window.IsWatchingForTests) Window.Watch();
             Browser.Settle();
         }

@@ -177,10 +177,10 @@ internal sealed class PlayerFirstSurfaceAppearancePump : IDisposable
 internal sealed class PlayerFirstSurfaceBridge : IDisposable
 {
     // The page's thread is busy at times; a page that says nothing for this long shows nothing either.
-    // Tests do not wait that long.
-    internal static TimeSpan AnswerDeadline { get; set; } = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan AnswerDeadline = TimeSpan.FromSeconds(5);
 
     private readonly CoreWebView2 _core;
+    private readonly TimeProvider _time;
     private readonly string _nonce;
     private readonly PlayerFirstSurfaceAppearancePump _appearancePump;
     private PlayerFirstSurfaceAppearance _latestAppearance;
@@ -196,9 +196,10 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
     /// <summary>The page was told to open the controls, and not since then to take them away.</summary>
     internal bool MayBeInPage { get; private set; }
 
-    private PlayerFirstSurfaceBridge(CoreWebView2 core, PlayerFirstSurfaceAppearance appearance)
+    private PlayerFirstSurfaceBridge(CoreWebView2 core, PlayerFirstSurfaceAppearance appearance, TimeProvider time)
     {
         _core = core;
+        _time = time;
         _nonce = Guid.NewGuid().ToString("N");
         _latestAppearance = appearance;
         _appearancePump = new PlayerFirstSurfaceAppearancePump(
@@ -209,9 +210,9 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
     }
 
     internal static async Task<PlayerFirstSurfaceBridge> CreateAsync(
-        CoreWebView2 core, PlayerFirstSurfaceAppearance appearance)
+        CoreWebView2 core, PlayerFirstSurfaceAppearance appearance, TimeProvider time)
     {
-        var bridge = new PlayerFirstSurfaceBridge(core, appearance);
+        var bridge = new PlayerFirstSurfaceBridge(core, appearance, time);
         try
         {
             // Pages to come get the script before their own ones. It shows nothing until it is told to.
@@ -298,7 +299,7 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
         try
         {
             answer = await _core.ExecuteScriptAsync(YouTubeDomBridge.BuildPlayerFirstShownScript(token))
-                .WaitAsync(AnswerDeadline);
+                .WaitAsync(AnswerDeadline, _time);
         }
         catch { /* a page that cannot answer shows no controls */ }
         finally { _checking = false; }

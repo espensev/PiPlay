@@ -66,8 +66,9 @@ public partial class PlayerWindow : Window
     private readonly DispatcherTimer _opacityHoverPoll;
     private readonly DispatcherTimer _pointerLeaveTimer;
 
-    // The time in milliseconds, for everything here that waits. Tests set it.
-    internal Func<long> Clock { get; set; } = () => Environment.TickCount64;
+    // For everything here that waits. Tests bring their own.
+    internal TimeProvider Time { get; set; } = TimeProvider.System;
+    private long Clock() => (long)Time.GetElapsedTime(0).TotalMilliseconds;
 
     private bool _navCompleted;
     private long? _waitingForPageSince;              // no answer yet: from YouTube, or before that from the browser
@@ -988,7 +989,7 @@ public partial class PlayerWindow : Window
     {
         try
         {
-            var bridge = await PlayerFirstSurfaceBridge.CreateAsync(core, FocusedSurfaceAppearance);
+            var bridge = await PlayerFirstSurfaceBridge.CreateAsync(core, FocusedSurfaceAppearance, Time);
             if (_closing)
             {
                 bridge.Dispose();
@@ -1145,7 +1146,7 @@ public partial class PlayerWindow : Window
 
     // PiPlay has asked every 250 ms, so a page that takes longer than this has nothing newer to say that is
     // worth holding the video up for.
-    internal TimeSpan LastQuestionDeadline { get; set; } = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan LastQuestionDeadline = TimeSpan.FromSeconds(2);
 
     private async Task CaptureCurrentPlaybackStateAsync()
     {
@@ -1156,7 +1157,7 @@ public partial class PlayerWindow : Window
         {
             if (Player.CoreWebView2 is not { } core) return;
             var generation = _navigationGeneration;
-            var state = await YouTubeDomBridge.ReadPlayerStateAsync(core).WaitAsync(LastQuestionDeadline);
+            var state = await YouTubeDomBridge.ReadPlayerStateAsync(core).WaitAsync(LastQuestionDeadline, Time);
             if (IsNavigationCurrent(generation) && state is not null)
                 ApplyReturnPlaybackState(state, core.Source);
         }

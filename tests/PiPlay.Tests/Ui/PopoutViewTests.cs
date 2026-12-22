@@ -265,7 +265,7 @@ public class PopoutViewTests
     {
         var core = p.Named<WebView2>("Player").CoreWebView2;
         var drag = PlayerSurfaceDragBridge.CreateAsync(core, 4, 4);
-        var focused = PlayerFirstSurfaceBridge.CreateAsync(core, p.Window.FocusedSurfaceAppearance);
+        var focused = PlayerFirstSurfaceBridge.CreateAsync(core, p.Window.FocusedSurfaceAppearance, p.Time);
         p.Browser.Settle();
         using var dragging = drag.Result;
         using var opening = focused.Result;
@@ -324,7 +324,7 @@ public class PopoutViewTests
     public void A_late_no_to_an_older_opening_does_not_end_the_newer_one() => Run(p =>
     {
         var (browser, appearance) = (p.Browser, p.Window.FocusedSurfaceAppearance);
-        var made = PlayerFirstSurfaceBridge.CreateAsync(p.Named<WebView2>("Player").CoreWebView2, appearance);
+        var made = PlayerFirstSurfaceBridge.CreateAsync(p.Named<WebView2>("Player").CoreWebView2, appearance, p.Time);
         browser.Settle();
         using var bridge = made.Result;
 
@@ -354,8 +354,6 @@ public class PopoutViewTests
     public void In_any_order_it_ends_Focused_with_both_or_Standard_with_nothing_left(int seed) => Run(p =>
     {
         var chance = new Random(seed);
-        var deadline = PlayerFirstSurfaceBridge.AnswerDeadline;
-        PlayerFirstSurfaceBridge.AnswerDeadline = TimeSpan.FromMilliseconds(1);
         var happened = new List<string>();
         var ends = new Dictionary<PopoutPresentation, int> { [Standard] = 0, [Focused] = 0 };
         var b = p.Browser;
@@ -408,7 +406,8 @@ public class PopoutViewTests
                 if (b.NotStarted is not null) b.Start(b.NotStarted);
                 if (b.IsWaitingForPage) b.ShowContent();
                 if (b.IsLoading) b.Finish();
-                p.After(17_000);   // five to open it, ten for a line that passes by itself, and a little
+                // Five for an answer that was lost, five to open it, ten for a line that passes by itself, and a little.
+                p.After(23_000);
                 p.EndsIn(p.Window.Presentation, p.Line);
                 Assert.True(p.Line is null || p.LineAnswer == "Reload" && p.Window.Presentation == Standard, "What is left to say is that there is no page.");
 
@@ -425,7 +424,6 @@ public class PopoutViewTests
             }
         }
         catch (Exception ex) { throw new Xunit.Sdk.XunitException($"seed {seed}: {string.Join(", ", happened.TakeLast(40))}\n{ex}"); }
-        finally { PlayerFirstSurfaceBridge.AnswerDeadline = deadline; }
         Assert.All(ends.Values, times => Assert.True(times > 5, $"Both ends come up: {string.Join(", ", ends)}"));
     });
 
@@ -642,31 +640,26 @@ public class PopoutViewTests
     [Fact]
     public void A_page_that_stops_answering_gets_the_bar_back() => Run(p =>
     {
-        var deadline = PlayerFirstSurfaceBridge.AnswerDeadline;
-        PlayerFirstSurfaceBridge.AnswerDeadline = TimeSpan.FromMilliseconds(50);
-        try
-        {
-            p.Press();
-            p.Browser.IsBusy = true;
-            p.After(1_000);
-            StaTestThread.PumpFor(200);
-            p.Says(Standard);
-            p.After(PopoutViewState.PatienceMs);
-            p.Says(Standard, DoesNotWork);
-            p.Browser.Hang();
-            p.Says(Standard, "The page does not respond.");   // the browser has noticed as well, and that says more
+        p.Press();
+        p.Browser.IsBusy = true;
+        p.After(5_000);
+        p.Says(Focused);     // it may just be busy
+        p.After(1_000);
+        p.Says(Standard);
+        p.After(PopoutViewState.PatienceMs);
+        p.Says(Standard, DoesNotWork);
+        p.Browser.Hang();
+        p.Says(Standard, "The page does not respond.");   // the browser has noticed as well, and that says more
 
-            p.Browser.IsBusy = false;
-            p.After(1_000);
-            p.EndsIn(Standard, DoesNotWork);
+        p.Browser.IsBusy = false;
+        p.After(1_000);
+        p.EndsIn(Standard, DoesNotWork);
 
-            p.Browser.Hang();
-            p.After(10_000);
-            p.Browser.IsBusy = false;
-            p.Browser.Settle();
-            p.EndsIn(Standard);   // the time of that line went on behind the other one
-        }
-        finally { PlayerFirstSurfaceBridge.AnswerDeadline = deadline; }
+        p.Browser.Hang();
+        p.After(10_000);
+        p.Browser.IsBusy = false;
+        p.Browser.Settle();
+        p.EndsIn(Standard);   // the time of that line went on behind the other one
     });
 
     [Fact]

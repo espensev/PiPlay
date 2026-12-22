@@ -191,15 +191,18 @@ public class PopoutTroubleTests
     [InlineData(false)]
     public void Bringing_the_video_back_asks_a_page_that_is_there_and_does_not_wait_long(bool answers) => Run(p =>
     {
-        Assert.Equal(TimeSpan.FromSeconds(2), p.Window.LastQuestionDeadline);
-        p.Window.LastQuestionDeadline = TimeSpan.FromMilliseconds(answers ? 60_000 : 50);
         p.Browser.HoldsAnswers = true;
-        var waited = System.Diagnostics.Stopwatch.StartNew();
         var state = p.Window.CaptureReturnStateNowAsync();
+        p.After(1_900);
         Assert.False(state.IsCompleted);
-        p.Browser.HoldsAnswers = !answers;
-        p.Until(() => state.IsCompleted);
-        Assert.InRange(waited.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(3));   // every other question may take five
+        if (answers)
+        {
+            p.Browser.HoldsAnswers = false;
+            p.Until(() => state.IsCompleted);
+            return;
+        }
+        p.After(100);
+        Assert.True(state.IsCompleted);
         p.Browser.HoldsAnswers = false;
     });
 
