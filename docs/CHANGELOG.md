@@ -16,7 +16,7 @@
 - A selected card stays readable when the accent is a very pale color of your own.
 - The hide delay can be set while Focused is chosen. It times the Focused view's buttons, but Settings had it greyed out.
 - Popping out a Short stops it in the main window and keeps its position. It could keep playing there, with sound.
-- Bringing a video back no longer seeks while YouTube shows an ad; after a pre-roll ad, the video starts from its beginning.
+- Bringing a video back while YouTube shows an ad leaves the ad alone. When it is over, the video goes on where the Popout was.
 - The Popout title no longer starts with YouTube's unread notification count.
 - Focused view works again. YouTube blocked the way PiPlay added its controls, so a Focused Popout kept the top bar.
 - Focused view now adds only the video title and one row of window buttons: Save as profile, Settings, Standard view, Pin, Expand and Close. Play, seek, volume, captions and next are YouTube's own.
