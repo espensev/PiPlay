@@ -1,0 +1,179 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using PiPlay.Models;
+using PiPlay.Services;
+
+namespace PiPlay.Tests;
+
+/// <summary>
+/// The keyboard in every dialog, in real windows and with the keys Windows sends: where it starts, where Tab
+/// takes it, what Enter and Escape do, and where it is once the dialog has closed.
+/// </summary>
+[Trait(TestCategories.Key, TestCategories.Wpf)]
+public class DialogKeyboardTests : IDisposable
+{
+    private const string Page = "https://www.youtube.com/watch?v=trackAAAA01";
+    private static readonly PlacementData Place = new() { X = 80, Y = 80, Width = 960, Height = 540, DpiScale = 1 };
+
+    /// <summary>Every dialog, by name, and what it answers.</summary>
+    private static object? Ask(string dialog, Window owner) => dialog switch
+    {
+        "delete?" => Prompt.AskConfirm(owner, "Delete profile?", "Delete it?", "Delete", danger: true),
+        "replace?" => Prompt.AskConfirm(owner, "Replace profile?", "Replace it?", "Replace"),
+        "message" => Tell(owner),
+        "save" => ProfileDialogs.AskSave(owner,
+            Dialogs.SaveRequest(Page, new PopoutSnapshot(true, Place), updatable: "Lofi")),
+        "edit" => ProfileDialogs.AskEdit(owner,
+            Dialogs.EditRequest(new Profile { Name = "Lofi", Url = Page }, openPopout: Place)),
+        "settings" => new SettingsWindow(isBrowserReady: true) { Owner = owner }.ShowDialog(),
+        _ => throw new ArgumentOutOfRangeException(nameof(dialog)),
+    };
+
+    private static object? Tell(Window owner)
+    {
+        Prompt.ShowInfo(owner, "Not saved", "PiPlay couldn't write settings.json.");
+        return null;
+    }
+
+    /// <summary>
+    /// Presses Enter on a button that opens the dialog, drives what opens, and returns the answer. The key
+    /// comes up again in the dialog, unless the test holds it.
+    /// </summary>
+    private static object? Open(string dialog, Action<Window> drive, Action<Window>? question = null, bool held = false)
+    {
+        object? answer = null;
+        var opener = new Button { Content = "Opener" };
+        var owner = LiveWindow.Show(new Window { Content = opener });
+        opener.Click += (_, _) => answer = Ask(dialog, owner);
+        opener.Focus();
+        void Drive(Window opened)
+        {
+            if (!held) LiveWindow.Up(Key.Enter);
+            drive(opened);
+        }
+        LiveWindow.During(() => LiveWindow.Down(Key.Enter), question is null ? [Drive] : [Drive, question]);
+        LiveWindow.Up(Key.Enter);
+        Assert.Equal("Opener", Here());   // whatever closed it, the keyboard is back
+        owner.Close();
+        return answer;
+    }
+
+    private static string Here() => Keyboard.FocusedElement switch
+    {
+        null => "nobody",
+        Window window => $"the window, {window.Title}",
+        FrameworkElement at when AutomationProperties.GetName(at) is { Length: > 0 } name => name,
+        ContentControl { Content: string label } => label,
+        var other => other.ToString()!,
+    };
+
+    /// <summary>Tab from the start until it is back there.</summary>
+    private static List<string> Walk()
+    {
+        var places = new List<string> { Here() };
+        for (LiveWindow.Press(Key.Tab); !places.Contains(Here()); LiveWindow.Press(Key.Tab)) places.Add(Here());
+        Assert.Equal(places[0], Here());
+        LiveWindow.Press(Key.Tab, ModifierKeys.Shift);
+        Assert.Equal(places[^1], Here());
+        return places;
+    }
+
+    [Theory]
+    [InlineData("delete?", "Cancel", "Close dialog", "Delete")]
+    [InlineData("replace?", "Cancel", "Close dialog", "Replace")]
+    [InlineData("message", "OK", "Close dialog")]
+    [InlineData("save", "Profile name", "Sky", "Remember this Popout's window and pin",
+        "Update \u201CLofi\u201D instead", "Save", "Cancel", "Close dialog")]
+    [InlineData("edit", "Profile name", "Profile address", "No color", "Custom color wheel", "View: Default (Standard)",
+        "Pin: Default (off)", "Window: Default", "Use open Popout", "Delete profile", "Save", "Cancel", "Close dialog")]
+    [InlineData("settings", "Appearance", "Theme", "Swatch", "Wheel", "Hex", "Red", "Green", "Blue", "Accent intensity",
+        "Corners follow theme", "Reset", "Done", "Cancel", "Close settings")]
+    public void A_dialog_starts_on_a_control_and_Tab_goes_down_it_to_the_footer_and_then_to_the_close_button(
+        string dialog, params string[] order) => StaTestThread.Invoke(() =>
+        Open(dialog, _ => Assert.Equal(order, Walk())));
+
+    [Theory]
+    [InlineData("delete?")]
+    [InlineData("replace?")]
+    public void Enter_answers_a_question_with_no_until_the_keyboard_is_on_yes(string question) => StaTestThread.Invoke(() =>
+    {
+        Assert.Equal(false, Open(question, _ => LiveWindow.Press(Key.Enter)));
+        Assert.Equal(false, Open(question, _ => LiveWindow.Press(Key.Space)));
+        Assert.Equal(false, Open(question, _ => LiveWindow.Press(Key.Escape)));
+        Assert.Equal(true, Open(question, _ =>
+        {
+            LiveWindow.Press(Key.Tab, ModifierKeys.Shift);
+            LiveWindow.Press(Key.Enter);
+        }));
+    });
+
+    [Theory]
+    [InlineData("delete?")]
+    [InlineData("message")]
+    [InlineData("save")]
+    [InlineData("edit")]
+    [InlineData("settings")]
+    public void The_Enter_that_opened_a_dialog_does_nothing_in_it_however_long_it_is_held(string dialog) =>
+        StaTestThread.Invoke(() => Open(dialog, opened =>
+        {
+            LiveWindow.Hold(Key.Enter);
+            Assert.True(opened.IsVisible);
+
+            LiveWindow.Up(Key.Enter);
+            LiveWindow.Press(Key.Enter);
+            Assert.False(opened.IsVisible);
+        }, held: true));
+
+    private static Button OnPrivacy(Window settings, string button)
+    {
+        ((SettingsWindow)settings).SelectSettingsTab("privacy");
+        var asks = (Button)settings.FindName(button);
+        asks.Focus();
+        return asks;
+    }
+
+    [Fact]
+    public void Escape_leaves_one_dialog_at_a_time_however_long_it_is_held() => StaTestThread.Invoke(() =>
+        Open("settings", settings =>
+        {
+            OnPrivacy(settings, "ResetAppStateButton");
+            LiveWindow.Press(Key.Space);
+            LiveWindow.Hold(Key.Escape);
+            Assert.True(settings.IsVisible);   // closing it would throw away what was tried in it
+
+            LiveWindow.Up(Key.Escape);
+            LiveWindow.Press(Key.Escape);
+            Assert.False(settings.IsVisible);
+        }, question => LiveWindow.Down(Key.Escape)));
+
+    [Theory]
+    [InlineData("ResetAppStateButton")]
+    [InlineData("ClearBrowserDataButton")]
+    public void After_no_in_Settings_the_keyboard_is_on_the_button_that_asked(string button) => StaTestThread.Invoke(() =>
+        Open("settings", settings =>
+        {
+            var asks = OnPrivacy(settings, button);
+            LiveWindow.Press(Key.Space);
+            Assert.Same(asks, Keyboard.FocusedElement);
+        }, question => LiveWindow.Press(Key.Escape)));
+
+    [Fact]
+    public void Clear_switched_off_behind_its_question_leaves_the_keyboard_on_the_button_above() => StaTestThread.Invoke(() =>
+        Open("settings", settings =>
+        {
+            OnPrivacy(settings, "ClearBrowserDataButton");
+            LiveWindow.Press(Key.Space);
+            Assert.Same(settings.FindName("ResetAppStateButton"), Keyboard.FocusedElement);
+        }, question =>
+        {
+            ((SettingsWindow)question.Owner).SetClearBrowserDataAvailability(true, PrivacyService.ClearPopoutBusyHint);
+            LiveWindow.Press(Key.Escape);
+        }));
+
+    public void Dispose() => StaTestThread.Invoke(() =>
+    {
+        foreach (var window in Application.Current.Windows.Cast<Window>().ToArray()) window.Close();
+    });
+}

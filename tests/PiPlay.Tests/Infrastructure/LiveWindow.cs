@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
@@ -30,13 +31,82 @@ internal static class LiveWindow
     {
         window.ShowActivated = false;
         window.ShowInTaskbar = false;
-        var handle = new WindowInteropHelper(window).EnsureHandle();
-        var on = 1;
-        _ = DwmSetWindowAttribute(handle, DwmCloak, ref on, sizeof(int));
+        Cloak(new WindowInteropHelper(window).EnsureHandle());
         window.Show();
         Activate(window);
         return window;
     }
+
+    private static void Cloak(IntPtr handle)
+    {
+        var on = 1;
+        _ = DwmSetWindowAttribute(handle, DwmCloak, ref on, sizeof(int));
+    }
+
+    /// <summary>
+    /// Opens a dialog the way the app does, which waits until the dialog has closed, and drives it meanwhile.
+    /// Where another one opens, out of the first or after it, the next in line drives that.
+    /// </summary>
+    public static void During(Action open, params Action<Window>[] drive)
+    {
+        var known = Application.Current.Windows.Cast<Window>().ToHashSet();
+        var timers = new List<DispatcherTimer>();
+        var driven = 0;
+        Exception? failure = null;
+
+        void LookOut()
+        {
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(5) };
+            timer.Tick += (_, _) =>
+            {
+                var dialog = Application.Current.Windows.Cast<Window>().FirstOrDefault(w => w.IsVisible && !known.Contains(w));
+                if (dialog is null) return;
+                timer.Stop();
+                known.Add(dialog);
+                LookOut();
+                try
+                {
+                    Assert.True(driven < drive.Length, $"Nobody expected '{dialog.Title}'.");
+                    Activate(dialog);
+                    drive[driven++](dialog);
+                    Settle();
+                }
+                catch (Exception e)
+                {
+                    failure ??= e;   // thrown here it would end the test run
+                }
+                if (dialog.IsVisible) dialog.Close();
+            };
+            timers.Add(timer);
+            timer.Start();
+        }
+
+        // The app shows its dialogs itself, so a style cloaks them: it applies before a window has its handle.
+        var resources = Application.Current.Resources;
+        Type[] hidden = [typeof(Window), typeof(SettingsWindow)];
+        foreach (var type in hidden)
+            resources[type] = new Style(type)
+            {
+                Setters = { new Setter(CloakedProperty, true), new Setter(Window.ShowActivatedProperty, false) },
+            };
+        LookOut();
+        try
+        {
+            open();
+            Settle();
+        }
+        finally
+        {
+            timers.ForEach(t => t.Stop());
+            foreach (var type in hidden) resources.Remove(type);
+        }
+        if (failure is not null) ExceptionDispatchInfo.Throw(failure);
+        Assert.Equal(drive.Length, driven);
+    }
+
+    private static readonly DependencyProperty CloakedProperty = DependencyProperty.RegisterAttached(
+        "Cloaked", typeof(bool), typeof(LiveWindow), new PropertyMetadata(false, (window, _) =>
+            ((Window)window).SourceInitialized += (sender, _) => Cloak(new WindowInteropHelper((Window)sender!).Handle)));
 
     /// <summary>Inside this thread only, so a run never takes the keyboard from anybody.</summary>
     public static void Activate(Window window)
@@ -56,6 +126,12 @@ internal static class LiveWindow
 
     /// <param name="modifiers">WPF asks Windows for these, so they are set for this thread.</param>
     public static void Down(Key key, ModifierKeys modifiers = ModifierKeys.None) => Send(key, KeyDownMessage, 0, modifiers);
+
+    /// <summary>What Windows sends while a key stays down: the same press, marked as one that was down before.</summary>
+    public static void Hold(Key key, int repeats = 3)
+    {
+        for (var i = 0; i < repeats; i++) Send(key, KeyDownMessage, 0x40000000, ModifierKeys.None);
+    }
 
     public static void Up(Key key, ModifierKeys modifiers = ModifierKeys.None) => Send(key, KeyUpMessage, 0xC0000000, modifiers);
 
