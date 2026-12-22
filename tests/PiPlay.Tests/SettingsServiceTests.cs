@@ -432,6 +432,55 @@ public class SettingsServiceTests : IDisposable
         Assert.False(svc.Save(settings));          // gone again: still not PiPlay's to write
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_empty_file_put_there_while_PiPlay_runs_is_not_replaced_either(bool fileAtStart)
+    {
+        if (fileAtStart) SaveProfile();
+        var svc = new SettingsService(_path);
+        var settings = svc.Load();
+        File.WriteAllText(_path, "");
+
+        Assert.False(svc.Save(settings));
+
+        Assert.True(settings.IsStandIn);
+        Assert.Empty(File.ReadAllBytes(_path));
+    }
+
+    [Theory]
+    [InlineData("writes into it", true)]
+    [InlineData("deletes it", false)]                    // PiPlay's own file takes its place
+    [InlineData("moves another over it", true)]
+    [InlineData("exchanges it as PiPlay does", false)]   // the known gap, spec 12.6
+    public void Between_the_last_look_at_the_file_and_the_swap_another_program(string does, bool isRefused)
+    {
+        SaveProfile();
+        var other = Path.Combine(_dir, "other");
+        File.WriteAllText(other, "Somebody else's");
+        Exception? refused = null;
+        var svc = new SettingsService(_path)
+        {
+            BeforeSwap = () => refused = Record.Exception(() =>
+            {
+                switch (does)
+                {
+                    case "writes into it": File.WriteAllText(_path, "Somebody else's"); break;
+                    case "deletes it": File.Delete(_path); break;
+                    case "moves another over it": File.Move(other, _path, overwrite: true); break;
+                    default: File.Replace(other, _path, null); break;
+                }
+            }),
+        };
+        var settings = svc.Load();
+        settings.Profiles[0].Name = "New";
+
+        var saved = svc.Save(settings, wait: true);
+
+        Assert.Equal((isRefused, true), (refused is not null, saved));   // refused: the other program knows
+        Assert.Equal("New", OnlyProfile());
+    }
+
     [Fact]
     public void A_file_that_was_removed_while_PiPlay_runs_is_written_again()
     {

@@ -28,8 +28,9 @@ class Page {
     this.adClasses = new Set();
     this.player = Object.assign(element(["#movie_player", ".html5-video-player"]), {
       classList: { contains: name => this.adClasses.has(name) },
-      getVideoData: () => ({ video_id: this.video }),
-      getCurrentTime: () => this.videoTime ?? this.media.currentTime,
+      getVideoData: () => ({ video_id: this.video, isLive: !!this.stream }),
+      getCurrentTime: () => this.videoTime ?? this.media.currentTime + (this.stream ? this.stream.ahead : 0),
+      getProgressState: () => ({ allowSeeking: !this.stream || this.stream.rewinds }),
     });
     this.load(address, video, at);
   }
@@ -80,6 +81,14 @@ class Page {
       });
     }
     this.values = values;
+  }
+
+  /** A live stream: the player counts from its start, `ahead` of what this page's element tells. */
+  goesLive(ahead, element, rewinds = true) {
+    this.stream = { ahead, rewinds };
+    this.values.currentTime = element;
+    this.media.seekable.end = () => 50400;
+    this.media.duration = Infinity;
   }
 
   ad(shows) {

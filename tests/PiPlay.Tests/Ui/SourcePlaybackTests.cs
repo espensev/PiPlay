@@ -20,7 +20,7 @@ public class SourcePlaybackTests : IDisposable
     private const string B = "BBBBBBBBBBB";
 
     /// <summary>The main window with a video in it, playing.</summary>
-    private sealed class Source
+    internal sealed class Source
     {
         private readonly StandInPage _browser = new();
 
@@ -35,7 +35,14 @@ public class SourcePlaybackTests : IDisposable
                 (CoreWebView2Environment)RuntimeHelpers.GetUninitializedObject(typeof(CoreWebView2Environment));
             _browser.OpenIn(Window.Browser);
             _browser.Answer = Answer;
-            _browser.Opens = uri => PageIsNow(uri, $"page.load('{uri}', '{A}', {StartIn(uri)})");
+            _browser.Opens = uri =>
+            {
+                Opened = uri;
+                if (LoadsSlowly) return;
+                StartsLoading(A);
+                HasLoaded();
+            };
+            Window.AttachSourceCoreHandlers(Window.Browser.CoreWebView2);
             Window.SetBrowserReadyForTests(true);
             Window.ShowPopout = popout => Popout = popout;
             Window.SayNotPoppedOut = (_, why) => Said.Add(why);
@@ -62,8 +69,24 @@ public class SourcePlaybackTests : IDisposable
         public void PageIsNow(string address, string? because = null)
         {
             if (because is not null) Page.Does(because);
-            Window.SourceAddressChangedForTests(_browser.Address = address);
+            _browser.Address = address;
+            _browser.SourceChanged();
         }
+
+        /// <summary>The address that PiPlay opened last. Loading it takes time when the test says so.</summary>
+        public string? Opened { get; private set; }
+        public bool LoadsSlowly { get; init; }
+
+        /// <summary>The opened page is there, and its video plays from the second in its address on.</summary>
+        public void StartsLoading(string video)
+        {
+            _browser.NavigationStarting(Opened!);
+            PageIsNow(Opened!, $"page.load('{Opened}', '{video}', {StartIn(Opened!)})");
+            _browser.ContentLoading();
+        }
+
+        /// <summary>Everything on the page has loaded, which can be seconds after its video began to play.</summary>
+        public void HasLoaded(bool succeeded = true) => _browser.NavigationCompleted(succeeded);
 
         /// <summary>The script that the page is slow to answer. PiPlay runs one at a time.</summary>
         public Func<string, bool> SlowWith { get; set; } = _ => false;
@@ -72,15 +95,24 @@ public class SourcePlaybackTests : IDisposable
         /// <summary>Happens once, after PiPlay's next look and before it acts on it.</summary>
         public Action? AfterLook { get; set; }
 
+        /// <summary>Happens once, after PiPlay's next write and before it looks again.</summary>
+        public Action? AfterWrite { get; set; }
+
         /// <summary>The scripts that changed something, and whether the browser was silent by then.</summary>
         public List<(string Script, bool Silent)> Ran { get; } = [];
 
         private string? Answer(string script)
         {
             if (SlowWith(script)) return null;
+            var writes = AfterWrite is null ? 0 : Page.Writes.Length;
             var answer = Page.Run(script);
             if (!IsLook(script)) Ran.Add((script, _browser.Muted));
-            else if (AfterLook is { } then)
+            if (AfterWrite is { } afterwards && Page.Writes.Length > writes)
+            {
+                AfterWrite = null;
+                afterwards();
+            }
+            if (IsLook(script) && AfterLook is { } then)
             {
                 AfterLook = null;
                 then();
@@ -104,14 +136,15 @@ public class SourcePlaybackTests : IDisposable
         }
 
         /// <summary>The Popout has played on, and closes.</summary>
-        public void BringBack(int? at, double rate = 1.5, bool paused = false)
+        /// <param name="video">Another one than the main window has must be opened there first.</param>
+        public void BringBack(int? at, double rate = 1.5, bool paused = false, string video = A)
         {
             Popout!.ApplyReturnPlaybackState(new PlayerState(at, paused, 635, 0.4, Muted: false, rate)
             {
-                DocumentUrl = Watch(A),
-                VideoId = A,
+                DocumentUrl = Watch(video),
+                VideoId = video,
                 HasPlayed = true,
-            }, Watch(A));
+            }, Watch(video));
             Ran.Clear();
             Popout.Close();
             Assert.False(Window.HasPlayerForTests);
@@ -351,6 +384,32 @@ public class SourcePlaybackTests : IDisposable
         Assert.Equal(stands, source.Page.At);
     });
 
+    [Fact]
+    public void A_speed_picked_between_the_look_and_the_write_stays() => StaTestThread.Invoke(() =>
+    {
+        var source = Source.WithAPositionThatWaits();
+        source.AdEnds();
+
+        source.AfterLook = () => source.Page.Does("page.pickSpeed(2)");
+        StaTestThread.PumpFor(150);
+
+        source.Expect(200, 2);
+    });
+
+    [Fact]
+    public void Another_video_that_loads_as_the_first_one_comes_back_is_not_started() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.PopOut();
+
+        source.AfterLook = () => source.PageIsNow(Watch(B), $"(page.address = '{Watch(B)}', page.setVideo('{B}', 12), page.media.paused = true)");
+        source.BringBack(at: 200);
+        StaTestThread.PumpFor(150);
+
+        Assert.True(source.Page.Paused);
+        source.Expect(12, 1);
+    });
+
     // --- What someone does last counts ---
 
     [Theory]
@@ -406,16 +465,35 @@ public class SourcePlaybackTests : IDisposable
     [Theory]
     [InlineData("page.press(['.ytp-progress-bar-container'])")]   // YouTube's bar does nothing during an ad
     [InlineData("page.key('ArrowRight')")]
+    [InlineData("page.pickSpeed(2)")]
     [InlineData("page.press(['.ytp-ad-skip-button'])")]
-    [InlineData("page.press(['a[href]'], { target: { href: '/watch?v=BBBBBBBBBBB' } })")]
-    [InlineData("page.input('pointerdown', ['.ytp-progress-bar-container'], { isTrusted: false })")]
-    [InlineData("page.input('keydown', ['input'], { key: '5' })")]
-    public void Other_presses_leave_the_position_waiting(string press) => StaTestThread.Invoke(() =>
+    public void A_press_during_an_ad_leaves_time_and_speed_waiting(string press) => StaTestThread.Invoke(() =>
     {
         var source = Source.WithAPositionThatWaits();
 
         source.Page.Does(press);
         source.AdEnds();
+        StaTestThread.PumpFor(150);
+
+        source.Expect(200, 1.5);
+    });
+
+    [Theory]
+    [InlineData("page.press(['a[href]'], { target: { href: '/watch?v=BBBBBBBBBBB' } })")]
+    [InlineData("page.input('pointerdown', ['.ytp-progress-bar-container'], { isTrusted: false })")]   // a script, not a person
+    [InlineData("page.input('keydown', [], { key: '5', isTrusted: false })")]
+    [InlineData("page.input('keydown', ['input'], { key: '5' })")]                                     // typing a search
+    [InlineData("page.key('f')")]
+    [InlineData("page.key('ArrowLeft', { altKey: true })")]                                            // back
+    public void A_press_that_picks_no_time_leaves_it_waiting(string press) => StaTestThread.Invoke(() =>
+    {
+        var source = Source.WithAPositionThatWaits();
+        source.Buffers(start: 60);
+        source.AdEnds();
+        StaTestThread.PumpFor(150);
+
+        source.Page.Does(press);
+        source.Starts(at: 60);
         StaTestThread.PumpFor(150);
 
         source.Expect(200, 1.5);
@@ -518,6 +596,7 @@ public class SourcePlaybackTests : IDisposable
     [InlineData(200, null, "to 3:20,")]
     [InlineData(5, 1.5, "to 0:05,")]
     [InlineData(3723, null, "to 1:02:03,")]
+    [InlineData(17_379_081, null, "as it was in the Popout.")]   // a live stream, 201 days after its start
     [InlineData(null, 2.0, "speed back to 2.")]
     [InlineData(null, null, "as it was in the Popout.")]
     public void The_line_above_the_page_says_what_is_missing(int? seconds, double? rate, string says) =>
@@ -526,14 +605,12 @@ public class SourcePlaybackTests : IDisposable
     [Fact]
     public void A_returned_video_whose_page_does_not_load_is_no_silent_failure() => StaTestThread.Invoke(() =>
     {
-        var source = new Source();
+        var source = new Source { LoadsSlowly = true };
         source.PopOut();
-        source.Popout!.ApplyReturnPlaybackState(new PlayerState(75, false, 635, 0.4, false, 1) { DocumentUrl = Watch(B), VideoId = B }, Watch(B));
-        source.Popout.Close();
+        source.BringBack(at: 75, video: B);
         Assert.Equal(75, source.Window.PendingReturnReplayForTests!.LastKnownSeconds);
 
-        typeof(MainWindow).GetMethod("Core_NavigationCompleted", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(source.Window, [null, StandIn.Under<CoreWebView2NavigationCompletedEventArgs>((member, _) => member == "get_IsSuccess" ? 0 : null)]);
+        source.HasLoaded(succeeded: false);
 
         Assert.Null(source.Window.PendingReturnReplayForTests);
         Assert.Equal("PiPlay couldn't take the video back to 1:15, where it was in the Popout.", source.Notice);
@@ -573,13 +650,65 @@ public class SourcePlaybackTests : IDisposable
     {
         var source = new Source();
         source.PopOut();
-        source.Page.Does("(page.media.seekable.end = () => 150, page.media.duration = Infinity)");   // a live stream
+        source.Page.Does("page.media.seekable.end = () => 150");
 
         source.BringBack(at: 200);
         source.Page.Does("page.values.currentTime = 150");
         StaTestThread.PumpFor(150);
 
         Assert.Equal(2, source.Page.Writes.Length);
+    });
+
+    // --- Live streams: every page counts from its own start, and only the player's clock is the same in all ---
+
+    private const int StreamToElement = 17_332_214;   // measured on a stream of 201 days
+
+    [Fact]
+    public void A_live_stream_pops_out_at_the_moment_it_shows_and_comes_back_to_the_Popouts() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.Page.Does($"page.goesLive({StreamToElement}, 46800)");
+
+        source.PopOut();
+        Assert.Equal($"{Watch(A)}&t={StreamToElement + 46800}s", source.Popout!.CurrentUrlForTests);
+
+        source.BringBack(at: StreamToElement + 46800 + 120, rate: 1);   // two minutes later, by the Popout's player
+        StaTestThread.PumpFor(150);
+
+        source.Expect(46800 + 120, 1);
+        Assert.Equal([$"{A} currentTime={46800 + 120}"], source.Page.Writes);
+        Assert.False(source.Page.Paused);
+    });
+
+    [Fact]
+    public void A_live_stream_that_YouTube_takes_back_is_set_again() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.Page.Does($"page.goesLive({StreamToElement}, 46800)");
+        source.PopOut();
+        source.AfterWrite = () => source.Page.Does("page.values.currentTime = 46800");
+
+        source.BringBack(at: StreamToElement + 46800 + 120, rate: 1);
+        StaTestThread.PumpFor(150);
+
+        source.Expect(46800 + 120, 1);
+        Assert.Equal(2, source.Page.Writes.Length);
+    });
+
+    [Fact]
+    public void A_live_stream_that_cannot_be_rewound_has_no_place_to_carry() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.Page.Does($"page.goesLive({StreamToElement}, 46800, false)");
+
+        source.PopOut();
+        Assert.Equal(Watch(A), source.Popout!.CurrentUrlForTests);
+
+        source.BringBack(at: null, rate: 1);
+        StaTestThread.PumpFor(150);
+
+        Assert.Empty(source.Page.Writes);
+        Assert.False(source.Page.Paused);
     });
 
     // --- A speed can wait without a time ---

@@ -38,7 +38,7 @@ public class YouTubeDomBehaviorTests
 
     private static readonly PlayerState Seen = new(12, false, 120, 1, false, 1)
     {
-        DocumentUrl = "https://www.youtube.com/watch?v=AAAAAAAAAAA", InPlayer = "AAAAAAAAAAA",
+        DocumentUrl = "https://www.youtube.com/watch?v=AAAAAAAAAAA", InPlayer = "AAAAAAAAAAA", Look = 1,
     };
 
     [Fact]
@@ -122,7 +122,7 @@ public class YouTubeDomBehaviorTests
         Assert.Contains("DOM HARNESS PASS", output, StringComparison.Ordinal);
     }
 
-    private const string ReadState = """{"documentUrl":"https://www.youtube.com/watch?v=BBBBBBBBBBB","videoId":"AAAAAAAAAAA","currentTime":200,"paused":false,"hasPlayed":true,"duration":635,"volume":0.4,"muted":true,"playbackRate":1.5}""";
+    private const string ReadState = """{"documentUrl":"https://www.youtube.com/watch?v=BBBBBBBBBBB","videoId":"AAAAAAAAAAA","currentTime":200,"paused":false,"hasPlayed":true,"started":true,"duration":635,"volume":0.4,"muted":true,"playbackRate":1.5}""";
 
     [Fact]
     public void Playback_state_is_read_with_the_video_it_belongs_to()
@@ -210,22 +210,23 @@ public class YouTubeDomBehaviorTests
         Assert.All(writes, line => Assert.True(script.IndexOf(line.Trim(), StringComparison.Ordinal) > script.LastIndexOf("refuse(", StringComparison.Ordinal)));
     }
 
-    [Theory]
-    [InlineData("""{"refused":"an ad is showing"}""", false, false)]
-    [InlineData("""{"error":"TypeError","aim":95,"time":12,"wanted":1.5,"rate":1}""", true, false)]
-    [InlineData("""{"error":null,"aim":95,"time":12,"wanted":1.5,"rate":1.5}""", true, false)]   // nothing thrown, nothing done
-    [InlineData("""{"error":null,"aim":95,"time":95,"wanted":1.5,"rate":1}""", true, false)]
-    [InlineData("""{"error":null,"aim":95,"time":95.4,"wanted":1.5,"rate":1.5}""", true, true)]
-    [InlineData("""{"error":null,"aim":null,"time":12,"wanted":1.5,"rate":1.5}""", true, true)]
-    [InlineData("""{"error":null,"aim":95,"time":95,"wanted":null,"rate":1}""", true, true)]
-    [InlineData("true", false, false)]
-    [InlineData(null, false, false)]
-    public void The_answer_to_a_write_keeps_allowed_done_and_true_apart(string? raw, bool couldWrite, bool holds)
+    [Fact]
+    public void The_answer_to_a_write_tells_whether_it_was_allowed_and_where_the_video_stood()
     {
-        var result = YouTubeDomBridge.ParseRetimeResult(raw);
-
-        Assert.Equal((couldWrite, holds), (result.Refused is null, result.Holds));
+        Assert.Equal(new RetimeResult("an ad is showing"), YouTubeDomBridge.ParseRetimeResult("""{"refused":"an ad is showing"}"""));
+        Assert.Equal(new RetimeResult(null, "TypeError", 12.4, 95, 1),
+            YouTubeDomBridge.ParseRetimeResult("""{"error":"TypeError","from":12.4,"aim":95,"fromRate":1}"""));
+        Assert.Equal(new RetimeResult(), YouTubeDomBridge.ParseRetimeResult("{}"));   // LateSeekTests: no success either
     }
+
+    [Theory]
+    [InlineData("true")]
+    [InlineData("null")]
+    [InlineData("7")]
+    [InlineData("not json")]
+    [InlineData(null)]
+    public void What_is_no_answer_leaves_the_write_owed(string? raw) =>
+        Assert.Same(RetimeResult.NoAnswer, YouTubeDomBridge.ParseRetimeResult(raw));
 
     [Fact]
     public void Generated_surface_scripts_escape_tokens_format_thresholds_invariantly_and_clamp_fade_delay()
