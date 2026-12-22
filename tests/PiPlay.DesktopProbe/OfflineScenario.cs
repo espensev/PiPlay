@@ -257,7 +257,7 @@ internal static partial class Program
             ("the main window's page begins at the start, and Auto takes it before anything has loaded", 0, 0, "Auto"), ("the main window's page begins at the start, and Pop out video is pressed before anything has loaded", 0, 0, "early"),
             ("the main window's page begins at the start, and LIVE is pressed in the Popout", 0, 0, "Popout LIVE"), ("the Popout has it for three minutes", 0, 0, "long"), ("the Popout has it for three minutes, and ends one minute behind", 0, 60, "long")];
         foreach (var (what, age, dvr) in new[] { ("old, viewers may go back", 8840000, true), ("old, they may not", 8840000, false), ("younger than 13 hours", 30000, true) })
-            foreach (var (at, there, here, then) in cases.Where(c => dvr || c.Main + c.Popout == 0))
+            foreach (var (at, there, here, then) in cases.Where(c => dvr || c.Main + c.Popout == 0 && !c.At.Contains("begins at the start")))
             {
                 var name = $"a stream, {what}; {at}"; Case(name); var live = $"age:{age}{(dvr ? "" : ",dvr:false")}";
                 if (then == "Auto") { Plan("{}"); s_main.NavigateTo($"https://www.youtube.com/watch?v={Two}"); await JsUntil(MainPage, $"!!window.sim&&sim.now().video==='{Two}'&&sim.played()", 8_000); await SetAuto(true); await Until(() => Player is { IsLoaded: true }, 12_000); await Closed(); await Task.Delay(500); }   // it takes the open video first

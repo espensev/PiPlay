@@ -69,7 +69,7 @@ internal static partial class Program
         // A live stream, as measured (seconds): how old it is, whether viewers may go back 12 hours, and how long this page has been open. All pages share the
         // stream's own clock, which the player tells and `t` in an address means. Past 13 hours of age the element has another one: 46,800 at the head when a page opens.
         // YouTube begins some pages at the first second that viewers may go back to (`first`), without a word in the address. And a page that stands still does not hear how far the
-        // live picture has gone. It cuts every jump at the last one it knows, and learns the new one as the next data comes.
+        // live picture has gone. It cuts every jump at the last one it knows, and learns the new one as the next data comes: after a jump, or after 2.5 seconds of playing.
         const live = plan.live && Object.assign({ age: 8840000, dvr: true, open: 0, first: false }, plan.live); let epoch = EPOCH; const head = () => live.age + (Date.now() - epoch) / 1000, offset = live ? Math.max(0, head() - live.open - 46800) : 0;
         const $ = s => document.querySelector(s), P = $('#movie_player'), V = P.querySelector('video'), proto = HTMLMediaElement.prototype;
         // The element of a stream ends one hour past the live picture at which its page has opened, and one that YouTube began at the start an hour past that. The browser
@@ -120,6 +120,7 @@ internal static partial class Program
         V.addEventListener('play', () => setTimeout(() => { if (live && !live.dvr && !ad && !C && behind() > 10) seekTo(head() - offset); }, 600));
         for (const e of ['loadedmetadata', 'progress', 'durationchange']) V.addEventListener(e, apply);
         V.addEventListener('pause', () => { if (live && !ad) { known = Math.max(known, told() + offset + 4); stale = true; } });   // its data comes in pieces of five seconds
+        V.addEventListener('play', () => setTimeout(() => { if (!V.paused) stale = false; }, 2500));
 
         const frames = n => { const b = new Uint8Array(104 * n); for (let i = 0; i < n; i++) b.set([0xFF, 0xFB, 0x10, 0xC4], i * 104); return b; };   // silent MP3, 26 ms each
         /** The player loads its video and moves it to its start. */
