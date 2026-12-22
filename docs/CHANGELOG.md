@@ -18,6 +18,7 @@
 - The hide delay can be set while Focused is chosen. It times the Focused view's buttons, but Settings had it greyed out.
 - Popping out a Short stops it in the main window and keeps its position. It could keep playing there, with sound.
 - Bringing a video back while YouTube shows an ad leaves the ad alone. When it is over, the video goes on where the Popout was.
+- What you pick while a video comes back stays: a time, a speed, the sound or a pause, also by keyboard and before the page has finished loading.
 - The Popout title no longer starts with YouTube's unread notification count.
 - Focused view works again. YouTube blocked the way PiPlay added its controls, so a Focused Popout kept the top bar.
 - Focused view now adds only the video title and one row of window buttons: Save as profile, Settings, Standard view, Pin, Expand and Close. Play, seek, volume, captions and next are YouTube's own.
@@ -39,6 +40,7 @@
 - The color picker marks the color in use. A color of your own gets its own swatch, and the hex field sits beside R, G and B.
 - A video no longer starts at the time of the one before it. With Auto on, that happened to nearly every video you picked. It also happened when you picked another video in the Popout and closed it at once, and after a Short opened there.
 - With Auto on, a video whose link names a start time pops out at that time. It often started from the beginning.
+- A live stream pops out at the moment you were watching, and comes back to the Popout's. On a stream that had run for more than 13 hours the Popout opened 12 hours behind, and the main window could come back minutes behind or stand still.
 - An ad no longer hides where the video stood. Popping out or closing the Popout during an ad took the ad's own time.
 - The first pause in a Popout holds. PiPlay started the video again.
 - The main window stays silent while the Popout has the video. YouTube sometimes started the video there again, with sound for up to a second.
@@ -51,6 +53,8 @@
 - Your profiles and settings are no longer lost when another program has the settings file open as PiPlay starts. PiPlay waits a moment, then asks whether to try again or go on without them. A settings file that you put back or edit while PiPlay runs is kept too: PiPlay then saves nothing until you restart it, and says so at your next change.
 - Editing or deleting a profile, Done in Settings and Reset app state say so when PiPlay cannot save. They looked done.
 - A message or question of PiPlay no longer opens behind a pinned Popout.
+- When a video does not come back as it was in the Popout, a line above the page says so and names the time. It only stood in the log.
+- When the browser does not start, PiPlay says what to do about it. It showed the browser's own error text.
 - The Settings button works again right after Reset app state.
 - Clear browser data no longer keeps a theme you were only trying out in Settings.
 

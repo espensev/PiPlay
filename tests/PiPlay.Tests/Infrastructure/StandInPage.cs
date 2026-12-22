@@ -18,6 +18,9 @@ internal sealed class StandInPage
     /// <summary>What a script returns, as the JSON that WebView2 hands over. Null: no answer yet.</summary>
     public Func<string, string?> Answer { get; set; } = _ => "null";
 
+    /// <summary>PiPlay opens an address in this page, or loads it anew.</summary>
+    public Action<string> Opens { get; set; } = _ => { };
+
     /// <summary>Asks again for the answer that the last script still waits for.</summary>
     public Action AnswerNow { get; private set; } = () => { };
 
@@ -30,8 +33,35 @@ internal sealed class StandInPage
         inner.GetType().GetField("<CoreWebView2Controller>k__BackingField", Any)!.SetValue(inner, controller);
     }
 
+    // --- What the browser tells about a page. It reaches PiPlay only through the handlers that PiPlay attached. ---
+
+    private readonly Dictionary<string, object> _handlers = [];
+    private ulong _navigation;
+
+    public void NavigationStarting(string uri)
+    {
+        _navigation++;
+        Raise("NavigationStarting", (member, _) => member switch { "get_uri" => uri, "get_NavigationId" => _navigation, _ => null });
+    }
+
+    public void SourceChanged() => Raise("SourceChanged", (_, _) => null);
+
+    /// <summary>A new document begins. It comes after the address has changed.</summary>
+    public void ContentLoading(bool isErrorPage = false) => Raise("ContentLoading",
+        (member, _) => member switch { "get_IsErrorPage" => isErrorPage ? 1 : 0, "get_NavigationId" => _navigation, _ => null });
+
+    public void NavigationCompleted(bool succeeded = true) => Raise("NavigationCompleted",
+        (member, _) => member switch { "get_IsSuccess" => succeeded ? 1 : 0, "get_NavigationId" => _navigation, _ => null });
+
+    private void Raise(string what, Func<string, object?[], object?> answer)
+    {
+        if (!_handlers.TryGetValue(what, out var handler)) return;
+        handler.GetType().GetMethod("Invoke", Any)!.Invoke(handler, [null, StandIn.For($"ICoreWebView2{what}EventArgs", answer)]);
+    }
+
     private object? Core(string method, object?[] arguments)
     {
+        if (method.StartsWith("add_")) _handlers[method[4..]] = arguments[0]!;
         switch (method)
         {
             case "get_Source":
@@ -40,6 +70,9 @@ internal sealed class StandInPage
                 return Muted ? 1 : 0;
             case "set_IsMuted":
                 Muted = (int)arguments[0]! != 0;
+                return null;
+            case "Navigate":
+                Opens((string)arguments[0]!);
                 return null;
             case "ExecuteScript":
                 var (script, whenDone) = ((string)arguments[0]!, arguments[1]!);

@@ -174,7 +174,7 @@ public class ReturnPositionTests
         Assert.Equal((200, 0.2, 1.5), (state.LastKnownSeconds, state.Volume, state.PlaybackRate));
         var main = Return(state);
         Assert.Equal(ReturnAction.SeekAndPlay, main.LastReturnActionForTests);
-        Assert.Contains("v.currentTime = 200;", main.LastSeekScriptForTests);
+        Assert.Equal((200, true), main.LastRestoreForTests);
     });
 
     [Fact]
