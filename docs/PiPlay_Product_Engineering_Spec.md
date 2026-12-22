@@ -6,7 +6,7 @@ See [architecture decisions](DECISIONS.md), [theme values](Theme_Preset_Differen
 
 | ID | Contract | Evidence |
 |---|---|---|
-| Q-1 | Keep Source playback muted and paused while the Popout owns it. | `YouTubeDomBridge.SuppressPlaybackAsync`, Source suppression guard |
+| Q-1 | Keep Source playback muted and paused while the Popout owns it. | `MainWindow.MuteSource`, `YouTubeDomBridge.SuppressPlaybackAsync`, Source suppression guard |
 | Q-2 | Preserve playback, playlist/Mix context and window state on return (§14). | `PlayerReturnState`, `ReturnPolicyTests` |
 | Q-3 | Centralize DOM access. Treat missing elements and unexpected result schemas as recoverable. | `YouTubeDomBridge`, `YouTubeDomBehaviorTests` |
 | Q-4 | Use WebView2 Evergreen. | ADR-0003 |
@@ -126,7 +126,7 @@ Require a ready browser, a supported video or playlist, and no existing Popout, 
 
 ### 13.2 Launch
 
-Capture the Source state and target. Use the captured time only if it belongs to the target (§14); otherwise start at the time in the address, or at the beginning. For a video, require acknowledged mute and pause. Show the placeholder and open the Popout with the shared environment. If the video comes up paused although it played in the Source, start it once, unless any of it has played already: then the pause is the user's. On a playlist-only page, start the first rendered playable item at zero, ignoring any miniplayer timestamp. (`PopoutTargetResolverTests`, `ReturnPositionTests`.)
+Capture the Source state and target. Use the captured time only if it belongs to the target (§14); otherwise start at the time in the address, or at the beginning. Mute the Source's browser as a whole until the Popout closes or the launch fails, because YouTube can start a paused video again and undo a mute of the video itself. For a video, also require acknowledged mute and pause, and ask the page again for about a second before failing. Show the placeholder and open the Popout with the shared environment. If the video comes up paused although it played in the Source, start it once, unless any of it has played already: then the pause is the user's. On a playlist-only page, start the first rendered playable item at zero, ignoring any miniplayer timestamp. (`PopoutTargetResolverTests`, `ReturnPositionTests`, `RuntimeFailurePolicyTests`, `MainWindowClearDataTests`.)
 
 ### 13.3 Source Placeholder
 

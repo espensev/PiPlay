@@ -2462,12 +2462,14 @@ public partial class MainWindow : Window
             // 3) Pause the source and show the placeholder (Q-1: no duplicate audio). A non-null
             // FallbackReason (mix/radio drop) rides along as the placeholder note (Q-6) — it was
             // previously log-only, invisible to the user.
+            StartSourceSuppressionGuard();
             try
             {
                 if (PopoutLaunchPolicy.RequiresAcknowledgedSuppression(target))
                 {
-                    await PopoutLaunchPolicy.RequireAcknowledgedSourceSuppressionAsync(
-                        () => YouTubeDomBridge.SuppressPlaybackAsync(core));
+                    var attempts = await PopoutLaunchPolicy.RequireAcknowledgedSourceSuppressionAsync(
+                        () => YouTubeDomBridge.SuppressPlaybackAsync(core), () => IsPopoutLaunchCurrent(core));
+                    if (attempts > 1) Log.Info($"The Source took {attempts} attempts to go silent.");
                 }
                 else if (!await YouTubeDomBridge.SuppressPlaybackAsync(core))
                 {
@@ -2491,7 +2493,6 @@ public partial class MainWindow : Window
             // Auto de-dup is committed only after playback ownership really transferred.
             _autoSuppressionFailedVideoId = null;
             _autoLastHandledVideoId = target.VideoId;
-            StartSourceSuppressionGuard();
             ShowSourcePlaceholder(true, target.FallbackReason);
 
             // 4) Create the single Popout Player on the shared environment, in the resolved presentation.
@@ -2858,8 +2859,14 @@ public partial class MainWindow : Window
         UpdatePopoutActionState();
     }
 
+    /// <summary>
+    /// Silence the Source for as long as the Popout has the video (Q-1). YouTube can start a video again
+    /// that was paused before its first frame, and undoes a mute of the video itself. So the browser is
+    /// muted as a whole, and the timer pauses such a video, up to a second later.
+    /// </summary>
     private void StartSourceSuppressionGuard()
     {
+        MuteSource(true);
         _sourceSuppressionTimer ??= CreateSourceSuppressionTimer();
         if (!_sourceSuppressionTimer.IsEnabled) _sourceSuppressionTimer.Start();
     }
@@ -2875,14 +2882,30 @@ public partial class MainWindow : Window
     {
         _sourceSuppressionTimer?.Stop();
         _sourceSuppressionTickInProgress = false;
+        MuteSource(false);
     }
+
+    /// <summary>Mutes everything the Source plays. The page can neither see nor change this.</summary>
+    private void MuteSource(bool muted)
+    {
+        SourceMutedForTests = muted;
+        try
+        {
+            if (TryGetSourceCore() is { } core) core.IsMuted = muted;
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"The Source's sound could not be switched {(muted ? "off" : "on")}.", ex);
+        }
+    }
+
+    internal void StartSourceSuppressionGuardForTests() => StartSourceSuppressionGuard();
+    internal bool? SourceMutedForTests { get; private set; }
 
     private async void SourceSuppressionTimer_Tick(object? sender, EventArgs e)
     {
         if (_sourceSuppressionTickInProgress) return;
-        if (_player is null || !IsSourceWindowCurrent) return;
-        var core = Browser.CoreWebView2;
-        if (core is null) return;
+        if (_player is null || !IsSourceWindowCurrent || TryGetSourceCore() is not { } core) return;
 
         _sourceSuppressionTickInProgress = true;
         try

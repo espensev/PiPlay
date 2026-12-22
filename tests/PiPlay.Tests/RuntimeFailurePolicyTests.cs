@@ -106,32 +106,45 @@ public class RuntimeFailurePolicyTests
         Assert.Equal("recovered", recovered);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Popout_launch_precondition_gates_continuation_on_acknowledged_suppression(
-        bool acknowledged)
+    /// <summary>A launch that asks a page to be quiet. The page agrees at the given attempt, or never.</summary>
+    private static async Task<(bool Continued, int Asked)> LaunchAsync(
+        int? agreesAt, TimeSpan? patience = null, Func<int, bool>? isCurrent = null)
     {
-        var launchContinued = false;
-
-        async Task AttemptLaunchAsync()
+        var asked = 0;
+        try
         {
             await PopoutLaunchPolicy.RequireAcknowledgedSourceSuppressionAsync(
-                () => Task.FromResult(acknowledged));
-            launchContinued = true;
+                () => Task.FromResult(++asked >= agreesAt),
+                () => isCurrent?.Invoke(asked) ?? true,
+                patience ?? TimeSpan.FromSeconds(20));
+            return (true, asked);
         }
-
-        if (acknowledged)
-        {
-            await AttemptLaunchAsync();
-            Assert.True(launchContinued);
-        }
-        else
-        {
-            await Assert.ThrowsAsync<InvalidOperationException>(AttemptLaunchAsync);
-            Assert.False(launchContinued);
-        }
+        catch (InvalidOperationException) { return (false, asked); }
     }
+
+    [Fact]
+    public async Task Popout_launch_goes_on_once_the_Source_is_quiet()
+    {
+        Assert.Equal((true, 1), await LaunchAsync(agreesAt: 1));
+        Assert.Equal((true, 3), await LaunchAsync(agreesAt: 3));   // between two video elements at first
+    }
+
+    [Fact]
+    public async Task Popout_launch_stops_when_the_Source_stays_audible()
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        var (continued, asked) = await LaunchAsync(agreesAt: null, patience: TimeSpan.FromMilliseconds(300));
+
+        Assert.False(continued);
+        Assert.InRange(asked, 2, 5);
+        Assert.InRange(clock.ElapsedMilliseconds, 300, 10_000);
+        Assert.Equal(TimeSpan.FromSeconds(1), PopoutLaunchPolicy.SuppressionPatience);
+    }
+
+    [Fact]
+    public async Task Popout_launch_that_was_overtaken_does_not_ask_the_page_again() =>
+        Assert.Equal((false, 2), await LaunchAsync(agreesAt: null, isCurrent: asked => asked < 2));
 
     // Launch gate (spec 13.1 / 22.1): a playlist page is a launchable popout target — the popout
     // opens the playlist and starts its first playable item. Only a target with nothing playable

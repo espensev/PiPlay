@@ -104,6 +104,39 @@ public class MainWindowClearDataTests : IDisposable
         });
     }
 
+    [Theory]
+    [InlineData("a failed launch")]
+    [InlineData("a launch that a clear overtook")]
+    [InlineData("the Popout closes")]
+    public void The_Source_gets_its_sound_back_after(string end)
+    {
+        StaTestThread.Invoke(() =>
+        {
+            var window = NewUnactivatedWindow();
+            var core = window.BeginPopoutLaunchForTests();
+            window.StartSourceSuppressionGuardForTests();
+            Assert.True(window.SourceMutedForTests);
+
+            if (end == "the Popout closes")
+            {
+                var player = new PlayerWindow(null!, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", false, null, 960, 540);
+                window.HostPlayerForTests(player);
+                window.CompletePopoutLaunchForTests();
+                Assert.True(window.SourceMutedForTests);
+
+                player.Close();
+            }
+            else
+            {
+                if (end != "a failed launch") window.BeginBrowserDataClearGatesForTests();
+                Assert.True(window.RollBackPopoutLaunchForTests(core).IsCompletedSuccessfully);
+            }
+
+            Assert.False(window.HasPlayerForTests);
+            Assert.False(window.SourceMutedForTests);
+        });
+    }
+
     [Fact]
     public void A_clear_landing_mid_launch_abandons_it_without_a_Popout_and_reopens_the_gates()
     {
