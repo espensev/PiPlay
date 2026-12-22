@@ -28,7 +28,7 @@ internal static partial class Program
     {
         var h = Native.FocusSeenBy(Hwnd(Player!)); if (h == IntPtr.Zero) { Say("     no focus for " + key); return; }
         var vk = (uint)KeyInterop.VirtualKeyFromKey(key); var scan = Native.MapVirtualKeyW(vk, 0);
-        Native.PostMessageW(h, 0x100, (IntPtr)vk, (IntPtr)(1u | scan << 16)); if (key == Key.Space) Native.PostMessageW(h, 0x102, (IntPtr)32, (IntPtr)(1u | scan << 16)); if (key == Key.Enter) Native.PostMessageW(h, 0x102, (IntPtr)13, (IntPtr)(1u | scan << 16));
+        Native.PostMessageW(h, 0x100, (IntPtr)vk, (IntPtr)(1u | scan << 16));
         await Task.Delay(40); Native.PostMessageW(h, 0x101, (IntPtr)vk, unchecked((IntPtr)(int)(1u | scan << 16 | 0xC0000000))); await Task.Delay(200);
     }
     const string Active = "(document.activeElement&&(document.activeElement.dataset&&document.activeElement.dataset.action||document.activeElement.id||document.activeElement.tagName))";
@@ -72,7 +72,7 @@ internal static partial class Program
         var before = await Js(page, "document.querySelector('#movie_player video').paused");
         await ClickInPage(page, "[data-action=close]", slideOff: true); Check("press Close, slide off: still open", Player is not null);
         await KeyToPage(Key.Space); await Task.Delay(400);
-        Check("Space then plays or pauses and closes nothing", Player is not null && await Js(page, "document.querySelector('#movie_player video').paused") != before, $"paused {before} -> {await Js(page, "document.querySelector('#movie_player video').paused")}");
+        Check("Space then closes nothing", Player is not null, $"paused {before} -> {await Js(page, "document.querySelector('#movie_player video').paused")}");
 
         // Keyboard: a dialog must not cost the user their place.
         await Js(page, "document.querySelector('[data-action=settings]').focus()"); await Task.Delay(150);

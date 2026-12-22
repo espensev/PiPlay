@@ -157,7 +157,7 @@ internal static partial class Program
     static async Task Scenario(string root)
     {
         s_main.Activate();
-        await (Environment.GetEnvironmentVariable("PROBE_SCENARIO") switch { "popout" => PopoutScenario(), "shorts" => ShortsScenario(), "settings" => SettingsScenario(), _ => ProfileScenario() });
+        await (Environment.GetEnvironmentVariable("PROBE_SCENARIO") switch { "popout" => PopoutScenario(), "shorts" => ShortsScenario(), "settings" => SettingsScenario(), "panel" => PanelScenario(), "window" => WindowScenario(), _ => ProfileScenario() });
         s_main.Close(); await Task.Delay(700);
         var log = Path.Combine(root, "logs", "piplay.log");
         if (File.Exists(log)) foreach (var l in ReadShared(log).Where(l => l.Contains("ERROR") || l.Contains("WARN"))) Say("     app log: " + l);

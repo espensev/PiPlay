@@ -7,7 +7,7 @@
   Uses the Default channel with a fresh data folder under -Out. See README.md.
 #>
 param(
-    [ValidateSet('profiles', 'popout', 'shorts', 'settings')] [string] $Scenario = 'popout',
+    [ValidateSet('profiles', 'panel', 'popout', 'shorts', 'settings', 'window')] [string] $Scenario = 'popout',
     [string] $Out = (Join-Path ([IO.Path]::GetTempPath()) 'PiPlayDesktopProbe')
 )
 $ErrorActionPreference = 'Stop'

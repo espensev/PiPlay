@@ -12,6 +12,8 @@ Runs the real app, with the real browser on live YouTube, on a desktop that is n
 | `shorts` | A Short stops in the Source, carries its position over and plays on after the return |
 | `settings` | Preview, tabs, cards and sliders, Cancel, Reset, Done |
 | `profiles` | The profile panel by mouse and keyboard, and each profile's own window (needs the profile panel) |
+| `panel` | The panel's edges: a resting pointer, Enter held down, F6, moving and minimizing the window, switching to the Popout (needs the profile panel) |
+| `window` | Address box, Pop out button, Source card, and a browser crash with a Popout open, then Retry |
 
 Each takes 20 to 45 seconds. The exit code is the number of failed checks. Pictures and `log.txt` land in `-Out`.
 

@@ -19,7 +19,8 @@ internal static partial class Program
         for (var i = 1; i <= 6; i++) await Mouse(At(from + (to - from) * i / 6), 0x200, 1, true);
         await Mouse(At(to), 0x202, 0, false); await Task.Delay(120);
     }
-    static double ThumbAt(Slider s) => (s.Value - s.Minimum) / (s.Maximum - s.Minimum) * 0.9 + 0.05;
+    static double ThumbAt(Slider s) { var t = Child<Thumb>(s)!; return t.TranslatePoint(new Point(t.ActualWidth / 2, 0), s).X / s.ActualWidth; }
+    static T? Child<T>(DependencyObject o) where T : DependencyObject { for (var i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); if ((c as T ?? Child<T>(c)) is { } hit) return hit; } return null; }
 
     static async Task SettingsScenario()
     {

@@ -52,6 +52,7 @@ internal static class Native
     [StructLayout(LayoutKind.Sequential)] struct GTI { public int cb, flags; public IntPtr active, focus, capture, menu, move, caret; public RECT r; }
     [DllImport("user32")] static extern bool GetGUIThreadInfo(uint tid, ref GTI g);
     public static void Button(bool down) { var s = new byte[256]; GetKeyboardState(s); s[1] = down ? (byte)0x80 : (byte)0; SetKeyboardState(s); }
+    public static void Key(byte vk, bool down) { var s = new byte[256]; GetKeyboardState(s); s[vk] = down ? (byte)0x80 : (byte)0; if (vk is 0xA2 or 0xA3) s[0x11] = s[vk]; SetKeyboardState(s); }
     public static string ClassOf(IntPtr h) { var b = new System.Text.StringBuilder(200); GetClassNameW(h, b, 200); return b.ToString(); }
     /// <summary>The window that has captured the mouse in the input queue of <paramref name="h"/>'s thread.</summary>
     public static IntPtr CaptureSeenBy(IntPtr h) { var g = new GTI { cb = Marshal.SizeOf<GTI>() }; return GetGUIThreadInfo(GetWindowThreadProcessId(h, out _), ref g) ? g.capture : IntPtr.Zero; }
