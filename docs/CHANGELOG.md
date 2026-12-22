@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Popping out a Short stops it in the main window and keeps its position. It kept playing there, with sound, when a watch page had been open before.
+- Popping out a Short stops it in the main window and keeps its position. It could keep playing there, with sound.
 - Bringing a video back no longer seeks while YouTube shows an ad; after a pre-roll ad, the video starts from its beginning.
 - The Popout title no longer starts with YouTube's unread notification count.
 - Focused view works again. YouTube blocked the way PiPlay added its controls, so a Focused Popout kept the top bar.

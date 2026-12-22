@@ -39,6 +39,7 @@ The owner retained three presets, three Settings tabs, the accent dial and color
 | L-59 | On a page without a video, **Pop out video** is enabled and opens a message box. | `CanStartVideoPopout` |
 | L-61 | Once the title is known, the Source card no longer says that the video plays in the Popout. | `MainWindow.SetPlaceholderTitle` |
 | L-63 | While YouTube shows an ad, PiPlay reads the ad's time as the video's position. Popping out, closing the Popout or bringing the video back then can continue at the wrong place. | `YouTubeDomBridge.ReadStateScript` |
+| L-64 | The Popout reads playback on watch pages only. After someone browses to a Short inside it, closing it can return the previous video's time (traced in code, not run). | `PlayerWindow.SyncTimer_Tick` |
 
 ## 4. Simplification plan
 

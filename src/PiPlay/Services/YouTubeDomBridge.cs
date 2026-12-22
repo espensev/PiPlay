@@ -27,8 +27,8 @@ public static class YouTubeDomBridge
 {
     internal static readonly TimeSpan ExecutionTimeout = TimeSpan.FromSeconds(5);
 
-    // Resilient video selector (spec 26.3). A watch page's player stays in the document, hidden, when
-    // YouTube goes on to a Short, so there the Short's own player comes first.
+    // Resilient video selector (spec 26.3). A Shorts page also holds a hidden #movie_player, so there
+    // the Short's own player comes first.
     private const string VideoSelector =
         "(location.pathname.startsWith('/shorts/')&&document.querySelector('#shorts-player video.html5-main-video')" +
         "||document.querySelector('#movie_player video.html5-main-video')" +

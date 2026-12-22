@@ -905,7 +905,7 @@ scenario("Return scripts leave time and speed alone during an ad or without a pl
   }
 });
 
-scenario("On a Shorts page every script reaches the Short, not a watch page's hidden player", () => {
+scenario("On a Shorts page every script reaches the Short, not the hidden watch player", () => {
   const page = pathname => {
     const environment = createEnvironment({ pathname });
     const { document } = environment;
@@ -925,8 +925,15 @@ scenario("On a Shorts page every script reaches the Short, not a watch page's hi
     equal(`${players[wanted].paused} ${players[wanted].muted}`, "true true", `${pathname}: the playing video stops`);
     equal(`${players[other].paused} ${players[other].muted}`, "false false", `${pathname}: the other one is left alone`);
     equal(execute(environment, input.readStateScript).currentTime, players[wanted].currentTime, `${pathname}: position`);
-    execute(environment, input.returnScripts.seekAndPlay);
-    equal(players[wanted].currentTime, 95, `${pathname}: the return seeks the right video`);
+    for (const [name, script] of Object.entries(input.returnScripts)) {
+      const { environment: fresh, ...both } = page(pathname);
+      const untouched = both[other].writes.length;
+      const before = both[wanted].writes.length;
+      execute(fresh, script);
+      assert(both[wanted].writes.length > before, `${pathname}: ${name} reaches the video`);
+      equal(`${both[other].writes.length} ${both[other].playCount} ${both[other].pauseCount}`, `${untouched} 0 0`,
+        `${pathname}: ${name} leaves the other one alone`);
+    }
   }
 });
 
