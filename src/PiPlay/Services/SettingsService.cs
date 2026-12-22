@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Windows;
@@ -29,8 +30,8 @@ public sealed class SettingsService
         "PiPlay couldn't write settings.json to disk. Your changes stay for now, and PiPlay tries to " +
         "save them again when you close it.";
     internal const string NotSavedThisSession =
-        "PiPlay started without your settings, so it saves nothing until you restart it. " +
-        "Your profiles and settings are still in settings.json.";
+        "PiPlay saves nothing until you restart it. The file settings.json could not be read at the start, " +
+        "or was changed outside PiPlay since then, and PiPlay leaves it as it is.";
 
     // A virus scanner or a backup holds a file for a moment. At start nothing is on screen yet, so
     // there is time to wait; a write runs behind a click.
@@ -93,18 +94,19 @@ public sealed class SettingsService
             var rawSchemaVersion = TryReadSchemaVersion(document.RootElement);
             var settings = document.RootElement.Deserialize<AppSettings>(Options)
                 ?? throw new JsonException("The settings are null.");
+            settings.OnDisk = json;
             return Sanitize(settings, seededTheme, rawSchemaVersion);
         }
         catch (Exception ex)
         {
             Log.Error("Settings are damaged; quarantining and using defaults.", ex);
             // Not moved aside, the damaged file is still the only copy.
-            return Quarantine(patience) ? New() : StandIn();
+            return Quarantine(json, patience) ? New() : StandIn();
         }
     }
 
     private static AppSettings StandIn() => Sanitize(new AppSettings { IsStandIn = true });
-    private static AppSettings New() => Sanitize(new AppSettings { IsNew = true });
+    private static AppSettings New() => Sanitize(new AppSettings { OnDisk = string.Empty });
 
     /// <summary>What is in the file, or null when there is none.</summary>
     private string? Read(TimeSpan patience)
@@ -123,13 +125,16 @@ public sealed class SettingsService
         }, patience);
     }
 
-    /// <param name="lastTry">PiPlay is closing, so wait for the file even if the last write failed.</param>
+    /// <param name="wait">
+    /// Wait for the file even if the last write failed: the user is told how this one ends, or PiPlay is
+    /// closing. Otherwise a file that stays unwritable would cost the wait with every click on Pin.
+    /// </param>
     /// <returns>False when the settings did not reach the file.</returns>
-    public bool Save(AppSettings settings, bool lastTry = false)
+    public bool Save(AppSettings settings, bool wait = false)
     {
         if (settings.IsStandIn)
         {
-            Log.Info("Settings not saved: PiPlay started without the settings file.");
+            Log.Info("Settings not saved: settings.json holds something that PiPlay has not read.");
             return false;
         }
 
@@ -137,10 +142,10 @@ public sealed class SettingsService
         {
             Sanitize(settings);
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            // A file that stays unwritable costs the wait once, not with every click.
-            AtomicWrite(settings, wait: lastTry || !_writeFailed);
-            if (settings.IsStandIn) Log.Warn("Settings not saved: a settings file has turned up since PiPlay started without one.");
-            return !settings.IsStandIn;
+            if (AtomicWrite(settings, wait || !_writeFailed)) return true;
+            Log.Warn("Settings not saved, now and until the next start: settings.json was changed outside PiPlay.");
+            settings.IsStandIn = true;
+            return false;
         }
         catch (Exception ex)
         {
@@ -183,39 +188,37 @@ public sealed class SettingsService
     /// crash mid-write would leave settings.json half-written. The live file is always either the
     /// previous content or the new content — never absent or partial.
     /// </summary>
-    private void AtomicWrite(AppSettings settings, bool wait)
+    /// <returns>False when the file holds something else than PiPlay last read or wrote; it stays.</returns>
+    private bool AtomicWrite(AppSettings settings, bool wait)
     {
+        var json = JsonSerializer.Serialize(settings, Options);
         _writeFailed = true;
-        Patiently(() => WriteOnce(settings), wait ? WritePatience : TimeSpan.Zero);
+        var written = Patiently(() => WriteOnce(json, settings.OnDisk), wait ? WritePatience : TimeSpan.Zero);
         _writeFailed = false;
-        settings.IsNew = false;
+        if (written) settings.OnDisk = json;
+        return written;
     }
 
-    private bool WriteOnce(AppSettings settings)
+    private bool WriteOnce(string json, string? known)
     {
         var tmp = _path + ".tmp";
         using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
         {
-            JsonSerializer.Serialize(stream, settings, Options);
+            stream.Write(Encoding.UTF8.GetBytes(json));
             stream.Flush(flushToDisk: true);
         }
 
-        if (!settings.IsNew && File.Exists(_path))
+        if (!File.Exists(_path))
         {
-            File.Replace(tmp, _path, destinationBackupFileName: null);
+            File.Move(tmp, _path);   // never replaces a file that turns up just now
             return true;
         }
-
-        try
+        if (known is not null && File.ReadAllText(_path) != known)
         {
-            File.Move(tmp, _path);   // never replaces a file
-        }
-        catch (IOException) when (settings.IsNew && File.Exists(_path))
-        {
-            // There was none at start, and now there is: someone put it back.
-            settings.IsStandIn = true;
             File.Delete(tmp);
+            return false;
         }
+        File.Replace(tmp, _path, destinationBackupFileName: null);
         return true;
     }
 
@@ -233,19 +236,21 @@ public sealed class SettingsService
         }
     }
 
-    /// <summary>False when the damaged file is still in place.</summary>
-    private bool Quarantine(TimeSpan patience)
+    /// <summary>Whether the damaged file is out of the way. False when there is still a file in its place.</summary>
+    private bool Quarantine(string damaged, TimeSpan patience)
     {
         try
         {
             var dest = $"{_path}.corrupt.{DateTime.Now:yyyyMMdd-HHmmss}.json";
-            var moved = Patiently(() =>
+            var moved = Patiently<bool?>(() =>
             {
-                if (!File.Exists(_path)) return false;
+                if (!File.Exists(_path)) return null;
+                // The program that held it may have written it anew, and whole.
+                if (File.ReadAllText(_path) != damaged) return false;
                 File.Move(_path, dest);
                 return true;
             }, patience);
-            if (!moved) return true;
+            if (moved is not true) return moved is null;
 
             Log.Warn($"Quarantined corrupt settings to {Path.GetFileName(dest)}.");
             // The 30 days it is kept count from today, not from when PiPlay last wrote it.

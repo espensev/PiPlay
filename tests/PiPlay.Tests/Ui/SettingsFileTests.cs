@@ -1,11 +1,13 @@
 using System.IO;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Threading;
 using PiPlay.Models;
 using PiPlay.Services;
 
 namespace PiPlay.Tests;
 
-/// <summary>What the main window does in a session that started without the settings file.</summary>
+/// <summary>What the main window does when the settings file cannot be read or written, or has changed.</summary>
 [Trait(TestCategories.Key, TestCategories.Wpf)]
 public class SettingsFileTests
 {
@@ -34,7 +36,9 @@ public class SettingsFileTests
     {
         var before = Seed();
         var window = new MainWindow(LoadHeld());
+        window.WarnNotSaved = (_, _) => Assert.Fail("The question at the start said it.");
 
+        Press(window, "PinToggle");
         window.Close();
 
         Assert.Equal(before, File.ReadAllBytes(AppPaths.SettingsFile));
@@ -57,16 +61,73 @@ public class SettingsFileTests
         Assert.True(left.AutoPopout);
     });
 
-    [Fact]
-    public void Closing_PiPlay_leaves_a_file_that_was_put_back_meanwhile() => StaTestThread.Invoke(() =>
+    /// <summary>The Pin or the Auto button, pressed. Then PiPlay gets idle.</summary>
+    private static void Press(MainWindow window, string toggle)
+    {
+        var button = (ToggleButton)window.FindName(toggle);
+        button.IsChecked = button.IsChecked != true;
+        window.Dispatcher.Invoke(static () => { }, DispatcherPriority.ApplicationIdle);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_file_that_was_put_back_meanwhile_stays_and_PiPlay_says_so_once(bool fileAtStart) =>
+        StaTestThread.Invoke(() =>
     {
         File.Delete(AppPaths.SettingsFile);
+        if (fileAtStart) Assert.True(new SettingsService().Save(new AppSettings()));
         var window = new MainWindow();
+        var said = new List<string>();
+        window.WarnNotSaved = (_, why) => said.Add(why);
+        Press(window, "PinToggle");                // PiPlay's own save
+        Assert.True(new SettingsService().Load().MainWindow.Topmost);
         var restored = Seed();
 
+        Press(window, "PinToggle");
+        Press(window, "AutoToggle");
         window.Close();
 
+        Assert.Equal([SettingsService.NotSavedThisSession], said);
         Assert.Equal(restored, File.ReadAllBytes(AppPaths.SettingsFile));
+    });
+
+    [Fact]
+    public void A_write_that_fails_is_made_good_on_close_and_not_talked_about() => StaTestThread.Invoke(() =>
+    {
+        Seed();
+        var window = new MainWindow();
+        var said = new List<string>();
+        window.WarnNotSaved = (_, why) => said.Add(why);
+
+        using (new FileStream(AppPaths.SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None))
+            Press(window, "PinToggle");
+        window.Close();
+
+        Assert.Empty(said);
+        Assert.True(new SettingsService().Load().MainWindow.Topmost);
+    });
+
+    [Theory]
+    [InlineData("profile")]
+    [InlineData("done")]
+    [InlineData("close")]
+    public void What_counts_waits_for_the_file_even_after_a_failed_write(string action) => StaTestThread.Invoke(() =>
+    {
+        Seed();
+        var settings = new SettingsService().Load();
+        var window = new MainWindow(settings);
+        using var held = new FileStream(AppPaths.SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None);
+        Press(window, "PinToggle");                // waited, and failed
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        if (action == "profile") Assert.False(window.DeleteProfile(settings.Profiles[0]));
+        if (action == "done")
+            Assert.False(window.ApplyPlayerPreferences("dark", "#4AAFD5", "normal", false, null, null, null));
+        if (action == "close") window.Close();
+
+        Assert.InRange(clock.ElapsedMilliseconds, 400, 60_000);
+        window.Close();
     });
 
     [Theory]

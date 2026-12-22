@@ -48,6 +48,7 @@ public partial class MainWindow : Window
 
     private readonly SettingsService _settingsService = new();
     private AppSettings _settings;
+    private bool _saidNotSaved;
     // Header tier state: the channel tag only exists while a non-default channel is showing, and the
     // currently applied tier decides whether it (and the brand) are visible.
     private bool _channelTitled;
@@ -166,6 +167,7 @@ public partial class MainWindow : Window
         BorderlessWindowHelper.EnableExpandedResizeZones(this);
 
         _settings = initialSettings ?? _settingsService.Load();
+        _saidNotSaved = _settings.IsStandIn;   // the question at start said it
         // A saved placement decides where the window starts, so the XAML's CenterScreen start, which
         // follows the display the cursor is on, is switched off (spec 16.4).
         if (_settings.MainWindow.Placement is { Width: > 0, Height: > 0 })
@@ -967,7 +969,7 @@ public partial class MainWindow : Window
         if (_seedingSourceToggles || _sourcePinSuspendedForPopout) return;
         ApplyTopmost(PinToggle.IsChecked == true);
         _settings.MainWindow.Topmost = Topmost;
-        _settingsService.Save(_settings);
+        SaveSettings();
     }
 
     private void ApplyTopmost(bool on)
@@ -1090,7 +1092,7 @@ public partial class MainWindow : Window
         _settings.AutoPopout = on;
         UpdateSourceAutoAffordance(on);
         UpdateSourceCommandAvailability();
-        _settingsService.Save(_settings);
+        SaveSettings();
         UpdateAutoDetector();
     }
 
@@ -1372,7 +1374,7 @@ public partial class MainWindow : Window
             ProfileAccentService.ClearActiveProfile(_settings);
             ApplyResolvedAccent();
             ApplyTopmost(_settings.MainWindow.Topmost);
-            _settingsService.Save(_settings);
+            SaveSettings();
             UpdateProfilesButton();
             UpdateSourceCommandAvailability();
             return;
@@ -1389,7 +1391,7 @@ public partial class MainWindow : Window
 
         ProfileAccentService.SetActiveProfile(_settings, profile);
         ApplyResolvedAccent();
-        _settingsService.Save(_settings);
+        SaveSettings();
         // A profile's pin governs Popout launches only; the main window keeps its own Pin (spec 17).
         ApplyTopmost(_settings.MainWindow.Topmost);
         UpdateProfilesButton();
@@ -1570,7 +1572,7 @@ public partial class MainWindow : Window
         var (profiles, active, origin) = (_settings.Profiles, _settings.ActiveProfileName, _popoutOrigin);
         _settings.Profiles = profiles.ToList();
         change();
-        var written = _settingsService.Save(_settings);
+        var written = _settingsService.Save(_settings, wait: true);
         if (written) Log.Info(done);
         else (_settings.Profiles, _settings.ActiveProfileName, _popoutOrigin) = (profiles, active, origin);
         RefreshProfiles();
@@ -1601,9 +1603,26 @@ public partial class MainWindow : Window
     internal Func<Window, SaveProfileRequest, SaveProfileChoice?> AskSaveProfile { get; set; } = ProfileDialogs.AskSave;
     internal Func<Window, EditProfileRequest, EditProfileChoice?> AskEditProfile { get; set; } = ProfileDialogs.AskEdit;
 
-    private void SayNotSaved(Window asker, string why = SettingsService.NotWritten) => WarnNotSaved(
-        ReferenceEquals(asker, _player) ? asker : this,   // a Popout can close behind its own dialog
-        _settings.IsStandIn ? SettingsService.NotSavedThisSession : why);
+    private void SayNotSaved(Window asker, string why = SettingsService.NotWritten)
+    {
+        _saidNotSaved = true;
+        WarnNotSaved(ReferenceEquals(asker, _player) ? asker : this,   // a Popout can close behind its own dialog
+            _settings.IsStandIn ? SettingsService.NotSavedThisSession : why);
+    }
+
+    /// <summary>
+    /// Write what changes without a dialog: Pin, Auto, the active profile, window places. The next save
+    /// makes good a write that failed. That nothing is saved any more is said once, when PiPlay is idle.
+    /// </summary>
+    private void SaveSettings()
+    {
+        if (_settingsService.Save(_settings) || !_settings.IsStandIn || _saidNotSaved) return;
+        _saidNotSaved = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!_mainWindowClosing) SayNotSaved(this);
+        }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+    }
 
     private void EditProfile(Profile original, Window dialogOwner)
     {
@@ -1893,7 +1912,7 @@ public partial class MainWindow : Window
         // Apply the open player's complete appearance once. Calling ApplyResolvedAccent above would
         // also send an accent-only player update, duplicating this accepted-Settings repaint.
         ApplyOpenPlayerAppearance();
-        return _settingsService.Save(_settings);
+        return _settingsService.Save(_settings, wait: true);
     }
 
     private string EffectiveAccentColor =>
@@ -2912,7 +2931,7 @@ public partial class MainWindow : Window
             _popoutOrigin = default;
 
             // Placement/settings must survive even if source scripting fails.
-            _settingsService.Save(_settings);
+            SaveSettings();
 
             // The popout no longer owns playback, so stop re-asserting the source suppression —
             // including on shutdown, which returns below.
@@ -2934,7 +2953,7 @@ public partial class MainWindow : Window
 
             if (_pendingReturnReplay is null) CompleteReturnTransition();
 
-            _settingsService.Save(_settings);
+            SaveSettings();
             Log.Info(_mainWindowClosing ? "Popout Player closed during app shutdown." : "Returned from Video Popout.");
         }
         catch (Exception ex)
@@ -3133,7 +3152,7 @@ public partial class MainWindow : Window
             // While a popout owns the foreground, Source Topmost is temporarily false. Preserve the
             // user's saved Source Pin preference instead of persisting that transition detail.
             CaptureSourceTopmostPreferenceForClose();
-            _settingsService.Save(_settings, lastTry: true);
+            _settingsService.Save(_settings, wait: true);
         }
         catch (Exception ex)
         {
