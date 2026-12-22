@@ -105,7 +105,7 @@ Normalize supported video, share, Shorts, embed, watch and playlist URLs. Return
 
 ### 12.5 YouTubeDomBridge and host protocols
 
-Keep normal-page JavaScript in `YouTubeDomBridge`. Enforce the [host-action boundary](YouTube_Compliance.md#host-action-boundary) for Focused and drag requests.
+Keep normal-page JavaScript in `YouTubeDomBridge`. Create injected elements with DOM calls. YouTube enforces Trusted Types, so assigning an HTML string throws. (`YouTubeDomBehaviorTests`.) Enforce the [host-action boundary](YouTube_Compliance.md#host-action-boundary) for Focused and drag requests.
 
 ### 12.6 SettingsService
 
