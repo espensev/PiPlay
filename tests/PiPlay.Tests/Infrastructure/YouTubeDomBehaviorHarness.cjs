@@ -976,19 +976,29 @@ scenario("A live stream goes to the moment on the player's clock, by the distanc
   equal(`${answer.from} ${answer.aim}`, "17379134 17379081", "and the answer counts as the player does");
 
   equal(asked.length, 0, "without its player, as far as the element reaches");
+
+  // It stood still, so it knows the stream only up to its old end. YouTube cuts every jump there.
+  player.getProgressState = () => ({ allowSeeking: true, seekableEnd: 17379500 });
   execute(environment, input.waitingLookScript);
-  equal(retime(17390000, 3).aim, 17390000, "beyond that its player gets there");
-  equal(`${asked} ${media.currentTime}`, "17390000,true 46867", "and the element stays where it is");
+  equal(retime(17390000, 3).aim, 17379500, "no farther than the page knows");
+  equal(media.currentTime, 47286, "the old end, in this page");
+  execute(environment, input.waitingLookScript);
+  equal(retime(17390000, 4).refused, "the page does not know yet how far the stream has gone", "and there it only waits");
+  equal(media.currentTime, 47286, "and moves nothing");
+
+  player.getProgressState = () => ({ allowSeeking: true, seekableEnd: 17400000 });
+  equal(retime(17390000, 4).aim, 17390000, "beyond the element's reach its player gets there");
+  equal(`${asked} ${media.currentTime}`, "17390000,true 47286", "and the element stays where it is");
 
   media.played.length = 0;
-  equal(retime(17390000, 3).refused, "the video is still starting", "before it has played its clocks say nothing");
+  equal(retime(17390000, 4).refused, "the video is still starting", "before it has played its clocks say nothing");
   equal(asked.length, 1, "and nobody asks the player to move");
 
   media.played.length = 1;
   player.getCurrentTime = undefined;
   execute(environment, input.waitingLookScript);
-  equal(retime(17379081, 4).refused, "the stream tells no place", "never on the element's own clock");
-  equal(media.currentTime, 46867);
+  equal(retime(17379081, 5).refused, "the stream tells no place", "never on the element's own clock");
+  equal(media.currentTime, 47286);
 });
 
 scenario("The marks belong to one wait, and a page that had no video yet begins anew", () => {

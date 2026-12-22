@@ -257,12 +257,18 @@ public static class YouTubeDomBridge
   const canHavePlayed = (performance.now() - mark.seen.at) / 1000 * Math.max(2, v.playbackRate), moved = place - mark.seen.place;
   if (seconds !== null && ((place === null) !== (mark.seen.place === null) || moved < -1 || moved > canHavePlayed + 1)) return refuse('the video has jumped');
   if (rate !== null && v.playbackRate !== mark.seen.rate) return refuse('the speed has changed');
+  // A stream runs on while its page stands still behind the Popout, and the page does not notice. YouTube cuts
+  // every jump at the end that the page knows of. There it gets the next piece and learns the new end (measured:
+  // after 0.1 s). A page that stands there already learns it by playing on (after 2.5 s).
+  const knownEnd = live ? ask(() => player.getProgressState().seekableEnd) : null;
+  const goal = seconds !== null && knownEnd > 0 ? Math.min(seconds, knownEnd) : seconds;
+  if (seconds !== null && goal < seconds && goal - place < 1) return refuse('the page does not know yet how far the stream has gone');
   const errors = [], reach = v.seekable, last = reach.length - 1, fromRate = v.playbackRate, ahead = live ? place - v.currentTime : 0;
-  // On a stream the element reaches an hour past the furthest place its page has been, and no farther while the
-  // page stands still. Beyond that only the player gets there, as YouTube's own bar does.
-  const far = seconds !== null && live && last >= 0 && seconds - ahead > reach.end(last) && typeof player.seekTo === 'function';
-  const aim = seconds === null ? null : far || last < 0 ? seconds : Math.min(Math.max(seconds, reach.start(0) + ahead), reach.end(last) + ahead);
-  if (seconds !== null) { try { if (far) player.seekTo(seconds, true); else v.currentTime = seconds - ahead; } catch (e) { errors.push(String(e)); } }
+  // The element reaches an hour past the furthest place its page has been. Beyond that only the player gets
+  // there, as YouTube's own bar does.
+  const far = goal !== null && live && last >= 0 && goal - ahead > reach.end(last) && typeof player.seekTo === 'function';
+  const aim = goal === null ? null : far || last < 0 ? goal : Math.min(Math.max(goal, reach.start(0) + ahead), reach.end(last) + ahead);
+  if (goal !== null) { try { if (far) player.seekTo(goal, true); else v.currentTime = goal - ahead; } catch (e) { errors.push(String(e)); } }
   if (rate !== null) { try { v.playbackRate = rate; } catch (e) { errors.push(String(e)); } }
   if (pause) v.pause();
   return { error: errors.length ? errors.join('; ') : null, from: place, aim, fromRate };

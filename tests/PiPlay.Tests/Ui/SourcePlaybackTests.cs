@@ -692,6 +692,43 @@ public class SourcePlaybackTests : IDisposable
     });
 
     [Fact]
+    public void A_live_stream_that_stands_at_its_old_end_waits_until_its_page_knows_more() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.Page.Does($"page.goesLive({StreamToElement}, 46800)");
+        source.PopOut();
+        source.Page.Does("page.runsOn(46800)");
+
+        source.BringBack(at: StreamToElement + 46800 + 7200, rate: 1);
+        StaTestThread.PumpFor(100);
+        Assert.Empty(source.Page.Writes);
+        Assert.False(source.Page.Paused);
+
+        source.Page.Does("page.learnsTheEnd()");   // with the next piece of the stream
+        StaTestThread.PumpFor(150);
+
+        source.Expect(46800 + 7200, 1);
+        Assert.Equal([$"{A} seekTo={StreamToElement + 46800 + 7200}"], source.Page.Writes);
+    });
+
+    [Theory]
+    [InlineData(46803)]   // it stood at the live picture
+    [InlineData(47100)]   // or five minutes behind
+    public void A_live_stream_that_ran_on_during_the_Popout_goes_to_its_old_end_first(int oldEnd) => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.Page.Does($"page.goesLive({StreamToElement}, 46800)");
+        source.PopOut();
+        source.Page.Does($"page.runsOn({oldEnd})");
+
+        source.BringBack(at: StreamToElement + 46800 + 1200, rate: 1);
+        StaTestThread.PumpFor(200);
+
+        source.Expect(46800 + 1200, 1);
+        Assert.Equal([$"{A} currentTime={oldEnd}", $"{A} currentTime={46800 + 1200}"], source.Page.Writes);
+    });
+
+    [Fact]
     public void A_live_stream_pops_out_at_its_moment_during_an_ad_too() => StaTestThread.Invoke(() =>
     {
         var source = new Source();

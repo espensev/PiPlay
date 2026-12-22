@@ -40,7 +40,10 @@ class Page {
         this.goesTo(seconds - (this.stream ? this.stream.ahead : 0));
       },
       // While an ad shows this is the ad's, also on a stream (measured).
-      getProgressState: () => ({ allowSeeking: !this.adClasses.size && (!this.stream || this.stream.rewinds) }),
+      getProgressState: () => ({
+        allowSeeking: !this.adClasses.size && (!this.stream || this.stream.rewinds),
+        seekableEnd: this.stream ? this.stream.knownEnd + this.stream.ahead : this.media.duration,
+      }),
     });
     this.load(address, video, at);
   }
@@ -97,7 +100,7 @@ class Page {
 
   /** A live stream: the player counts from its start, `ahead` of what this page's element tells. */
   goesLive(ahead, element, rewinds = true) {
-    this.stream = { ahead, rewinds, reaches: 0 };
+    this.stream = { ahead, rewinds, reaches: 0, knownEnd: Infinity };
     this.goesTo(element);
     this.media.seekable.end = () => this.stream.reaches;
     this.media.duration = Infinity;
@@ -105,8 +108,16 @@ class Page {
 
   goesTo(element) {
     this.values.currentTime = element;
-    if (this.stream) this.stream.reaches = Math.max(this.stream.reaches, element + 3600);
+    if (!this.stream) return;
+    // YouTube cuts a jump at the end that the page knows of. With the piece it gets there the page learns the new one.
+    this.values.currentTime = Math.min(element, this.stream.knownEnd);
+    this.stream.reaches = Math.max(this.stream.reaches, this.values.currentTime + 3600);
+    this.learnsTheEnd();
   }
+
+  /** The stream runs on, and the page stands still: it knows only the old end (measured over 160 seconds). */
+  runsOn(knownEnd) { this.stream.knownEnd = knownEnd; }
+  learnsTheEnd() { this.stream.knownEnd = Infinity; }
 
   ad(shows) {
     if (shows) this.adClasses.add("ad-showing"); else this.adClasses.delete("ad-showing");
