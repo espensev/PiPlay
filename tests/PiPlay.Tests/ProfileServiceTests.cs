@@ -278,6 +278,71 @@ public class ProfileServiceTests
             ProfileService.ResolveLaunchOverrides(playlistProfile, "firstItem01", player, "PL_OTHER"));
     }
 
+    private static readonly PlacementData DefaultPlace = new() { X = 10, Y = 10, Width = 640, Height = 360 };
+    private static readonly PlacementData OwnPlace = new() { X = 20, Y = 20, Width = 800, Height = 450 };
+    private static readonly PlacementData LeftAt = new() { X = 30, Y = 30, Width = 960, Height = 540 };
+
+    [Theory]
+    // The Popout's owner: none, or a profile with/without its own window and pin.
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    public void A_closing_Popout_gives_each_value_back_to_where_it_came_from(
+        bool hasOwner, bool ownWindow, bool ownPin)
+    {
+        var profile = new Profile
+        {
+            Name = "Mine",
+            Url = "https://youtu.be/dQw4w9WgXcQ",
+            Bounds = ownWindow ? OwnPlace : null,
+            Topmost = ownPin ? true : null,
+        };
+        var settings = new AppSettings { Profiles = { profile } };
+        settings.Player.Placement = DefaultPlace;
+        settings.Player.Topmost = true;
+
+        var origin = hasOwner ? PopoutOrigin.From(profile) with { Profile = "mine" } : default;
+        ProfileService.StorePopoutWindow(settings, origin, topmost: false, LeftAt);
+
+        Assert.Same(ownWindow ? DefaultPlace : LeftAt, settings.Player.Placement);
+        Assert.Same(ownWindow ? LeftAt : null, profile.Bounds);
+        Assert.Equal(ownPin, settings.Player.Topmost);       // untouched only when the profile sets one
+        Assert.Equal(ownPin ? true : (bool?)null, profile.Topmost);
+    }
+
+    [Theory]
+    [InlineData(true)]     // the profile that supplied them is gone
+    [InlineData(false)]    // or no longer has its own window
+    public void Values_a_profile_supplied_never_become_the_defaults(bool deleted)
+    {
+        var settings = new AppSettings();
+        if (!deleted) settings.Profiles.Add(new Profile { Name = "Mine", Url = "https://youtu.be/dQw4w9WgXcQ" });
+        settings.Player.Placement = DefaultPlace;
+        settings.Player.Topmost = true;
+
+        ProfileService.StorePopoutWindow(
+            settings, new PopoutOrigin(deleted ? null : "Mine", OwnWindow: true, OwnPin: true), topmost: false, LeftAt);
+
+        Assert.Same(DefaultPlace, settings.Player.Placement);
+        Assert.True(settings.Player.Topmost);
+        Assert.All(settings.Profiles, p => Assert.Null(p.Bounds));
+    }
+
+    [Fact]
+    public void A_Popout_without_a_captured_place_keeps_the_stored_ones()
+    {
+        var profile = new Profile { Name = "Mine", Url = "https://youtu.be/dQw4w9WgXcQ", Bounds = OwnPlace };
+        var settings = new AppSettings { Profiles = { profile } };
+        settings.Player.Placement = DefaultPlace;
+
+        ProfileService.StorePopoutWindow(settings, PopoutOrigin.From(profile), topmost: false, placement: null);
+
+        Assert.Same(OwnPlace, profile.Bounds);
+        Assert.Same(DefaultPlace, settings.Player.Placement);
+    }
+
     [Fact]
     public void Update_unknown_original_returns_NotFound()
     {

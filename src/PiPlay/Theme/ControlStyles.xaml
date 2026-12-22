@@ -16,7 +16,6 @@
     <ResourceDictionary Source="Colors.xaml" />
   </ResourceDictionary.MergedDictionaries>
 
-  <theme:ContrastBrushConverter x:Key="ContrastBrushConverter" />
 
   <!-- Base text -->
   <Style TargetType="TextBlock">
@@ -217,7 +216,7 @@
   </Style>
 
   <!-- Toolbar chrome that carries the app accent (accent reach).
-       Only the FUNCTIONAL toolbar row uses this - Back/Reload/Home and the profile actions. The caption
+       Only the FUNCTIONAL toolbar row uses this - Back/Reload/Home and the profile star. The caption
        row (Settings/Minimize/Maximize/Close) deliberately stays neutral on plain IconButton: the accent
        shell-tint wash already sits BEHIND the caption row, so accenting those glyphs too would put
        accent on accent-tint and is exactly where contrast dies. Close additionally keeps its red hover.
@@ -515,7 +514,7 @@
 
   <Style TargetType="Slider" BasedOn="{StaticResource DarkSlider}" />
 
-  <!-- Dark checkbox (e.g. Prompt.EditProfile "Profile color" toggle). -->
+  <!-- Dark checkbox (e.g. "Remember this Popout's window and pin"). -->
   <Style TargetType="CheckBox" x:Key="DarkCheckBox">
     <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
     <Setter Property="Background" Value="{DynamicResource SurfaceRaised}" />
@@ -539,7 +538,9 @@
                     BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="{TemplateBinding BorderThickness}"
                     CornerRadius="{DynamicResource RadiusInput}">
-              <Path x:Name="CheckMark" Data="M 3.5,9.5 L 7.5,13 L 14.5,5"
+              <!-- Centred and small enough for the circle a rounded theme makes of the box. -->
+              <Path x:Name="CheckMark" Data="M 0,3.5 L 3,6.5 L 9,0" HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
                     Stroke="{DynamicResource OnAccent}" StrokeThickness="2"
                     StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                     Visibility="Collapsed" />
@@ -585,6 +586,39 @@
     <Setter Property="CornerRadius" Value="{DynamicResource RadiusInput}" />
     <Setter Property="Padding" Value="2" />
     <Setter Property="controls:ChoiceRow.IsActive" Value="True" />
+  </Style>
+
+  <!-- A button that shows what it opens: the accent border stays while it is open. -->
+  <Style TargetType="ToggleButton" x:Key="DisclosureButton">
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+    <Setter Property="Background" Value="{DynamicResource SurfaceRaised}" />
+    <Setter Property="FontFamily" Value="Segoe UI" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Padding" Value="{DynamicResource DensityButtonPadding}" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ToggleButton">
+          <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="1"
+                  CornerRadius="{DynamicResource RadiusButton}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                              Margin="{TemplateBinding Padding}" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceHover}" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentPrimary}" />
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
   </Style>
 
   <Style TargetType="RadioButton" x:Key="SegmentButton">
@@ -681,214 +715,6 @@
     </Setter>
   </Style>
 
-  <!-- Dropdown item: dark, rounded hover. Defined before DarkComboBox so it can be referenced. -->
-  <Style TargetType="ComboBoxItem" x:Key="DarkComboBoxItem">
-    <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="FontFamily" Value="Segoe UI" />
-    <Setter Property="FontSize" Value="13" />
-    <Setter Property="Padding" Value="{DynamicResource DensityMenuItemPadding}" />
-    <Setter Property="Cursor" Value="Hand" />
-    <Setter Property="SnapsToDevicePixels" Value="True" />
-    <Setter Property="Template">
-      <Setter.Value>
-        <ControlTemplate TargetType="ComboBoxItem">
-          <Border x:Name="bd" Background="{TemplateBinding Background}"
-                  CornerRadius="{DynamicResource RadiusPopup}" Padding="{TemplateBinding Padding}">
-            <ContentPresenter />
-          </Border>
-          <ControlTemplate.Triggers>
-            <Trigger Property="IsSelected" Value="True">
-              <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceRaised}" />
-              <Setter Property="Foreground" Value="{DynamicResource AccentText}" />
-            </Trigger>
-            <Trigger Property="IsHighlighted" Value="True">
-              <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceHover}" />
-            </Trigger>
-          </ControlTemplate.Triggers>
-        </ControlTemplate>
-      </Setter.Value>
-    </Setter>
-  </Style>
-
-  <!-- Dark combo box for profiles: dark closed control AND dark popup + items, with an
-       intentional empty state (no profiles yet) rather than a blank light box (spec 5). -->
-  <Style TargetType="ComboBox" x:Key="DarkComboBox">
-    <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
-    <Setter Property="Background" Value="{DynamicResource SurfaceRaised}" />
-    <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="{DynamicResource BorderThicknessDefault}" />
-    <Setter Property="FontFamily" Value="Segoe UI" />
-    <Setter Property="FontSize" Value="13" />
-    <Setter Property="Height" Value="{DynamicResource DensityControlHeight}" />
-    <Setter Property="SnapsToDevicePixels" Value="True" />
-    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-    <Setter Property="ItemContainerStyle" Value="{StaticResource DarkComboBoxItem}" />
-    <Setter Property="Template">
-      <Setter.Value>
-        <ControlTemplate TargetType="ComboBox">
-          <Grid>
-            <ToggleButton x:Name="ToggleButton" Focusable="False" ClickMode="Press"
-                          BorderThickness="{DynamicResource BorderThicknessDefault}"
-                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
-              <ToggleButton.Template>
-                <ControlTemplate TargetType="ToggleButton">
-                  <Border x:Name="bd" Background="{DynamicResource SurfaceRaised}"
-                          BorderBrush="Transparent"
-                          BorderThickness="{TemplateBinding BorderThickness}"
-                          CornerRadius="{DynamicResource RadiusInput}">
-                    <TextBlock HorizontalAlignment="Right" VerticalAlignment="Center"
-                               Margin="0,0,9,0" Text="&#xE70D;"
-                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11"
-                               Foreground="{DynamicResource TextSecondary}" />
-                  </Border>
-                  <ControlTemplate.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True">
-                      <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceHover}" />
-                    </Trigger>
-                    <DataTrigger Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource AncestorType=ComboBox}}" Value="True">
-                      <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
-                    </DataTrigger>
-                  </ControlTemplate.Triggers>
-                </ControlTemplate>
-              </ToggleButton.Template>
-            </ToggleButton>
-
-            <ContentPresenter x:Name="ContentSite" IsHitTestVisible="False"
-                              Content="{TemplateBinding SelectionBoxItem}"
-                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
-                              ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
-                              TextElement.Foreground="{TemplateBinding Foreground}"
-                              Margin="10,0,28,0" VerticalAlignment="Center" HorizontalAlignment="Stretch" />
-
-            <TextBlock x:Name="Placeholder" Text="Profiles" Margin="10,0,28,0"
-                       VerticalAlignment="Center" IsHitTestVisible="False"
-                       FontFamily="Segoe UI" FontSize="13"
-                       Foreground="{DynamicResource TextSecondary}" Visibility="Collapsed" />
-
-            <Popup x:Name="Popup" Placement="Bottom" HorizontalOffset="{DynamicResource PopupHorizontalOffset}" Focusable="False" AllowsTransparency="True"
-                   IsOpen="{TemplateBinding IsDropDownOpen}" PopupAnimation="Slide">
-              <!-- Inner elevation: the dropdown lives in a real Popup HWND (no WebView2),
-                   so a DropShadowEffect here is airspace-safe. The margin gives the
-                   shadow inset room inside the transparent popup so it is not clipped flush; flat
-                   Sharp Dark collapses it via PopupShadowMargin. -->
-              <Border x:Name="DropDownBorder" MinWidth="{Binding ActualWidth, ElementName=ToggleButton}"
-                      MaxHeight="{TemplateBinding MaxDropDownHeight}" Margin="{DynamicResource PopupShadowMargin}"
-                      Background="{DynamicResource SurfaceBase}" BorderBrush="{DynamicResource BorderSubtle}"
-                      BorderThickness="{DynamicResource BorderThicknessDefault}" CornerRadius="{DynamicResource RadiusPopup}"
-                      Effect="{DynamicResource ElevationPopup}">
-                <Grid>
-                  <ScrollViewer x:Name="DropDownScroll" Margin="4"
-                                VerticalScrollBarVisibility="Auto"
-                                HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel IsItemsHost="True"
-                                KeyboardNavigation.DirectionalNavigation="Contained" />
-                  </ScrollViewer>
-                  <TextBlock x:Name="EmptyText" Text="No saved profiles yet" Margin="12,10"
-                             FontFamily="Segoe UI" FontSize="12"
-                             Foreground="{DynamicResource TextSecondary}" Visibility="Collapsed" />
-                </Grid>
-              </Border>
-            </Popup>
-          </Grid>
-          <ControlTemplate.Triggers>
-            <Trigger Property="SelectedIndex" Value="-1">
-              <Setter TargetName="Placeholder" Property="Visibility" Value="Visible" />
-            </Trigger>
-            <Trigger Property="HasItems" Value="False">
-              <Setter TargetName="DropDownScroll" Property="Visibility" Value="Collapsed" />
-              <Setter TargetName="EmptyText" Property="Visibility" Value="Visible" />
-            </Trigger>
-            <Trigger Property="IsEnabled" Value="False">
-              <Setter Property="Opacity" Value="0.4" />
-            </Trigger>
-          </ControlTemplate.Triggers>
-        </ControlTemplate>
-      </Setter.Value>
-    </Setter>
-  </Style>
-
-  <!-- Semantic dark menu primitives for compact command groups. Keep these as real ContextMenu /
-       MenuItem controls so arrow-key navigation, access keys, Escape dismissal, and UI Automation
-       behavior remain native rather than being reimplemented in a custom Popup. -->
-  <Style TargetType="MenuItem" x:Key="DarkMenuItem">
-    <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="FontFamily" Value="Segoe UI" />
-    <Setter Property="FontSize" Value="13" />
-    <Setter Property="Padding" Value="{DynamicResource DensityMenuItemPadding}" />
-    <Setter Property="Cursor" Value="Hand" />
-    <Setter Property="SnapsToDevicePixels" Value="True" />
-    <Setter Property="Template">
-      <Setter.Value>
-        <ControlTemplate TargetType="MenuItem">
-          <Border x:Name="bd" Background="{TemplateBinding Background}"
-                  CornerRadius="{DynamicResource RadiusPopup}"
-                  Padding="{TemplateBinding Padding}">
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="20" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <ContentPresenter Grid.Column="0" ContentSource="Icon"
-                                HorizontalAlignment="Left" VerticalAlignment="Center"
-                                Margin="0,0,8,0" />
-              <ContentPresenter Grid.Column="1" ContentSource="Header"
-                                RecognizesAccessKey="True" VerticalAlignment="Center" />
-              <TextBlock Grid.Column="2" Text="{TemplateBinding InputGestureText}"
-                         Margin="18,0,0,0" VerticalAlignment="Center"
-                         Foreground="{DynamicResource TextSecondary}" />
-            </Grid>
-          </Border>
-          <ControlTemplate.Triggers>
-            <Trigger Property="IsHighlighted" Value="True">
-              <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceHover}" />
-            </Trigger>
-            <Trigger Property="IsKeyboardFocusWithin" Value="True">
-              <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceHover}" />
-            </Trigger>
-            <Trigger Property="IsEnabled" Value="False">
-              <Setter Property="Opacity" Value="0.4" />
-              <Setter Property="Cursor" Value="Arrow" />
-            </Trigger>
-          </ControlTemplate.Triggers>
-        </ControlTemplate>
-      </Setter.Value>
-    </Setter>
-  </Style>
-
-  <Style TargetType="ContextMenu" x:Key="DarkContextMenu">
-    <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
-    <Setter Property="Background" Value="{DynamicResource SurfaceBase}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtle}" />
-    <Setter Property="BorderThickness" Value="{DynamicResource BorderThicknessDefault}" />
-    <Setter Property="Padding" Value="4" />
-    <Setter Property="HorizontalOffset" Value="{DynamicResource PopupHorizontalOffset}" />
-    <Setter Property="VerticalOffset" Value="-4" />
-    <Setter Property="HasDropShadow" Value="False" />
-    <Setter Property="SnapsToDevicePixels" Value="True" />
-    <Setter Property="ItemContainerStyle" Value="{StaticResource DarkMenuItem}" />
-    <Setter Property="Template">
-      <Setter.Value>
-        <ControlTemplate TargetType="ContextMenu">
-          <Border Margin="{DynamicResource PopupShadowMargin}"
-                  Background="{TemplateBinding Background}"
-                  BorderBrush="{TemplateBinding BorderBrush}"
-                  BorderThickness="{TemplateBinding BorderThickness}"
-                  CornerRadius="{DynamicResource RadiusPopup}"
-                  Padding="{TemplateBinding Padding}"
-                  Effect="{DynamicResource ElevationPopup}">
-            <ScrollViewer CanContentScroll="True"
-                          VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled">
-              <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
-            </ScrollViewer>
-          </Border>
-        </ControlTemplate>
-      </Setter.Value>
-    </Setter>
-  </Style>
 
   <!-- App-wide dark tooltip (implicit: applies to every ToolTip). Placed below the control so
        it does not occlude what it describes, e.g. caption buttons (spec 5). -->

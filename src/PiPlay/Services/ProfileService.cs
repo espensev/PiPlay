@@ -16,6 +16,23 @@ public enum ProfileUpdateOutcome
 }
 
 /// <summary>
+/// Where an open Popout's pin and place came from. It remembers what the profile supplied, so editing
+/// or deleting the profile meanwhile never turns its values into the defaults.
+/// </summary>
+/// <param name="Profile">The profile the Popout belongs to; null when none does, or it is gone.</param>
+public readonly record struct PopoutOrigin(string? Profile, bool OwnWindow, bool OwnPin)
+{
+    public static PopoutOrigin From(Profile? profile) =>
+        new(profile?.Name, profile?.Bounds is not null, profile?.Topmost is not null);
+
+    /// <summary>The same Popout after its profile was saved, edited or renamed.</summary>
+    public PopoutOrigin Adopt(Profile profile) =>
+        new(profile.Name, OwnWindow || profile.Bounds is not null, OwnPin || profile.Topmost is not null);
+
+    public bool Is(string name) => string.Equals(Profile, name, StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>
 /// Profile management (spec 17): find, upsert (overwrite by name), <see cref="Update"/>
 /// (the edit path), remove, and URL validation.
 /// Profiles live in <see cref="AppSettings.Profiles"/>; persistence is owned by
@@ -38,12 +55,13 @@ public static class ProfileService
         string url,
         bool? topmost,
         string? defaultAccentColor = null,
-        PlacementData? defaultBounds = null) => new()
+        PlacementData? defaultBounds = null,
+        bool colorPicked = false) => new()
     {
         Name = name,
         Url = url,
         Presentation = existing?.Presentation,
-        AccentColor = existing is not null
+        AccentColor = existing is not null && !colorPicked
             ? existing.AccentColor
             : NormalizeAccentForStorage(defaultAccentColor),
         Topmost = topmost ?? existing?.Topmost,
@@ -92,6 +110,21 @@ public static class ProfileService
         }
 
         return (player.Topmost, player.Placement);
+    }
+
+    /// <summary>
+    /// Keep a Popout's pin and place where they came from (spec 17). What the default window and pin
+    /// supplied goes back to them. A place a profile supplied goes to that profile while it still has
+    /// its own window, and nowhere otherwise. A profile's own pin never changes here.
+    /// </summary>
+    public static void StorePopoutWindow(
+        AppSettings settings, PopoutOrigin origin, bool topmost, PlacementData? placement)
+    {
+        if (!origin.OwnPin) settings.Player.Topmost = topmost;
+        if (placement is null) return;
+        if (!origin.OwnWindow) settings.Player.Placement = placement;
+        else if (origin.Profile is { } name && Find(settings, name) is { Bounds: not null } profile)
+            profile.Bounds = placement;
     }
 
     /// <summary>Insert or overwrite a profile by name (case-insensitive), keeping its list position

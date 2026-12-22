@@ -119,7 +119,6 @@
   <sys:Double x:Key="DensityScrollbarThickness">8</sys:Double>
   <Thickness x:Key="DensityButtonPadding">10,5</Thickness>
   <Thickness x:Key="DensityInputPadding">8,0</Thickness>
-  <Thickness x:Key="DensityMenuItemPadding">8,5</Thickness>
   <Thickness x:Key="DensityToolTipPadding">7,4</Thickness>
   <!-- Uniform default stroke weight (constant 1 across all three presets until border
        weight earns its own pixel-snapping/layout-rounding gate). -->

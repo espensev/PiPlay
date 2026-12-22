@@ -118,10 +118,9 @@ public class XamlInvariantTests
     {
         new object[] { "MainWindow.xaml", new[]
         {
-            "Browser", "UrlBox", "ProfilesCombo", "PinToggle", "AutoToggle", "TitleText", "PinnedHint", "MainBarBackdrop", "PopOutButton",
+            "Browser", "UrlBox", "ProfilesButton", "ProfilesPopup", "ProfilePanel", "PinToggle", "AutoToggle", "TitleText", "PinnedHint", "MainBarBackdrop", "PopOutButton",
             "SourceToolbar", "SourceProfileGroup", "PopOutButtonIcon", "PopOutButtonText",
-            "BackButton", "ReloadButton", "HomeButton", "SaveProfileButton", "ProfileActionsButton",
-            "SaveProfileMenuItem", "EditProfileMenuItem", "DeleteProfileMenuItem", "ClearProfileMenuItem", "ShowPopoutButton",
+            "BackButton", "ReloadButton", "HomeButton", "SaveProfileButton", "ShowPopoutButton",
             "SettingsButton", "CloseButton",
             "SourcePlaceholder", "PlaceholderTitleText", "PlaceholderNoteText",
             "RuntimeErrorPanel", "RuntimeErrorTitle", "DownloadRuntimeButton",
@@ -301,14 +300,16 @@ public class XamlInvariantTests
             .Single(b => (string?)b.Attribute(XamlTestFiles.X + "Name") == name)
             .Attribute("Style")?.Value;
 
-        foreach (var accented in new[]
-                 {
-                     "BackButton", "ReloadButton", "HomeButton",
-                     "SaveProfileButton", "ProfileActionsButton", "ShowPopoutButton",
-                 })
+        foreach (var accented in new[] { "BackButton", "ReloadButton", "HomeButton", "ShowPopoutButton" })
         {
             Assert.Equal("{StaticResource AccentIconButton}", StyleOf(accented));
         }
+
+        // The star draws an icon instead of a glyph; its own template must keep the accent foreground.
+        Assert.Equal("{StaticResource LineIconButton}", StyleOf("SaveProfileButton"));
+        Assert.Equal("{StaticResource AccentIconButton}", doc.Descendants(XamlTestFiles.Pres + "Style")
+            .Single(e => (string?)e.Attribute(XamlTestFiles.X + "Key") == "LineIconButton")
+            .Attribute("BasedOn")?.Value);
 
         // Window management stays neutral. Close additionally keeps its own red-hover style.
         foreach (var neutral in new[] { "SettingsButton", "MinimizeButton", "MaximizeButton" })
@@ -328,34 +329,6 @@ public class XamlInvariantTests
         // AccentChromeGlyph, NOT AccentPrimary: the glyph rides the user's accent-intensity dial, so at
         // intensity 0 it returns to ordinary text color instead of being stuck on the accent.
         Assert.Equal("{DynamicResource AccentChromeGlyph}", setter.Attribute("Value")?.Value);
-    }
-
-    [Fact]
-    public void Profile_selector_uses_one_live_contrast_rail_not_nested_fill()
-    {
-        var doc = XamlTestFiles.Load("MainWindow.xaml");
-        var row = doc.Descendants(XamlTestFiles.Pres + "Grid")
-            .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "ProfileIdentityRow");
-
-        var rail = row.Descendants(XamlTestFiles.Pres + "Border")
-            .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "ProfileIdentityColorRail");
-        Assert.Equal("4", rail.Attribute("Width")?.Value);
-        Assert.Equal("{DynamicResource SurfaceHover}", rail.Attribute("Tag")?.Value);
-        var multi = rail.Element(XamlTestFiles.Pres + "Border.Background")!
-            .Element(XamlTestFiles.Pres + "MultiBinding")!;
-        Assert.Equal("{StaticResource ContrastBrushConverter}", multi.Attribute("Converter")?.Value);
-        var bindings = multi.Elements(XamlTestFiles.Pres + "Binding").ToList();
-        Assert.Equal("AccentColor", bindings[0].Attribute("Path")?.Value);
-        Assert.Equal("Tag", bindings[1].Attribute("Path")?.Value);
-        Assert.Equal("{RelativeSource Self}", bindings[1].Attribute("RelativeSource")?.Value);
-        Assert.Single(row.Descendants(XamlTestFiles.Pres + "Border"));
-        Assert.Null(row.Attribute("Background"));
-        Assert.Empty(row.Elements(XamlTestFiles.Pres + "Grid.Background"));
-
-        var label = row.Descendants(XamlTestFiles.Pres + "TextBlock")
-            .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "ProfileIdentityName");
-        Assert.Equal("{Binding Name}", label.Attribute("Text")?.Value);
-        Assert.Equal("{DynamicResource TextPrimary}", label.Attribute("Foreground")?.Value);
     }
 
     [Fact]
@@ -462,7 +435,6 @@ public class XamlInvariantTests
     [Theory]
     [InlineData("MainWindow.xaml")]
     [InlineData("SettingsWindow.xaml")]
-    [InlineData("Theme/ControlStyles.xaml")]
     public void Glyph_controls_use_the_icon_font(string file)
     {
         var doc = XamlTestFiles.Load(file);
@@ -748,7 +720,6 @@ public class XamlInvariantTests
             .ToDictionary(e => e.Attribute(XamlTestFiles.X + "Key")!.Value, e => e.Value.Trim());
         Assert.Equal(Hv(density.ButtonPadding), thicknesses["DensityButtonPadding"]);
         Assert.Equal(Hv(density.InputPadding), thicknesses["DensityInputPadding"]);
-        Assert.Equal(Hv(density.MenuItemPadding), thicknesses["DensityMenuItemPadding"]);
         Assert.Equal(Hv(density.ToolTipPadding), thicknesses["DensityToolTipPadding"]);
         Assert.Equal(new Thickness(1), density.BorderThicknessDefault);   // catalog stays uniform 1...
         Assert.Equal("1", thicknesses["BorderThicknessDefault"]);          // ...and seeds as the "1" shorthand
@@ -797,9 +768,6 @@ public class XamlInvariantTests
         AssertSetter(controls, "IconButton", "Height", "DensityIconButtonSize");
         AssertSetter(controls, "PinToggle", "Width", "DensityIconButtonSize");
         AssertSetter(controls, "PinToggle", "Height", "DensityIconButtonSize");
-        AssertSetter(controls, "DarkComboBoxItem", "Padding", "DensityMenuItemPadding");
-        AssertSetter(controls, "DarkComboBox", "Height", "DensityControlHeight");
-        AssertSetter(controls, "DarkComboBox", "BorderThickness", "BorderThicknessDefault");
         AssertSetter(controls, "ScrollBar", "Width", "DensityScrollbarThickness");
         // MinWidth rides the same token — WPF coerces rendered width to >= MinWidth, so a literal here
         // would silently oversize the Sharp scrollbar; lock it too (review feas08-misses-scrollbar-minwidth).
@@ -867,13 +835,6 @@ public class XamlInvariantTests
         Assert.All(main, e =>
             Assert.Equal("{DynamicResource AccentText}", e.Attribute("Foreground")?.Value));
 
-        var comboSelected = XamlTestFiles.Load("Theme/ControlStyles.xaml").Descendants()
-            .Where(e => e.Name.LocalName == "Trigger" && (string?)e.Attribute("Property") == "IsSelected")
-            .SelectMany(t => t.Elements(XamlTestFiles.Pres + "Setter"))
-            .Where(s => s.Attribute("Property")?.Value == "Foreground")
-            .ToList();
-        Assert.All(comboSelected, s =>
-            Assert.Equal("{DynamicResource AccentText}", s.Attribute("Value")?.Value));
     }
 
     [Fact]
@@ -1016,21 +977,7 @@ public class XamlInvariantTests
         Assert.Equal("Transparent", RestingBorderBrush("DarkButton"));
         Assert.Equal("Transparent", RestingBorderBrush("AccentButton"));
         Assert.Equal("Transparent", RestingBorderBrush("DarkTextBox"));
-        Assert.Equal("Transparent", RestingBorderBrush("DarkComboBox"));
         Assert.Equal("Transparent", RestingBorderBrush("PinToggle"));
-
-        // DarkComboBox remains one neutral dark control; profile identity lives only in the row rail.
-        // The toggle border is the inline Border x:Name="bd" inside the ToggleButton template;
-        // the dropdown popup border (x:Name="DropDownBorder") intentionally keeps BorderSubtle.
-        var comboStyle = styles.Descendants(XamlTestFiles.Pres + "Style")
-            .Single(e => (string?)e.Attribute(XamlTestFiles.X + "Key") == "DarkComboBox");
-        var comboDescBorders = comboStyle.Descendants(XamlTestFiles.Pres + "Border").ToList();
-        var toggleBorder = comboDescBorders
-            .Single(b => (string?)b.Attribute(XamlTestFiles.X + "Name") == "bd");
-        var dropDownBorder = comboDescBorders
-            .Single(b => (string?)b.Attribute(XamlTestFiles.X + "Name") == "DropDownBorder");
-        Assert.Equal("Transparent", toggleBorder.Attribute("BorderBrush")?.Value);
-        Assert.Equal("{DynamicResource BorderSubtle}", dropDownBorder.Attribute("BorderBrush")?.Value);
 
         // DarkTextBox keyboard-focus trigger must still paint the accent ring.
         var textBox = styles.Descendants(XamlTestFiles.Pres + "Style")

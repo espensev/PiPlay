@@ -211,6 +211,44 @@ public class PopoutStripTests
     });
 
     [Fact]
+    public void The_star_says_whether_the_page_is_saved_in_every_view() => StaTestThread.Invoke(() =>
+    {
+        var w = NewPlayer();
+        Layout(w, 960);
+        var star = Named<Button>(w, "SaveProfileButton");
+        LineIcon Icon(string name) =>
+            Assert.IsType<LineIcon>(((Control)w.FindName(name)).Template.FindName("icon", (Control)w.FindName(name)));
+
+        void Says(bool saved)
+        {
+            var label = saved ? "Saved. Edit this profile" : "Save as profile";
+            Assert.Equal(label, star.ToolTip);
+            Assert.Equal(label, System.Windows.Automation.AutomationProperties.GetName(star));
+            Assert.Equal(saved, Icon("SaveProfileButton").IsFilled);
+            Assert.Same(AppIcons.Star, Icon("SaveProfileButton").Data);
+            // The Focused view's own star hears it through this script.
+            Assert.Contains($"pageSaved: {(saved ? "true" : "false")}",
+                PlayerFirstSurfaceBridge.ConfigurationScript(w.FocusedSurfaceAppearance));
+            Assert.All(new[] { "SettingsButton", "ExpandButton", "CloseButton" }, name => Assert.False(Icon(name).IsFilled));
+        }
+
+        Says(false);
+        w.ShowPageSaved(true);
+        Says(true);
+
+        // A page load, the other view and a Pin say nothing about profiles.
+        w.CompleteNavigationForTests(w.BeginNavigationForTests(), succeeded: true);
+        Named<ToggleButton>(w, "PresentationToggle").IsChecked = true;
+        Named<ToggleButton>(w, "PinToggle").IsChecked = true;
+        Named<ToggleButton>(w, "PresentationToggle").IsChecked = false;
+        Says(true);
+
+        w.ShowPageSaved(false);
+        Says(false);
+        w.Close();
+    });
+
+    [Fact]
     public void The_view_button_says_where_it_goes() => StaTestThread.Invoke(() =>
     {
         var w = NewPlayer();

@@ -25,13 +25,13 @@ namespace PiPlay;
 /// </summary>
 internal enum SourceToolbarTier
 {
-    /// <summary>Brand + channel tag, full combo width, primary button keeps its text label.</summary>
+    /// <summary>Brand + channel tag, full profile button width, primary button keeps its text label.</summary>
     Full = 0,
-    /// <summary>Primary label hidden (icon only) and the combo narrows.</summary>
+    /// <summary>Primary label hidden (icon only) and the profile button narrows.</summary>
     Compact = 1,
     /// <summary>Brand title text, channel tag and the pinned hint hidden; the icon remains.</summary>
     Narrow = 2,
-    /// <summary>Whole brand column hidden and the combo narrows further.</summary>
+    /// <summary>Whole brand column hidden, the profile button narrows further and the stage buttons close up.</summary>
     Tight = 3,
 }
 
@@ -42,10 +42,9 @@ public partial class MainWindow : Window
     private const string GlyphRestore = "";
     private const string GlyphPopOut = "\uE8A7";
     private const string GlyphBringBack = "\uE73F";
-    private const double ComboFullWidth = 168;
-    private const double ComboCompactWidth = 128;
-    private const double ComboTightWidth = 96;
-
+    private const double ProfilesFullWidth = 204;
+    private const double ProfilesCompactWidth = 164;
+    private const double ProfilesTightWidth = 132;
 
     private readonly SettingsService _settingsService = new();
     private AppSettings _settings;
@@ -66,8 +65,15 @@ public partial class MainWindow : Window
     // The page Retry returns to after a WebView2 process failure (spec 15.4), or null for the last
     // saved address. Cleared as soon as an initialization consumes it.
     private string? _retrySourceUrl;
+    // The address the Source reported last. The address box is no record of it: people type there, and
+    // it stays empty on Home and while the Popout has the video.
+    private string? _sourceAddress;
+    // What the box holds when nothing in it waits to be sent. Any other text was typed there since.
+    private string _settledBoxText = string.Empty;
+    private bool _deactivated;
     private bool _placementRestored;
-    private bool _loadingProfiles;
+    // The profile that already holds the open page, which the star edits instead of saving again.
+    private Profile? _savedProfile;
     private bool _savingProfile;
     private string? _pendingUrl;
     private YouTubeTarget? _pendingProfileTarget;
@@ -77,6 +83,9 @@ public partial class MainWindow : Window
     private bool _popoutInProgress;
     private bool _returnInProgress;
     private PlayerWindow? _player;
+    // Where the open Popout's pin and place came from, and go back to when it closes or changes hands
+    // (spec 17).
+    private PopoutOrigin _popoutOrigin;
     private bool _sourcePinSuspendedForPopout;
     private bool _sourceTopmostBeforePopout;
     private bool _sourceNavigationSuspended;
@@ -198,8 +207,12 @@ public partial class MainWindow : Window
         ApplyAuto(_settings.AutoPopout);
         ApplySourceAppearance();
         ApplySourceBarOpacity();
-        LoadProfilesIntoCombo();
+        WireProfilePanel();
+        RefreshProfiles();
         ApplyChannelTitle();
+        Activated += (_, _) => _deactivated = false;
+        Deactivated += (_, _) => _deactivated = true;
+        ShowAddressInBox();
         UpdatePopoutActionState();
         ApplySourceToolbarLayout(Width);
     }
@@ -373,9 +386,9 @@ public partial class MainWindow : Window
         var rebuild = BrowserFailurePolicy.RequiresBrowserRebuild(kind);
 
         // Retry returns to the page the Source was on when it failed. After a render-process exit
-        // the core is alive and still reports it; after a browser-process exit the core is dead
-        // and the address bar is the only record of it.
-        _retrySourceUrl = RetryAddress(rebuild ? UrlBox.Text : Browser.CoreWebView2?.Source);
+        // the core is alive and still reports it; after a browser-process exit the core is dead,
+        // and what it reported last is the only record.
+        _retrySourceUrl = RetryAddress(rebuild ? _sourceAddress : Browser.CoreWebView2?.Source);
 
         if (rebuild)
         {
@@ -395,8 +408,7 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// The address Retry can return to, taken from what the browser side has on record. Only a real
-    /// page counts: WebView2 reports "about:blank" for a document that is not one, and an address
-    /// bar can hold something half typed.
+    /// page counts: WebView2 reports "about:blank" for a document that is not one.
     /// </summary>
     internal static string? RetryAddress(string? candidate) =>
         candidate is not null && Uri.TryCreate(candidate, UriKind.Absolute, out var uri)
@@ -457,11 +469,13 @@ public partial class MainWindow : Window
 
         e.Cancel = true;
         Log.Info($"Source navigation blocked, opening externally: {Log.RedactUrl(e.Uri)}");
+        SettleAddressBox();   // the page stays, whatever the box asked for
         ExternalLinks.Open(e.Uri);
     }
 
     private async void Core_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
+        SettleAddressBox();   // opening the page that is already open reports no new address
         if (await CompleteProfileNavigationAsync(e.NavigationId, e.IsSuccess,
                 () => TryGetSourceCore()?.Source, WaitForProfileVideoAsync, target => StartVideoPopoutAsync(target)))
             return;
@@ -647,8 +661,50 @@ public partial class MainWindow : Window
 
     private void Core_SourceChanged(object? sender, CoreWebView2SourceChangedEventArgs e)
     {
-        // Display the real URL for usability; we never *log* the query (see Log.RedactUrl).
-        UrlBox.Text = Browser.CoreWebView2.Source;
+        ShowSourceAddress(Browser.CoreWebView2.Source);
+    }
+
+    // YouTube moves between pages without loading one, so the box, Pop out video and the star follow
+    // the address. It also does so by itself, which must not overwrite what someone is typing.
+    private void ShowSourceAddress(string url)
+    {
+        _sourceAddress = url;
+        SettleAddressBox();
+        UpdatePopoutActionState();
+        UpdateSourceCommandAvailability();
+    }
+
+    /// <summary>Show the open page's address, unless someone is in the middle of typing another.</summary>
+    private void SettleAddressBox()
+    {
+        // Switching to another app takes the keyboard but not the box's place: the text is still wanted.
+        var inUse = UrlBox.IsKeyboardFocused || (_deactivated && UrlBox.IsFocused);
+        if (inUse && UrlBox.Text != _settledBoxText) return;
+        var shown = UrlBox.Text;
+        ShowAddressInBox();
+        // Typing must replace the new address like it would have replaced the old one.
+        if (inUse && UrlBox.Text != shown) UrlBox.SelectAll();
+    }
+
+    /// <summary>
+    /// What the address box holds while nobody types in it: the open page, for usability (we never
+    /// *log* the query, see Log.RedactUrl). Home and a document that is no page leave it empty, so the
+    /// hint shows what it takes. While the video plays in the Popout the hint says that instead.
+    /// </summary>
+    private void ShowAddressInBox()
+    {
+        var page = _sourceNavigationSuspended ? null : RetryAddress(_sourceAddress);
+        _settledBoxText = page is null || ProfilePage.KindOf(page) == ProfilePageKind.Home ? string.Empty : page;
+        UrlBox.Text = _settledBoxText;
+        TextBoxHint.SetText(UrlBox, _sourceNavigationSuspended
+            ? "Playing in the Popout"
+            : "Search YouTube or paste a link");
+    }
+
+    internal void SourceAddressChangedForTests(string url)
+    {
+        _settings.LastUrl = url;
+        ShowSourceAddress(url);
     }
 
     // --- Navigation entry points ---
@@ -692,12 +748,14 @@ public partial class MainWindow : Window
     {
         if (e.Key == Key.Escape)
         {
-            UrlBox.Text = Browser.CoreWebView2?.Source ?? _settings.LastUrl ?? string.Empty;
-            Keyboard.ClearFocus();
+            ShowAddressInBox();
+            // With nothing focused no key reaches the window, and F6 or Ctrl+L would be dead.
+            if (!Focus()) Keyboard.ClearFocus();
             e.Handled = true;
             return;
         }
         if (e.Key != Key.Enter) return;
+        _settledBoxText = UrlBox.Text;   // sent: the page it opens may show its own address
         NavigateInternal(UrlBox.Text);
         e.Handled = true;
     }
@@ -795,12 +853,22 @@ public partial class MainWindow : Window
         ChannelTag.Visibility = _channelTitled && tier < SourceToolbarTier.Narrow
             ? Visibility.Visible
             : Visibility.Collapsed;
-        ProfilesCombo.Width = tier switch
+        ProfilesButton.Width = tier switch
         {
-            SourceToolbarTier.Tight => ComboTightWidth,
-            SourceToolbarTier.Compact or SourceToolbarTier.Narrow => ComboCompactWidth,
-            _ => ComboFullWidth,
+            SourceToolbarTier.Tight => ProfilesTightWidth,
+            SourceToolbarTier.Compact or SourceToolbarTier.Narrow => ProfilesCompactWidth,
+            _ => ProfilesFullWidth,
         };
+        // The widths are picked for 30 DIP icon buttons. A denser theme's star grows, and the group
+        // grows with it, so the header keeps its steps.
+        var star = TryFindResource("DensityIconButtonSize") is double size ? size : 30;
+        SourceProfileGroup.Margin = new Thickness(2, 0, Math.Max(2, star - 28), 0);
+        // An open Popout adds a button. At 760 the 36 DIP buttons of Soft Glass have room for it only
+        // without gaps.
+        var tight = tier >= SourceToolbarTier.Tight;
+        PinToggle.Margin = AutoToggle.Margin = tight ? new Thickness(0) : new Thickness(4, 0, 4, 0);
+        ShowPopoutButton.Margin = tight ? new Thickness(0) : new Thickness(2, 0, 2, 0);
+        PopOutButton.Margin = tight ? new Thickness(2, 6, 2, 6) : new Thickness(4, 6, 6, 6);
         PopOutButtonText.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         PopOutButtonIcon.Margin = compact ? new Thickness(0) : new Thickness(0, 0, 8, 0);
         if (compact)
@@ -812,16 +880,6 @@ public partial class MainWindow : Window
             PopOutButton.ClearValue(Control.PaddingProperty);
         }
     }
-
-    private void ProfileActionsButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (!ProfileCommandsAvailable) return;
-        UpdateProfileCommandState();
-        ProfileActionsMenu.PlacementTarget = ProfileActionsButton;
-        ProfileActionsMenu.Placement = PlacementMode.Bottom;
-        ProfileActionsMenu.IsOpen = true;
-    }
-
 
     // --- Pin / topmost (spec 6.3) ---
 
@@ -1077,19 +1135,130 @@ public partial class MainWindow : Window
 
     // --- Profiles (spec 17) ---
 
-    private void LoadProfilesIntoCombo()
+    /// <summary>Bring everything that shows the profile list or the active profile up to date.</summary>
+    private void RefreshProfiles()
     {
-        _loadingProfiles = true;
-        var profiles = _settings.Profiles.ToList();
-        ProfilesCombo.ItemsSource = profiles;
-        ProfilesCombo.SelectedItem = _settings.ActiveProfileName is null
-            ? null
-            : profiles.FirstOrDefault(p => string.Equals(p.Name, _settings.ActiveProfileName, StringComparison.OrdinalIgnoreCase));
-        _loadingProfiles = false;
+        UpdateProfilesButton();
         // A profile's pin governs Popout launches only; the main window keeps its own Pin (spec 17).
         ApplyTopmost(_settings.MainWindow.Topmost);
-        UpdateProfileCommandState();
+        UpdateSourceCommandAvailability();
         ApplyResolvedAccent();
+    }
+
+    private void UpdateProfilesButton()
+    {
+        var name = ActiveProfile?.Name;
+        ProfilesButtonRail.Visibility = name is null ? Visibility.Collapsed : Visibility.Visible;
+        ProfilesButtonText.Text = name ?? "Profiles";
+        ProfilesButtonText.SetResourceReference(TextBlock.ForegroundProperty,
+            name is null ? "TextSecondary" : "TextPrimary");
+        ProfilesButton.ToolTip = name ?? "Profiles";
+        System.Windows.Automation.AutomationProperties.SetName(ProfilesButton,
+            name is null ? "Profiles. None active" : $"Profiles. Active: {name}");
+    }
+
+    // --- The profile panel ---
+
+    private void WireProfilePanel()
+    {
+        ProfilePanel.OpenRequested += profile =>
+        {
+            CloseProfilePanel(focusButton: true);
+            OpenProfile(profile);
+        };
+        ProfilePanel.EditRequested += profile =>
+        {
+            CloseProfilePanel(focusButton: true);
+            EditProfile(profile, this);
+        };
+        ProfilePanel.SaveRequested += async () =>
+        {
+            CloseProfilePanel(focusButton: true);
+            await SaveProfileCoreAsync(this);
+        };
+        ProfilePanel.DismissRequested += () => CloseProfilePanel(focusButton: true);
+
+        // The popup stays where it opened, so it goes when the keyboard or the window leaves it.
+        ProfilePanel.IsKeyboardFocusWithinChanged += (_, e) =>
+        {
+            if (e.NewValue is false) CloseProfilePanel();
+        };
+        Deactivated += (_, _) => CloseProfilePanel();
+        LocationChanged += (_, _) => CloseProfilePanel();
+        SizeChanged += (_, _) => CloseProfilePanel();
+        StateChanged += (_, _) => CloseProfilePanel();
+    }
+
+    // The popup's own IsOpen reads false until the window has loaded, so the button keeps the state.
+    private bool ProfilePanelShowing => ProfilesButton.Tag is not null;
+
+    private void ProfilesButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (ProfilePanelShowing) CloseProfilePanel(focusButton: true);
+        else OpenProfilePanel();
+    }
+
+    // Enter and Space already click the button.
+    private void ProfilesButton_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Down or Key.F4)) return;
+        OpenProfilePanel();
+        e.Handled = true;
+    }
+
+    private void OpenProfilePanel()
+    {
+        if (!ProfileCommandsAvailable) return;
+        ProfilePanel.Load(_settings.Profiles, ActiveProfile, SaveProfileRefusalReason());
+        ProfilePanel.MaxListHeight = ProfileListRoom();
+        var offset = (double)FindResource("PopupHorizontalOffset");
+        // With "right-handed" menu alignment Windows lines a popup up with its target's right edge.
+        if (SystemParameters.MenuDropAlignment)
+        {
+            ProfilePanel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            offset += ProfilePanel.DesiredSize.Width - ProfilesButton.Width;
+        }
+        ProfilesPopup.HorizontalOffset = offset;
+        ProfilesButton.Tag = "Open";
+        // The click that closes the panel must not reach the button and open it again.
+        ProfilesButton.IsHitTestVisible = false;
+        ProfilesPopup.IsOpen = true;
+    }
+
+    /// <summary>How tall the list may be before it would leave the screen below the button.</summary>
+    private double ProfileListRoom()
+    {
+        const double frame = 32;   // the panel's border and padding, its shadow, and air at the edge
+        var room = SystemParameters.WorkArea.Height / 2;
+        if (PresentationSource.FromVisual(ProfilesButton) is { CompositionTarget: { } target } &&
+            WindowPlacementService.TryCapture(this)?.MonitorWorkArea is { } work)
+        {
+            var below = ProfilesButton.PointToScreen(new Point(0, ProfilesButton.ActualHeight)).Y;
+            room = (work.Y + work.Height - below) / target.TransformToDevice.M22 - frame;
+        }
+        return Math.Max(96, room);
+    }
+
+    private void CloseProfilePanel(bool focusButton = false)
+    {
+        if (!ProfilePanelShowing) return;
+        ProfilesPopup.IsOpen = false;
+        ReleaseProfilesButton();
+        if (focusButton) ProfilesButton.Focus();
+    }
+
+    private void ProfilesPopup_Opened(object? sender, EventArgs e) => ProfilePanel.FocusHighlight();
+
+    // Also reached when a click elsewhere closes the panel.
+    private void ProfilesPopup_Closed(object? sender, EventArgs e)
+    {
+        if (!ProfilesPopup.IsOpen) ReleaseProfilesButton();
+    }
+
+    private void ReleaseProfilesButton()
+    {
+        ProfilesButton.Tag = null;
+        ProfilesButton.IsHitTestVisible = true;
     }
 
     private bool? _canGoBackForTests;
@@ -1121,41 +1290,25 @@ public partial class MainWindow : Window
         ReloadButton.IsEnabled = enabled;
         HomeButton.IsEnabled = enabled;
         UrlBox.IsEnabled = enabled;
-        ProfilesCombo.IsEnabled = profileEnabled;
-        // Saving from a page that is not a video, playlist or channel disables the
-        // save-profile actions with a tooltip reason instead of opening a modal with no field in it.
-        var saveRefusal = SaveProfileRefusalReason();
-        SaveProfileButton.IsEnabled = profileEnabled && saveRefusal is null;
-        SaveProfileMenuItem.IsEnabled = profileEnabled && saveRefusal is null;
-        PlaceholderSaveProfileButton.IsEnabled = profileEnabled && saveRefusal is null;
-        SaveProfileButton.ToolTip = saveRefusal ?? SaveProfileTooltip;
-        PlaceholderSaveProfileButton.ToolTip = saveRefusal ?? PlaceholderSaveProfileTooltip;
-        if (saveRefusal is not null) ToolTipService.SetShowOnDisabled(SaveProfileButton, true);
-        ProfileActionsButton.IsEnabled = profileEnabled;
+        ProfilesButton.IsEnabled = profileEnabled;
+        if (!profileEnabled) CloseProfilePanel();
+        UpdateSaveProfileCommands(profileEnabled);
         AutoToggle.IsEnabled = enabled || (_sourceNavigationSuspended && profileEnabled && AutoToggle.IsChecked == true);
-
-        var hasProfile = profileEnabled && ProfilesCombo.SelectedItem is Profile;
-        EditProfileMenuItem.IsEnabled = hasProfile;
-        ClearProfileMenuItem.IsEnabled = hasProfile;
-        DeleteProfileMenuItem.IsEnabled = hasProfile;
-        if (!profileEnabled) ProfileActionsMenu.IsOpen = false;
         SettingsButton.IsEnabled = !_returnInProgress && !_privacyActionInProgress && !_mainWindowClosing;
     }
 
-    /// <summary>Edit/Delete act on the selected profile, so they are enabled only when one is picked.</summary>
-    private void UpdateProfileCommandState() => UpdateSourceCommandAvailability();
-
-    private void ProfilesCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    /// <summary>Open a profile, or none at all: the active profile, its accent and its page (spec 17).</summary>
+    internal void OpenProfile(Profile? profile)
     {
-        UpdateProfileCommandState();
-        if (_loadingProfiles) return;
-        if (ProfilesCombo.SelectedItem is not Profile profile)
+        if (profile is null)
         {
             _pendingProfileTarget = null;
             ProfileAccentService.ClearActiveProfile(_settings);
             ApplyResolvedAccent();
             ApplyTopmost(_settings.MainWindow.Topmost);
             _settingsService.Save(_settings);
+            UpdateProfilesButton();
+            UpdateSourceCommandAvailability();
             return;
         }
 
@@ -1163,7 +1316,6 @@ public partial class MainWindow : Window
             PopoutLaunchPolicy.IsLaunchableTarget(target);
         if (_player is not null && !playable)
         {
-            LoadProfilesIntoCombo();
             PlaceholderNoteText.Text = "Bring the video back before opening a browse-only profile.";
             PlaceholderNoteText.Visibility = Visibility.Visible;
             return;
@@ -1174,52 +1326,75 @@ public partial class MainWindow : Window
         _settingsService.Save(_settings);
         // A profile's pin governs Popout launches only; the main window keeps its own Pin (spec 17).
         ApplyTopmost(_settings.MainWindow.Topmost);
+        UpdateProfilesButton();
+        UpdateSourceCommandAvailability();
 
         if (_player is not null)
         {
-            var (pin, _) = ProfileService.ResolveLaunchOverrides(
-                profile, target.VideoId, _settings.Player, target.PlaylistId);
             var presentation = PopoutPresentationPolicy.ResolveEffectivePresentation(
                 profile.Presentation, _settings.Player.FocusedPresentation);
             PlaceholderNoteText.Visibility = Visibility.Collapsed;
-            // Only the profile's own placement retargets the Popout: without it, the window the user
-            // just placed by hand stays where it is (the global fallback is for fresh launches only).
-            _player.RetargetInPlace(target, pin, profile.Bounds, presentation);
+            var (pin, placement) = HandPopoutTo(profile, target);
+            LastPopoutMoveForTests = placement;
+            _player.RetargetInPlace(target, pin, placement, presentation);
             return;
         }
 
         NavigateInternal(profile.Url, playable ? target : null);
     }
 
-    private void ClearProfileButton_Click(object sender, RoutedEventArgs e) => ProfilesCombo.SelectedItem = null;
-
     private async void SaveProfileButton_Click(object sender, RoutedEventArgs e) =>
-        await SaveProfileCoreAsync(this);
+        await SaveOrEditOpenPageAsync(this);
 
     private async void PlaceholderSaveProfileButton_Click(object sender, RoutedEventArgs e) =>
-        await SaveProfileCoreAsync(this);
+        await SaveOrEditOpenPageAsync(this);
 
     private async void Player_SaveProfileRequested(object? sender, EventArgs e) =>
-        await SaveProfileCoreAsync(_player ?? (Window)this);
+        await SaveOrEditOpenPageAsync(_player ?? (Window)this);
 
-    private const string SaveProfileTooltip = "Save the current video or playlist as a profile";
+    private void Player_AddressChanged(object? sender, EventArgs e) => UpdateSourceCommandAvailability();
+
+    private const string SavedProfileTooltip = "Saved. Edit this profile";
+    private const string SaveProfileTooltip = "Save as profile";
     private const string PlaceholderSaveProfileTooltip = "Save the active Popout video or playlist as a profile";
-    private const string SaveProfileNotSavableHint = "Open a video to save a profile";
+    private const string SaveProfileNotSavableHint = "Open a video, playlist or channel to save it";
 
-    /// <summary>Why the save-profile actions cannot run right now, or null when the current page
-    /// (or an open Popout's address) is a savable video, playlist or channel.</summary>
-    private string? SaveProfileRefusalReason()
+    /// <summary>The page the star and Save act on: the open Popout's when there is one.</summary>
+    private string? OpenPageUrl =>
+        _player is null ? TryGetSourceCore()?.Source ?? _settings.LastUrl : _player.CurrentLiveUrl;
+
+    private string? SaveProfileRefusalReason() =>
+        ProfilePage.IsSavable(OpenPageUrl) ? null : SaveProfileNotSavableHint;
+
+    private void UpdateSaveProfileCommands(bool profileEnabled)
     {
-        if (_player is not null)
-        {
-            // With a Popout open, the button follows the Popout's address.
-            if (YouTubeUrlHelper.IsSupportedProfileUrl(_player.CurrentLiveUrl, out _)) return null;
-            if (!string.IsNullOrEmpty(_player.ReturnVideoId)) return null;
-            return SaveProfileNotSavableHint;
-        }
+        _savedProfile = ProfilePage.FindSaved(_settings.Profiles, OpenPageUrl, ActiveProfile);
+        var refusal = SaveProfileRefusalReason();
 
-        var candidate = TryGetSourceCore()?.Source ?? _settings.LastUrl;
-        return YouTubeUrlHelper.IsSupportedProfileUrl(candidate, out _) ? null : SaveProfileNotSavableHint;
+        var tip = _savedProfile is not null ? SavedProfileTooltip : refusal ?? SaveProfileTooltip;
+        SaveProfileIcon.IsFilled = _savedProfile is not null;
+        SaveProfileButton.IsEnabled = profileEnabled && (_savedProfile is not null || refusal is null);
+        SaveProfileButton.ToolTip = tip;
+        System.Windows.Automation.AutomationProperties.SetName(SaveProfileButton,
+            _savedProfile is not null ? SavedProfileTooltip : SaveProfileTooltip);
+
+        var label = _savedProfile is not null ? "Edit profile" : SaveProfileTooltip;
+        PlaceholderSaveProfileButton.Content = label;
+        System.Windows.Automation.AutomationProperties.SetName(PlaceholderSaveProfileButton, label);
+        PlaceholderSaveProfileButton.IsEnabled = SaveProfileButton.IsEnabled;
+        PlaceholderSaveProfileButton.ToolTip =
+            _savedProfile is not null ? SavedProfileTooltip : refusal ?? PlaceholderSaveProfileTooltip;
+
+        _player?.ShowPageSaved(_savedProfile is not null);
+    }
+
+    /// <summary>The star, the card's button and the Popout's own Save button.</summary>
+    private async Task SaveOrEditOpenPageAsync(Window dialogOwner)
+    {
+        if (!ProfileCommandsAvailable) return;
+        UpdateSourceCommandAvailability();   // the page may have moved since the last report
+        if (_savedProfile is { } saved) EditProfile(saved, dialogOwner);
+        else await SaveProfileCoreAsync(dialogOwner);
     }
 
     internal void SetLastUrlForTests(string url) => _settings.LastUrl = url;
@@ -1235,22 +1410,13 @@ public partial class MainWindow : Window
             bool? profileTopmost;
             PlacementData? profileBounds;
 
+            var fromPopout = _player is not null;
             if (_player is not null)
             {
                 candidateUrl = _player.CurrentLiveUrl;
-                if (!YouTubeUrlHelper.IsSupportedProfileUrl(candidateUrl, out _)
-                    && !string.IsNullOrEmpty(_player.ReturnVideoId))
-                {
-                    candidateUrl = YouTubeUrlHelper.BuildWatchUrl(new YouTubeTarget
-                    {
-                        VideoId = _player.ReturnVideoId,
-                        PlaylistId = _player.ReturnPlaylistId,
-                    });
-                }
                 suggestedTitle = PlayerWindow.CleanStageTitle(_player.CurrentDocumentTitle);
                 profileTopmost = _player.Topmost;
-                profileBounds = PlacementMath.ForNextLaunch(WindowPlacementService.TryCapture(_player))
-                    ?? _settings.Player.Placement;
+                profileBounds = CaptureOpenPopoutPlace() ?? _settings.Player.Placement;
             }
             else
             {
@@ -1269,50 +1435,43 @@ public partial class MainWindow : Window
                 profileBounds = null;
             }
 
-            if (!YouTubeUrlHelper.IsSupportedProfileUrl(candidateUrl, out var normalizedUrl))
+            var popout = fromPopout
+                ? new PopoutSnapshot(profileTopmost ?? false, profileBounds)
+                : null;
+            if (!ProfilePage.IsSavable(candidateUrl) ||
+                !YouTubeUrlHelper.IsSupportedProfileUrl(candidateUrl, out var normalizedUrl))
             {
                 // No modal here any more — the save actions are disabled with a
                 // tooltip reason while the page is not a savable target (UpdateSourceCommandAvailability).
                 return;
             }
 
-            var name = Prompt.AskText(
-                dialogOwner,
-                "Save profile",
-                "Name this profile:",
-                initial: suggestedTitle,
-                requireNonEmpty: true);
-            if (string.IsNullOrWhiteSpace(name)) return;
-            name = name.Trim();
-
-            var existing = ProfileService.Find(_settings, name);
-            if (existing is not null)
+            var active = ActiveProfile;
+            var choice = AskSaveProfile(dialogOwner, new SaveProfileRequest(
+                normalizedUrl,
+                suggestedTitle,
+                ProfilePage.SuggestName(suggestedTitle),
+                ProfileAccentService.PickDistinctProfileAccent(_settings, EffectiveAccentColor),
+                EffectiveAccentColor,
+                popout,
+                active is not null && !ProfilePage.IsSamePage(active.Url, normalizedUrl) ? active.Name : null,
+                (dialog, name) => ProfileService.Find(_settings, name) is null || Prompt.AskConfirm(
+                    dialog, "Replace profile?", $"A profile named \"{name}\" already exists. Replace it?", "Replace")));
+            if (choice is null) return;
+            if (choice.UpdateInstead)
             {
-                if (!Prompt.AskConfirm(dialogOwner, "Replace profile?",
-                        $"A profile named \"{name}\" already exists. Replace it?", "Replace"))
-                {
-                    return;
-                }
-            }
-
-            var defaultAccent = ProfileAccentService.PickDistinctProfileAccent(_settings, EffectiveAccentColor);
-            var saved = ProfileService.CreateQuickSaveProfile(
-                existing, name, normalizedUrl, profileTopmost, defaultAccent, profileBounds);
-            var previousProfiles = _settings.Profiles;
-            var previousActiveName = _settings.ActiveProfileName;
-            _settings.Profiles = previousProfiles.ToList();
-            ProfileService.Save(_settings, saved);
-            ProfileAccentService.SetActiveProfile(_settings, saved);
-            if (!_settingsService.Save(_settings))
-            {
-                _settings.Profiles = previousProfiles;
-                _settings.ActiveProfileName = previousActiveName;
-                Prompt.ShowInfo(dialogOwner, "Save profile",
-                    "PiPlay couldn't write settings.json to disk. Check folder permissions and try again.");
+                if (active is not null && !UpdateProfilePage(active, normalizedUrl))
+                    WarnProfileNotWritten(dialogOwner);
                 return;
             }
-            LoadProfilesIntoCombo();
-            Log.Info("Profile saved.");
+
+            // Unchecked, a new profile leaves pin and window unset and a replaced one keeps its own.
+            if (!choice.RememberWindow) (profileTopmost, profileBounds) = (null, null);
+            if (!StoreSavedProfile(choice.Name, normalizedUrl, profileTopmost, profileBounds,
+                    choice.Color, choice.ColorPicked))
+            {
+                WarnProfileNotWritten(dialogOwner);
+            }
         }
         finally
         {
@@ -1320,47 +1479,107 @@ public partial class MainWindow : Window
         }
     }
 
-    private void EditProfileButton_Click(object sender, RoutedEventArgs e)
+    /// <summary>Keep a saved profile and make it active. False when settings.json cannot be written.</summary>
+    internal bool StoreSavedProfile(
+        string name, string url, bool? topmost, PlacementData? bounds, string? color, bool colorPicked)
     {
-        if (ProfilesCombo.SelectedItem is not Profile original) return;
-
-        var capturableBounds = _player is not null
-            ? PlacementMath.ForNextLaunch(WindowPlacementService.TryCapture(_player))
-            : null;
-
-        var edited = Prompt.EditProfile(
-            this, original.Name, original.Url, original.AccentColor,
-            EffectiveAccentColor, accentPreview: QueueAccentPreview, presentation: original.Presentation,
-            topmost: original.Topmost, currentBounds: original.Bounds, capturableBounds: capturableBounds);
-        CancelQueuedAccentPreview();
-        if (edited is null)
+        var fromPopout = _player is not null;
+        if (fromPopout) StoreOpenPlayerWindow();
+        var saved = ProfileService.CreateQuickSaveProfile(
+            ProfileService.Find(_settings, name), name, url, topmost, color, bounds, colorPicked);
+        var previousProfiles = _settings.Profiles;
+        var previousActiveName = _settings.ActiveProfileName;
+        _settings.Profiles = previousProfiles.ToList();
+        ProfileService.Save(_settings, saved);
+        ProfileAccentService.SetActiveProfile(_settings, saved);
+        if (!_settingsService.Save(_settings))
         {
-            ApplyResolvedAccent();
-            return;   // cancelled (and an invalid edit never gets here)
+            _settings.Profiles = previousProfiles;
+            _settings.ActiveProfileName = previousActiveName;
+            return false;
         }
+        // Without its window and pin the save holds none of them, and they go back where they came from.
+        if (fromPopout && topmost is not null) _popoutOrigin = _popoutOrigin.Adopt(saved);
+        RefreshProfiles();
+        Log.Info("Profile saved.");
+        return true;
+    }
 
-        // Name, Url, Presentation, Accent, Topmost, and Bounds are editable.
+    /// <summary>"Update instead": the profile keeps everything but the page it opens.</summary>
+    private bool UpdateProfilePage(Profile profile, string url)
+    {
+        var current = ProfileService.Find(_settings, profile.Name);
+        if (current is null) return true;
         var updated = new Profile
         {
-            Name = edited.Value.Name,
-            Url = edited.Value.Url,
-            Presentation = PopoutPresentationPolicy.NormalizeProfilePresentation(edited.Value.Presentation),
-            AccentColor = ProfileService.NormalizeAccentForStorage(edited.Value.AccentColor),
-            Topmost = edited.Value.Topmost,
-            Bounds = edited.Value.Bounds,
+            Name = current.Name,
+            Url = url,
+            Presentation = current.Presentation,
+            AccentColor = current.AccentColor,
+            Topmost = current.Topmost,
+            Bounds = current.Bounds,
         };
+        var previousProfiles = _settings.Profiles;
+        _settings.Profiles = previousProfiles.ToList();
+        ProfileService.Update(_settings, current.Name, updated);
+        if (!_settingsService.Save(_settings))
+        {
+            _settings.Profiles = previousProfiles;
+            return false;
+        }
+        RefreshProfiles();
+        Log.Info("Profile page updated.");
+        return true;
+    }
 
+    // Tests answer the dialogs; the app shows them.
+    internal Action<Window> WarnProfileNotWritten { get; set; } = owner => Prompt.ShowInfo(owner, "Save profile",
+        "PiPlay couldn't write settings.json to disk. Check folder permissions and try again.");
+    internal Func<Window, SaveProfileRequest, SaveProfileChoice?> AskSaveProfile { get; set; } = ProfileDialogs.AskSave;
+    internal Func<Window, EditProfileRequest, EditProfileChoice?> AskEditProfile { get; set; } = ProfileDialogs.AskEdit;
+
+    private void EditProfile(Profile original, Window dialogOwner)
+    {
+        if (!ProfileCommandsAvailable) return;
+        var isActive = ReferenceEquals(original, ActiveProfile);
+
+        var choice = AskEditProfile(dialogOwner, new EditProfileRequest(
+            original,
+            EffectiveAccentColor,
+            DefaultFocused: _settings.Player.FocusedPresentation,
+            DefaultTopmost: _settings.Player.Topmost,
+            OpenPopoutPlace: CaptureOpenPopoutPlace(),
+            DefaultPlace: _settings.Player.Placement,
+            AccentPreview: isActive ? QueueAccentPreview : null,
+            ConfirmDelete: dialog => Prompt.AskConfirm(dialog, "Delete profile?",
+                $"Delete the profile \"{original.Name}\"? This can't be undone.", "Delete", danger: true)));
+        CancelQueuedAccentPreview();
+        if (choice?.Edited is not { } updated)
+        {
+            if (choice is not null) DeleteProfile(original);
+            ApplyResolvedAccent();
+            return;   // deleted, or cancelled
+        }
+
+        // A rename that collides is a different situation from a quick-save over the same name, so
+        // this says what happened, not what the user typed.
+        ApplyProfileEdit(original, updated, () => Prompt.AskConfirm(dialogOwner, "Replace profile?",
+            "A profile with this name already exists. Replace it?", "Replace"));
+    }
+
+    internal void ApplyProfileEdit(Profile original, Profile updated, Func<bool> mayReplace)
+    {
+        var wasOwner = _popoutOrigin.Is(original.Name);
         var outcome = ProfileService.Update(_settings, original.Name, updated);
         if (outcome == ProfileUpdateOutcome.NameConflict)
         {
-            // A rename that collides is a different situation from a quick-save over the same name
-            // It says what happened, not what the user typed.
-            if (!Prompt.AskConfirm(this, "Replace profile?",
-                    "A profile with this name already exists. Replace it?", "Replace"))
+            if (!mayReplace())
             {
                 ApplyResolvedAccent();
                 return;
             }
+            // The profile being replaced is gone, even though its name lives on.
+            if (!wasOwner) ForgetPopoutOwner(updated.Name);
             outcome = ProfileService.Update(_settings, original.Name, updated, overwrite: true);
         }
 
@@ -1371,9 +1590,10 @@ public partial class MainWindow : Window
         }
 
         ProfileAccentService.RenameActiveProfileIfMatches(_settings, original.Name, updated.Name);
+        if (wasOwner) _popoutOrigin = _popoutOrigin.Adopt(updated);
 
         _settingsService.Save(_settings);
-        LoadProfilesIntoCombo();
+        RefreshProfiles();
         // An edited address takes effect immediately for the active profile, through the same
         // navigation path selecting it uses; an open Popout keeps its playback.
         if (string.Equals(_settings.ActiveProfileName, updated.Name, StringComparison.OrdinalIgnoreCase) &&
@@ -1397,20 +1617,13 @@ public partial class MainWindow : Window
         NavigateInternal(url, playable ? target : null);
     }
 
-    private void DeleteProfileButton_Click(object sender, RoutedEventArgs e)
+    internal void DeleteProfile(Profile profile)
     {
-        if (ProfilesCombo.SelectedItem is not Profile profile) return;
-
-        if (!Prompt.AskConfirm(this, "Delete profile?",
-                $"Delete the profile \"{profile.Name}\"? This can't be undone.", "Delete", danger: true))
-        {
-            return;
-        }
-
+        ForgetPopoutOwner(profile.Name);
         ProfileService.Remove(_settings, profile.Name);
         ProfileAccentService.ClearActiveProfileIfMatches(_settings, profile.Name);
         _settingsService.Save(_settings);
-        LoadProfilesIntoCombo();
+        RefreshProfiles();
         Log.Info("Profile deleted.");
     }
 
@@ -1569,7 +1782,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Apply a reset to the live UI: defaults to settings.json, empty profiles combo, pin off.
+    /// Apply a reset to the live UI: defaults to settings.json, empty profile list, pin off.
     /// References no Browser/WebView2 member and queues no navigation, so the user stays signed in.
     /// Internal so a headless WPF test can prove it runs with a null CoreWebView2.
     /// </summary>
@@ -1584,7 +1797,7 @@ public partial class MainWindow : Window
         ApplyOwnCornerMode();
         ApplyOpenPlayerAppearance();
         UpdateAutoDetector();   // Auto is off after reset → stop the detector
-        LoadProfilesIntoCombo();
+        RefreshProfiles();
     }
 
     internal void ApplyPlayerPreferences(string themeId, string accentColor, string fadeDelayPreset,
@@ -1623,15 +1836,16 @@ public partial class MainWindow : Window
         ProfileAccentService.ResolvedAccentColor(_settings, EffectiveAccentColor);
 
     /// <summary>
-    /// Tells Settings which color its accent picker is about to edit. The picker
-    /// always edits whatever is painting the app, so it must say which — otherwise a user editing "the
-    /// app accent" while a colored profile is active would not know they were changing that profile.
+    /// Tells Settings that its accent picker is about to edit a profile's color, or null when it edits
+    /// the app accent. The picker always edits whatever is painting the app — without this, a user
+    /// editing "the app accent" while a colored profile is active would not know they were changing
+    /// that profile.
     /// </summary>
-    internal string AccentEditContext =>
+    internal string? AccentEditContext =>
         ProfileAccentService.AccentOverridingProfile(_settings) is { } profile
             ? $"Editing the color for profile “{profile.Name}” — it is driving the app accent. "
               + "Deselect the profile to edit the default accent instead."
-            : "Editing the app accent.";
+            : null;
 
     internal void LivePreviewAccent(string hex)
     {
@@ -1692,11 +1906,16 @@ public partial class MainWindow : Window
         _lastAppliedAccentIntensityPreview = _previewAccentIntensity;
     }
 
-    private void CancelQueuedAccentPreview()
+    private void DropPendingAccentPreview()
     {
         _accentPreviewTimer.Stop();
         _pendingAccentPreview = null;
         _pendingAccentIntensityPreview = null;
+    }
+
+    private void CancelQueuedAccentPreview()
+    {
+        DropPendingAccentPreview();
         _lastAppliedAccentPreview = null;
         _lastAppliedAccentIntensityPreview = null;
         _previewAccentIntensity = null;   // stop overriding: rendering follows persisted settings again
@@ -1747,6 +1966,11 @@ public partial class MainWindow : Window
 
     private void PreviewTheme(SettingsWindow dialog)
     {
+        // This paints the dialog's own values past the queue. A pick still waiting there would paint
+        // over them, and the next pick is compared with what is showing.
+        DropPendingAccentPreview();
+        _lastAppliedAccentPreview = dialog.AccentColor;
+        _lastAppliedAccentIntensityPreview = dialog.AccentIntensity;
         _previewThemeId = dialog.ThemeId;
         _previewAccentIntensity = dialog.AccentIntensity;
         var previewTheme = new ThemeSettings
@@ -1839,7 +2063,7 @@ public partial class MainWindow : Window
         ApplyThemeResources();
         ApplySourceAppearance();   // refresh the imperative pin/hint accent from the injected settings
         ApplySourceBarOpacity();
-        LoadProfilesIntoCombo();
+        RefreshProfiles();
     }
 
     internal string ResolvedAccentColorForTests => ResolvedAccentColor;
@@ -1861,14 +2085,53 @@ public partial class MainWindow : Window
     /// show. Without a player attached, dropping ApplyOpenPlayerAppearance from the revert is invisible.
     private void SetPlayer(PlayerWindow? player)
     {
-        if (_player is not null) _player.StageTitleChanged -= SetPlaceholderTitle;
+        if (_player is not null)
+        {
+            _player.StageTitleChanged -= SetPlaceholderTitle;
+            _player.AddressChanged -= Player_AddressChanged;
+            _player.ViewOrPinChanged -= Player_ViewOrPinChanged;
+        }
         _player = player;
         SetPlaceholderTitle(null);
-        if (player is not null) player.StageTitleChanged += SetPlaceholderTitle;
+        ShowPlaceholderState();
+        if (player is not null)
+        {
+            player.StageTitleChanged += SetPlaceholderTitle;
+            player.AddressChanged += Player_AddressChanged;
+            player.ViewOrPinChanged += Player_ViewOrPinChanged;
+        }
+        UpdateSourceCommandAvailability();
     }
 
-    private void SetPlaceholderTitle(string? title) =>
-        PlaceholderTitleText.Text = string.IsNullOrEmpty(title) ? "Playing in Video Popout" : title;
+    /// <summary>Take ownership of a new Popout and hear what it asks and reports.</summary>
+    private void HostPlayer(PlayerWindow player)
+    {
+        SetPlayer(player);
+        player.PlayerClosed += Player_OnClosed;
+        player.SettingsRequested += Player_SettingsRequested;
+        player.SaveProfileRequested += Player_SaveProfileRequested;
+    }
+
+    internal void HostPlayerForTests(PlayerWindow player) => HostPlayer(player);
+
+    private void SetPlaceholderTitle(string? title)
+    {
+        PlaceholderTitleText.Text = title ?? string.Empty;
+        PlaceholderTitleText.ToolTip = title;
+        PlaceholderTitleText.Visibility = string.IsNullOrEmpty(title) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void Player_ViewOrPinChanged(object? sender, EventArgs e) => ShowPlaceholderState();
+
+    /// <summary>How the Popout shows the video: its view, and whether it stays on top.</summary>
+    private void ShowPlaceholderState()
+    {
+        PlaceholderStateText.Text = _player is null
+            ? string.Empty
+            : (_player.Presentation == PopoutPresentation.Focused ? "Focused" : "Standard")
+              + (_player.Topmost ? " · On top" : string.Empty);
+        PlaceholderStateText.Visibility = _player is null ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     internal void AttachPlayerForTests(PlayerWindow? player) => SetPlayer(player);
     internal void PrepareExistingSettingsDialogForTests(SettingsWindow dialog, Window requester) =>
@@ -1877,7 +2140,7 @@ public partial class MainWindow : Window
     internal void SelectProfileForTests(string? name)
     {
         ProfileAccentService.SetActiveProfile(_settings, name is null ? null : ProfileService.Find(_settings, name));
-        LoadProfilesIntoCombo();
+        RefreshProfiles();
     }
 
     internal (string AccentColor, int FadeDelayMs, double ActiveWindowOpacity, double IdleWindowOpacity,
@@ -2172,8 +2435,7 @@ public partial class MainWindow : Window
 
             // The target's StartSeconds was normalized before URL construction: ordinary videos
             // keep the live/fallback timestamp, while a playlist-only first item starts at zero.
-            var (popoutTopmost, popoutPlacement) = ProfileService.ResolveLaunchOverrides(
-                ProfilesCombo.SelectedItem as Profile, target.VideoId, _settings.Player, target.PlaylistId);
+            var (popoutTopmost, popoutPlacement) = ResolveLaunchWindow(target.VideoId, target.PlaylistId);
             var player = new PlayerWindow(env, popoutUrl, popoutTopmost,
                 popoutPlacement, PlayerWindow.DefaultWidth, PlayerWindow.DefaultHeight,
                 ResolvedAccentColor,
@@ -2182,10 +2444,7 @@ public partial class MainWindow : Window
                 EffectiveStripAutoHide, EffectiveDwmCornerMode, EffectivePopoutCornerRadiusDip,
                 nudgePlayOnInitialPause: _sourceWasPlayingAtPopout || _popoutLaunchedWithoutVideo,
                 presentation: presentation);
-            SetPlayer(player);
-            player.PlayerClosed += Player_OnClosed;
-            player.SettingsRequested += Player_SettingsRequested;
-            player.SaveProfileRequested += Player_SaveProfileRequested;
+            HostPlayer(player);
             SuspendSourcePinForPopout();
             player.Show();
 
@@ -2353,14 +2612,21 @@ public partial class MainWindow : Window
     internal void ApplyPopoutActionState(bool hasPlayer)
         => ApplyPopoutActionState(hasPlayer ? PopoutActionState.Open : PopoutActionState.Ready);
 
+    // A core rebuilt after a crash shows no page yet, whatever the last one reported.
+    private bool SourcePageHasVideo =>
+        PopoutTargetResolver.HasVideo(TryGetSourceCore()?.Source ?? _sourceAddress);
+
     private void ApplyPopoutActionState(PopoutActionState state)
     {
+        var hasVideo = state == PopoutActionState.Ready && SourcePageHasVideo;
         var label = state switch
         {
             PopoutActionState.Open => "Bring video back",
             PopoutActionState.Returning => "Returning video...",
             _ => "Pop out video",
         };
+        // The label and the Show Popout button take header width, and no resize follows.
+        var refit = PopOutButtonText.Text != label;
         PopOutButtonIcon.Text = state == PopoutActionState.Ready ? GlyphPopOut : GlyphBringBack;
         PopOutButtonText.Text = label;
         System.Windows.Automation.AutomationProperties.SetName(PopOutButton, label);
@@ -2368,13 +2634,13 @@ public partial class MainWindow : Window
         {
             PopoutActionState.Open => "Return playback to the Source Window",
             PopoutActionState.Returning => "Returning playback to the Source Window",
-            _ => "Pop out the current video",
+            _ => hasVideo ? "Pop out the current video" : "Open a video first",
         };
         PopOutButton.IsEnabled = state switch
         {
             PopoutActionState.Open => !_popoutInProgress && IsSourceWindowCurrent,
             PopoutActionState.Returning => false,
-            _ => CanStartVideoPopout,
+            _ => CanStartVideoPopout && hasVideo,
         };
 
         var playerCanActivate = state == PopoutActionState.Open && !_popoutInProgress &&
@@ -2385,12 +2651,67 @@ public partial class MainWindow : Window
         ShowPopoutButton.IsEnabled = playerCanActivate;
         PlaceholderShowPopoutButton.IsEnabled = playerCanActivate;
         PlaceholderBringBackButton.IsEnabled = playerCanActivate;
+        if (refit) RefreshToolbarTier();
+    }
+
+    // --- Where the Popout's pin and place come from, and go back to (spec 17) ---
+
+    /// <summary>Pin and place for a new Popout, remembering which profile they came from.</summary>
+    internal (bool Topmost, PlacementData? Placement) ResolveLaunchWindow(string? videoId, string? playlistId)
+    {
+        var active = ActiveProfile;
+        _popoutOrigin = PopoutOrigin.From(
+            ProfileService.MatchesTarget(active, videoId, playlistId) ? active : null);
+        return ProfileService.ResolveLaunchOverrides(active, videoId, _settings.Player, playlistId);
+    }
+
+    /// <summary>
+    /// Another profile takes the open Popout over. The previous owner gets its window back first, then
+    /// pin and place resolve as for a fresh launch. The place is null when the Popout should not move:
+    /// it moves to a profile's own window, or back to the default one when it was in a profile's. Moving
+    /// it between two profiles without their own would only undo what the user did by hand, Expand
+    /// included.
+    /// </summary>
+    private (bool Topmost, PlacementData? Placement) HandPopoutTo(Profile profile, YouTubeTarget target)
+    {
+        var sameOwner = _popoutOrigin.Is(profile.Name);
+        var leavesOwnWindow = _popoutOrigin.OwnWindow;
+        StoreOpenPlayerWindow();
+
+        _popoutOrigin = PopoutOrigin.From(profile);
+        var (topmost, placement) = ProfileService.ResolveLaunchOverrides(
+            profile, target.VideoId, _settings.Player, target.PlaylistId);
+        // The owner opened again stays where it is, unless it has dropped its own window meanwhile.
+        var moves = profile.Bounds is null ? leavesOwnWindow : !sameOwner;
+        return (topmost, moves ? placement : null);
+    }
+
+    private void StoreOpenPlayerWindow()
+    {
+        if (_player is null) return;
+        ProfileService.StorePopoutWindow(_settings, _popoutOrigin, _player.Topmost, CaptureOpenPopoutPlace());
+    }
+
+    private PlacementData? CaptureOpenPopoutPlace() =>
+        _player is null ? null
+        : CapturePopoutPlaceForTests is { } capture ? capture()
+        : PlacementMath.ForNextLaunch(WindowPlacementService.TryCapture(_player));
+
+    // Reading a place needs a window handle and moving one shows the window, so the WPF lane stands in
+    // for both.
+    internal Func<PlacementData?>? CapturePopoutPlaceForTests { get; set; }
+    internal PlacementData? LastPopoutMoveForTests { get; private set; }
+
+    /// <summary>Call before the profile goes away, so a later one with its name inherits nothing.</summary>
+    private void ForgetPopoutOwner(string name)
+    {
+        if (_popoutOrigin.Is(name)) _popoutOrigin = _popoutOrigin with { Profile = null };
     }
 
     /// <summary>Target-scoped profile override for the independent Popout presentation field.</summary>
     private string? ResolveActiveProfilePresentation(string? targetVideoId, string? targetPlaylistId = null)
     {
-        if (ProfilesCombo.SelectedItem is not Profile profile) return null;
+        if (ActiveProfile is not { } profile) return null;
         if (!ProfileService.MatchesTarget(profile, targetVideoId, targetPlaylistId)) return null;
         return PopoutPresentationPolicy.NormalizeProfilePresentation(profile.Presentation);
     }
@@ -2407,7 +2728,13 @@ public partial class MainWindow : Window
         // near-black letterbox panel.
         Browser.Visibility = visible ? Visibility.Hidden : Visibility.Visible;
         SourcePlaceholder.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        _sourceNavigationSuspended = visible;
+        // A launch that failed before the card came up takes it down again. That changes nothing here,
+        // and must not wipe what is being typed.
+        if (_sourceNavigationSuspended != visible)
+        {
+            _sourceNavigationSuspended = visible;
+            ShowAddressInBox();
+        }
         UpdateSourceCommandAvailability();
 
         // Optional non-blocking note (Q-6), e.g. the mix/radio fallback reason. Cleared with the
@@ -2509,11 +2836,8 @@ public partial class MainWindow : Window
             // Persist Popout Player window state. The Fade toggle is session-only by design:
             // nothing persists it, so a session-only FadeToggle click never strands future
             // launches with a permanently pinned top bar.
-            _settings.Player.Topmost = state.Topmost;
-            if (state.Placement is not null)
-            {
-                _settings.Player.Placement = state.Placement;
-            }
+            ProfileService.StorePopoutWindow(_settings, _popoutOrigin, state.Topmost, state.Placement);
+            _popoutOrigin = default;
 
             // Placement/settings must survive even if source scripting fails.
             _settingsService.Save(_settings);

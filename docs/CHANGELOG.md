@@ -2,11 +2,20 @@
 
 ## Unreleased
 
+- Saving a profile suggests a short name and lets you pick its color. With a Popout open, you choose whether to remember its window and pin.
+- You can point the active profile at the page you are on with "Update instead", keeping its color and settings.
+- Edit profile shows each Popout choice as buttons, names your default, and can delete the profile.
+- Profiles open in a panel with a button that names the active one. Each row shows what the profile opens, and the "..." menu is gone.
+- Picking the active profile opens it again. Arrow keys now only move the highlight; Enter or a click opens, and F2 edits.
+- The star is filled when the open page is saved, and then edits that profile. Home can no longer be saved.
+- A profile with its own window now remembers where you leave its Popout. Closing it no longer changes where other videos open.
+- Opening a profile without its own window moves the Popout back from another profile's window to your default one.
 - Settings has a new layout: underlined tabs, theme cards that show each theme's corners and see-through level, picture cards for the Standard and Focused views, and a switch for hiding the top bar.
 - Settings has a Cancel button, which does what closing does. Reset to theme defaults moved to the bottom left and no longer shows on the Privacy tab.
 - In Settings, trying another theme and coming back keeps your corners, hide delay, top-bar choice and opacity. Switching used to reset them.
 - A selected card stays readable when the accent is a very pale color of your own.
 - The hide delay can be set while Focused is chosen. It times the Focused view's buttons, but Settings had it greyed out.
+- Popping out a Short stops it in the main window and keeps its position. It could keep playing there, with sound.
 - Bringing a video back no longer seeks while YouTube shows an ad; after a pre-roll ad, the video starts from its beginning.
 - The Popout title no longer starts with YouTube's unread notification count.
 - Focused view works again. YouTube blocked the way PiPlay added its controls, so a Focused Popout kept the top bar.
@@ -15,6 +24,16 @@
 - The Popout title ends in an ellipsis when it is too long, and hovering the top bar shows all of it.
 - Save, Done and the other colored buttons have readable labels. The text was near-white on a light color.
 - A main button that cannot be used yet keeps a readable label instead of fading out.
+- Pop out video is off when the page has no video, and its tooltip says "Open a video first".
+- An empty address box says what it takes: "Search YouTube or paste a link". It stays empty on YouTube's home page.
+- YouTube changing the address of its page no longer overwrites or mixes with what you are typing in the address box.
+- After Escape in the address box, Ctrl+L, F6 and Alt+D work straight away. They did nothing until you clicked.
+- While the video plays in the Popout, the address box says so and no longer shows the address of the hidden page.
+- The card in the main window also shows the Popout's view and whether it stays on top. Bring video back now comes first.
+- When the video is already saved, the card offers Edit profile, and the Popout's star is filled in the top bar and in Focused view.
+- Opening or closing a Popout re-fits the header. At some window widths the address box was cut off until the window was resized.
+- In Settings, picking the same accent again after "Reset to theme defaults" shows it. It kept showing the default.
+- In Settings, moving Intensity after choosing a theme keeps the accent of that theme. The app showed the old accent until Done.
 - Text in the address box and in dialog fields starts one theme padding from the edge. It was two.
 - The color picker marks the color in use. A color of your own gets its own swatch, and the hex field sits beside R, G and B.
 

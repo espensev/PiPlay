@@ -63,6 +63,7 @@ public class MainWindowLifecycleTests : IDisposable
             var label = (TextBlock)window.FindName("PopOutButtonText")!;
             var settings = (Button)window.FindName("SettingsButton")!;
 
+            window.SourceAddressChangedForTests("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
             window.SetBrowserReadyForTests(true);
             Assert.True(window.CanStartVideoPopoutForTests);
             Assert.True(button.IsEnabled);
@@ -168,9 +169,7 @@ public class MainWindowLifecycleTests : IDisposable
                     },
                 },
             });
-            var profiles = (ComboBox)window.FindName("ProfilesCombo")!;
-
-            profiles.SelectedIndex = 0;
+            window.SelectProfileForTests("Pinned popout");
             Assert.False(window.Topmost);
             Assert.False(window.SavedSourceTopmostForTests);
 
@@ -230,29 +229,22 @@ public class MainWindowLifecycleTests : IDisposable
                     },
                 },
             });
+            window.SetLastUrlForTests("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
             window.SetCanGoBackForTests(true);
 
             var back = (Button)window.FindName("BackButton")!;
             var reload = (Button)window.FindName("ReloadButton")!;
             var home = (Button)window.FindName("HomeButton")!;
             var url = (TextBox)window.FindName("UrlBox")!;
-            var profiles = (ComboBox)window.FindName("ProfilesCombo")!;
-            var profileActions = (Button)window.FindName("ProfileActionsButton")!;
-            var saveProfile = (MenuItem)window.FindName("SaveProfileMenuItem")!;
-            var editProfile = (MenuItem)window.FindName("EditProfileMenuItem")!;
-            var clearProfile = (MenuItem)window.FindName("ClearProfileMenuItem")!;
-            var deleteProfile = (MenuItem)window.FindName("DeleteProfileMenuItem")!;
+            var profiles = (Button)window.FindName("ProfilesButton")!;
+            var star = (Button)window.FindName("SaveProfileButton")!;
 
             Assert.True(back.IsEnabled);
             Assert.True(reload.IsEnabled);
             Assert.True(home.IsEnabled);
             Assert.True(url.IsEnabled);
             Assert.True(profiles.IsEnabled);
-            Assert.True(profileActions.IsEnabled);
-            Assert.True(saveProfile.IsEnabled);
-            Assert.True(editProfile.IsEnabled);
-            Assert.True(clearProfile.IsEnabled);
-            Assert.True(deleteProfile.IsEnabled);
+            Assert.True(star.IsEnabled);
 
             window.ShowSourcePlaceholder(true);
 
@@ -261,11 +253,7 @@ public class MainWindowLifecycleTests : IDisposable
             Assert.False(home.IsEnabled);
             Assert.False(url.IsEnabled);
             Assert.True(profiles.IsEnabled);
-            Assert.True(profileActions.IsEnabled);
-            Assert.True(saveProfile.IsEnabled);
-            Assert.True(editProfile.IsEnabled);
-            Assert.True(clearProfile.IsEnabled);
-            Assert.True(deleteProfile.IsEnabled);
+            Assert.True(star.IsEnabled);
 
             window.ShowSourcePlaceholder(false);
 
@@ -274,11 +262,7 @@ public class MainWindowLifecycleTests : IDisposable
             Assert.True(home.IsEnabled);
             Assert.True(url.IsEnabled);
             Assert.True(profiles.IsEnabled);
-            Assert.True(profileActions.IsEnabled);
-            Assert.True(saveProfile.IsEnabled);
-            Assert.True(editProfile.IsEnabled);
-            Assert.True(clearProfile.IsEnabled);
-            Assert.True(deleteProfile.IsEnabled);
+            Assert.True(star.IsEnabled);
         });
     }
 

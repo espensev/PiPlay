@@ -13,6 +13,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using PiPlay.Controls;
 using PiPlay.Models;
 using PiPlay.Services;
 using PiPlay.Theme;
@@ -277,7 +278,7 @@ internal static class Program
 
     /// <summary>Content plus an open popup (a separate visual tree) drawn where the popup belongs.</summary>
     private static void SaveWithPopup(FrameworkElement content, FrameworkElement anchor, FrameworkElement popupContent,
-        double offsetY, string name)
+        double offsetY, string name, double offsetX = 0)
     {
         content.UpdateLayout();
         popupContent.UpdateLayout();
@@ -298,11 +299,64 @@ internal static class Program
                 ViewboxUnits = BrushMappingMode.Absolute,
                 Viewbox = new Rect(0, 0, pw, ph),
                 Stretch = Stretch.None,
-            }, null, new Rect(origin.X, origin.Y + offsetY, pw, ph));
+            }, null, new Rect(origin.X + offsetX, origin.Y + offsetY, pw, ph));
         }
         bitmap.Render(popupLayer);
         Write(bitmap, name);
     }
+
+    /// <summary>
+    /// The profile panel under its button. A real popup is moved back onto the screen, so the panel is
+    /// taken out of it and hosted off-screen like everything else.
+    /// </summary>
+    private static void ProfilePanelShot(string name, AppSettings settings, double width = 1180) =>
+        MainShot(name, settings, width: width, height: 600, prepare: w =>
+        {
+            w.SourceAddressChangedForTests("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+            w.ApplySourceToolbarLayout(width);
+        }, after: h =>
+        {
+            var button = (Button)h.Source.FindName("ProfilesButton")!;
+            var popup = (Popup)h.Source.FindName("ProfilesPopup")!;
+            var panel = (ProfilePanel)popup.Child;
+            popup.Child = null;
+            var active = settings.Profiles.FirstOrDefault(p => p.Name == settings.ActiveProfileName);
+            panel.Load(settings.Profiles, active, null);
+            panel.MaxListHeight = 460;
+            var host = new Window
+            {
+                Content = panel, SizeToContent = SizeToContent.WidthAndHeight, WindowStyle = WindowStyle.None,
+                ResizeMode = ResizeMode.NoResize, AllowsTransparency = true, Background = Brushes.Transparent,
+                ShowInTaskbar = false, ShowActivated = false,
+                WindowStartupLocation = WindowStartupLocation.Manual, Left = -30000, Top = 30000,
+            };
+            host.Show();
+            panel.FocusHighlight();
+            button.Tag = "Open";
+            SaveWithPopup(h.Content, button, panel, button.ActualHeight + 2, name,
+                (double)Application.Current.FindResource("PopupHorizontalOffset"));
+            host.Close();
+        });
+
+    /// <summary>
+    /// The Source while the video plays in the Popout. The Popout is real and never shown: the card
+    /// reads its title, view and pin.
+    /// </summary>
+    private static void PoppedOutShot(string name, AppSettings? settings = null,
+        string? title = "Slowdown 24/7 — lo-fi beats to relax/study to - YouTube", bool pinned = false,
+        PopoutPresentation view = PopoutPresentation.Standard, string? note = null,
+        double width = 1180, double height = 760) =>
+        MainShot(name, settings, width: width, height: height, prepare: w =>
+        {
+            var player = new PlayerWindow(null!, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", pinned, null,
+                PlayerWindow.DefaultWidth, PlayerWindow.DefaultHeight, presentation: view);
+            w.SetBrowserReadyForTests(true);
+            w.AttachPlayerForTests(player);
+            player.SetStageTitle(title);
+            w.ApplyPopoutActionState(true);
+            w.ShowSourcePlaceholder(true, note);
+            w.ApplySourceToolbarLayout(width);
+        });
 
     private static RenderTargetBitmap NewBitmap(double width, double height) => new(
         (int)Math.Round(width * _scale), (int)Math.Round(height * _scale), 96 * _scale, 96 * _scale, PixelFormats.Pbgra32);
@@ -498,21 +552,11 @@ internal static class Program
         list.Add(("M04-main-sharp-profiles", () => MainShot("M04-main-sharp-profiles", Settings(profiles: SampleProfiles()))));
         list.Add(("M05-main-sharp-active-profile", () => MainShot("M05-main-sharp-active-profile",
             Settings(profiles: SampleProfiles(), activeProfile: "Lo-fi mixes"))));
-        list.Add(("M06-main-sharp-placeholder", () => MainShot("M06-main-sharp-placeholder", prepare: w =>
-        {
-            w.SetBrowserReadyForTests(true);
-            w.ApplyPopoutActionState(true);
-            ((TextBlock)w.FindName("PlaceholderTitleText")!).Text = "Slowdown 24/7 — lo-fi beats to relax/study to";
-            w.ShowSourcePlaceholder(true);
-        })));
-        list.Add(("M07-main-sharp-placeholder-note", () => MainShot("M07-main-sharp-placeholder-note",
-            Settings(profiles: SampleProfiles(), activeProfile: "Deep house 24/7"), prepare: w =>
-        {
-            w.SetBrowserReadyForTests(true);
-            w.ApplyPopoutActionState(true);
-            ((TextBlock)w.FindName("PlaceholderTitleText")!).Text = "Deep house 24/7 — live radio";
-            w.ShowSourcePlaceholder(true, "Bring video back before opening a browsing profile.");
-        })));
+        list.Add(("M06-main-sharp-placeholder", () => PoppedOutShot("M06-main-sharp-placeholder")));
+        list.Add(("M07-main-sharp-placeholder-note", () => PoppedOutShot("M07-main-sharp-placeholder-note",
+            Settings(profiles: SampleProfiles(), activeProfile: "Deep house 24/7"),
+            title: "Deep house 24/7 — live radio", pinned: true, view: PopoutPresentation.Focused,
+            note: "Bring the video back before opening a browse-only profile.")));
         list.Add(("M08-main-sharp-runtime-error", () => MainShot("M08-main-sharp-runtime-error", prepare: w =>
         {
             // The one private member the tool reaches by reflection: the recovery panel's only writer.
@@ -536,23 +580,39 @@ internal static class Program
             width: 760, height: 480, prepare: w => w.ApplySourceToolbarLayout(760))));
         list.Add(("M14-main-sharp-900-compact-toolbar", () => MainShot("M14-main-sharp-900-compact-toolbar", width: 900, height: 600,
             prepare: w => w.ApplySourceToolbarLayout(900))));
-        list.Add(("M15-main-combo-dropdown", () => MainShot("M15-main-combo-dropdown", Settings(profiles: SampleProfiles()), after: h =>
+        list.Add(("M15-main-profile-panel", () => ProfilePanelShot("M15-main-profile-panel",
+            Settings(profiles: [.. SampleProfiles(), new() { Name = "Blender Studio", Url = "https://www.youtube.com/@blender", AccentColor = "#9E84F0" }],
+                activeProfile: "Lo-fi mixes"))));
+        list.Add(("M16-main-profile-panel-empty", () => ProfilePanelShot("M16-main-profile-panel-empty", Settings())));
+        list.Add(("M19-main-minimal-profile-panel", () => ProfilePanelShot("M19-main-minimal-profile-panel",
+            Settings(themeId: "minimal", profiles: SampleProfiles(), activeProfile: "Ambient playlist"))));
+        list.Add(("M20-main-softglass-profile-panel", () => ProfilePanelShot("M20-main-softglass-profile-panel",
+            Settings(themeId: "soft-glass", profiles: SampleProfiles(), activeProfile: "Deep house 24/7"))));
+        list.Add(("M21-main-sharp-profile-panel-760-long-name", () => ProfilePanelShot(
+            "M21-main-sharp-profile-panel-760-long-name",
+            Settings(profiles: SampleProfiles(), activeProfile: SampleProfiles()[^1].Name), width: 760)));
+        list.Add(("M22-main-softglass-profile-panel-many", () => ProfilePanelShot("M22-main-softglass-profile-panel-many",
+            Settings(themeId: "soft-glass", activeProfile: "Profile 18", profiles: Enumerable.Range(1, 24)
+                .Select(i => new Profile { Name = $"Profile {i}", Url = SampleProfiles()[i % 3].Url }).ToList()))));
+        list.Add(("M23-main-sharp-video-open", () => MainShot("M23-main-sharp-video-open", prepare: w =>
         {
-            var combo = (ComboBox)h.Source.FindName("ProfilesCombo")!;
-            var popup = (Popup)combo.Template.FindName("Popup", combo);
-            combo.IsDropDownOpen = true;
-            SaveWithPopup(h.Content, combo, (FrameworkElement)popup.Child, combo.ActualHeight, "M15-main-combo-dropdown");
-            combo.IsDropDownOpen = false;
+            w.SourceAddressChangedForTests("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+            w.SetBrowserReadyForTests(true);
         })));
-        list.Add(("M16-main-profile-actions-menu", () => MainShot("M16-main-profile-actions-menu",
-            Settings(profiles: SampleProfiles(), activeProfile: "Lo-fi mixes"), after: h =>
+        list.Add(("M24-main-sharp-placeholder-title-unknown", () => PoppedOutShot(
+            "M24-main-sharp-placeholder-title-unknown", title: null)));
+        // The longest title, both button labels and the note, at the smallest window, under each preset.
+        foreach (var theme in Themes)
         {
-            var button = (Button)h.Source.FindName("ProfileActionsButton")!;
-            var menu = button.ContextMenu!;
-            menu.IsOpen = true;
-            SaveWithPopup(h.Content, button, menu, button.ActualHeight + 4, "M16-main-profile-actions-menu");
-            menu.IsOpen = false;
-        })));
+            foreach (var saved in new[] { false, true })
+            {
+                var name = $"M25-main-{theme}-placeholder-760-{(saved ? "saved" : "unsaved")}";
+                list.Add((name, () => PoppedOutShot(name, Settings(themeId: theme, profiles: saved ? SampleProfiles() : null),
+                    title: "BEST OF 1990s UK GARAGE: two hours of old school classics, remastered and mixed",
+                    pinned: saved, note: saved ? "Bring the video back before opening a browse-only profile." : null,
+                    width: 760, height: 480)));
+            }
+        }
         list.Add(("M17-main-minimal-active-amber", () => MainShot("M17-main-minimal-active-amber",
             Settings(themeId: "minimal", profiles: SampleProfiles(), activeProfile: "Ambient playlist"))));
         list.Add(("M18-main-softglass-active-green", () => MainShot("M18-main-softglass-active-green",
@@ -613,6 +673,7 @@ internal static class Program
             settings: Settings(themeId: "soft-glass"))));
         list.Add(("P09-popout-sharp-intensity-0", () => PlayerShot("P09-popout-sharp-intensity-0", settings: Settings(intensity: 0))));
         list.Add(("P10-popout-sharp-intensity-100", () => PlayerShot("P10-popout-sharp-intensity-100", settings: Settings(intensity: 100))));
+        list.Add(("P12-popout-sharp-page-saved", () => PlayerShot("P12-popout-sharp-page-saved", prepare: p => p.ShowPageSaved(true))));
         // A long title beside the bar's full, middle and smallest button sets, under each preset.
         foreach (var theme in Themes)
         {
@@ -636,26 +697,44 @@ internal static class Program
                 ($"{prefix}-{dialog}", () => MainShot($"{prefix}-{dialog}", Settings(themeId: theme), after: h =>
                     DialogShot($"{prefix}-{dialog}", h.Host, () => open(h.Host), beforeCapture))));
 
-            var saved = Settings(themeId: theme, profiles: SampleProfiles(), activeProfile: "Lo-fi mixes");
-            list.Add(($"{prefix}-edit-profile", () => MainShot($"{prefix}-edit-profile", saved, after: h =>
-                DialogShot($"{prefix}-edit-profile", h.Host, () => Prompt.EditProfile(
-                    h.Host, "Lo-fi mixes", "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ", "#E24A5B",
-                    fallbackAccentColor: "#2BAED0", presentation: "focused", topmost: null,
-                    currentBounds: new PlacementData { X = 120, Y = 120, Width = 1440, Height = 810, DpiScale = 1.5 },
-                    capturableBounds: new PlacementData { X = 640, Y = 320, Width = 720, Height = 405, DpiScale = 1.5 })))));
+            const string mix = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ";
+            var popoutPlace = new PlacementData { X = 120, Y = 120, Width = 1440, Height = 810, DpiScale = 1.5 };
 
-            Add("edit-profile-no-color", owner => Prompt.EditProfile(
-                owner, "Deep house 24/7", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
-            Add("edit-profile-error", owner => Prompt.EditProfile(owner, "Deep house 24/7", "not a url"),
-                dialog =>
-                {
-                    Find<TextBox>(dialog)!.Text = "";
-                    Click(dialog, "Save");
-                });
-            Add("asktext-save-profile", owner => Prompt.AskText(owner, "Save profile", "Name this profile:",
-                initial: "Slowdown 24/7 — lo-fi beats to relax/study to", requireNonEmpty: true));
-            Add("asktext-error", owner => Prompt.AskText(owner, "Save profile", "Name this profile:", initial: "", requireNonEmpty: true),
-                dialog => Click(dialog, "Save"));
+            void Edit(string dialog, Profile profile, Action<Window>? beforeCapture = null) => Add(dialog,
+                owner => ProfileDialogs.AskEdit(owner, new EditProfileRequest(
+                    profile, "#2BAED0", DefaultFocused: false, DefaultTopmost: false,
+                    OpenPopoutPlace: popoutPlace, DefaultPlace: popoutPlace, AccentPreview: null,
+                    ConfirmDelete: _ => false)),
+                beforeCapture);
+
+            Edit("edit-profile", new Profile
+            {
+                Name = "Lo-fi mixes", Url = mix, AccentColor = "#E24A5B", Presentation = "focused", Topmost = true,
+                Bounds = popoutPlace,
+            });
+            Edit("edit-profile-custom-color", new Profile { Name = "Lo-fi mixes", Url = mix, AccentColor = "#C86BD6" });
+            Edit("edit-profile-no-color", new Profile { Name = "Deep house 24/7", Url = mix });
+            Edit("edit-profile-error", new Profile { Name = "Deep house 24/7", Url = mix }, dialog =>
+            {
+                Find<TextBox>(dialog)!.Text = "";
+                Click(dialog, "Save");
+            });
+
+            void SaveAs(string dialog, PopoutSnapshot? popout, string? updatable,
+                Action<Window>? beforeCapture = null) => Add(dialog,
+                owner => ProfileDialogs.AskSave(owner, new SaveProfileRequest(
+                    mix, "Slowdown 24/7 \u2014 lo-fi beats to relax/study to", "Slowdown 24/7", "#2BAED0", "#2BAED0",
+                    popout, updatable, (_, _) => true)),
+                beforeCapture);
+
+            SaveAs("save-profile", new PopoutSnapshot(true, popoutPlace), "Lo-fi mixes");
+            SaveAs("save-profile-long-name", new PopoutSnapshot(false, popoutPlace), SampleProfiles()[^1].Name);
+            SaveAs("save-profile-no-popout", null, null);
+            SaveAs("save-profile-error", null, null, dialog =>
+            {
+                Find<TextBox>(dialog)!.Text = "";
+                Click(dialog, "Save");
+            });
             Add("confirm-overwrite", owner => Prompt.AskConfirm(owner, "Overwrite profile?",
                 "A profile named \"Lo-fi mixes\" already exists. Overwrite it?", "Overwrite"));
             Add("confirm-delete", owner => Prompt.AskConfirm(owner, "Delete profile?",
@@ -664,7 +743,8 @@ internal static class Program
                 PrivacyService.ResetConfirmBody, PrivacyService.ResetConfirmButton));
             Add("confirm-clear", owner => Prompt.AskConfirm(owner, PrivacyService.ClearConfirmTitle,
                 PrivacyService.ClearConfirmBody, PrivacyService.ClearConfirmButton, danger: true));
-            Add("info-invalid-url", owner => Prompt.ShowInfo(owner, "Save profile", "Enter a supported YouTube URL."));
+            Add("info-save-failed", owner => Prompt.ShowInfo(owner, "Save profile",
+                "PiPlay couldn't write settings.json to disk. Check folder permissions and try again."));
         }
     }
 

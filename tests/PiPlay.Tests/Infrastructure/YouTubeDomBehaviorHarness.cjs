@@ -227,6 +227,14 @@ class FakeElement extends EventHub {
     if (!selector) return false;
     if (selector === ":active") return !!this.active;
     if (selector === ":focus-visible") return !!this.focusVisible;
+    const nested = selector.match(/^(.+) (\S+)$/);
+    if (nested) {
+      if (!this.matchesOne(nested[2])) return false;
+      for (let up = this.parentNode; up; up = up.parentNode) {
+        if (up.matchesOne(nested[1])) return true;
+      }
+      return false;
+    }
     if (selector.endsWith(":hover")) {
       return !!this.hovered && this.matchesOne(selector.slice(0, -6));
     }
@@ -897,6 +905,38 @@ scenario("Return scripts leave time and speed alone during an ad or without a pl
   }
 });
 
+scenario("On a Shorts page every script reaches the Short, not the hidden watch player", () => {
+  const page = pathname => {
+    const environment = createEnvironment({ pathname });
+    const { document } = environment;
+    const watch = document.media;
+    const short = new FakeMediaElement();
+    short.paused = watch.paused = false;
+    short.currentTime = 7;
+    const player = new FakeElement("div", { id: "shorts-player", classes: ["html5-video-player"] });
+    player.appendChild(short);
+    document.body.appendChild(player);
+    environment.window.location.href = `https://www.youtube.com${pathname}`;
+    return { environment, watch, short };
+  };
+  for (const [pathname, wanted, other] of [["/shorts/abc", "short", "watch"], ["/watch", "watch", "short"]]) {
+    const { environment, ...players } = page(pathname);
+    equal(execute(environment, input.suppressScript), true, `${pathname}: silenced`);
+    equal(`${players[wanted].paused} ${players[wanted].muted}`, "true true", `${pathname}: the playing video stops`);
+    equal(`${players[other].paused} ${players[other].muted}`, "false false", `${pathname}: the other one is left alone`);
+    equal(execute(environment, input.readStateScript).currentTime, players[wanted].currentTime, `${pathname}: position`);
+    for (const [name, script] of Object.entries(input.returnScripts)) {
+      const { environment: fresh, ...both } = page(pathname);
+      const untouched = both[other].writes.length;
+      const before = both[wanted].writes.length;
+      execute(fresh, script);
+      assert(both[wanted].writes.length > before, `${pathname}: ${name} reaches the video`);
+      equal(`${both[other].writes.length} ${both[other].playCount} ${both[other].pauseCount}`, `${untouched} 0 0`,
+        `${pathname}: ${name} leaves the other one alone`);
+    }
+  }
+});
+
 scenario("Focused title follows a late title change and never becomes markup", () => {
   const environment = createEnvironment();
   environment.document.title = "First video - YouTube";
@@ -1022,6 +1062,60 @@ scenario("Focused surface buildRoot, configure, pause reveal, and idle-fade atte
   assert(root.classList.contains("is-visible"), "the pointer must reveal the overlay");
   equal(media.writes.join(","), "", "nothing above may write to the video");
   equal(environment.document.nativePlay.clickCount, 0, "nothing above may click YouTube's Play");
+});
+
+function expectStar(environment, saved, when) {
+  const star = environment.document.focused.controls.saveProfile;
+  const label = saved ? "Saved. Edit this profile" : "Save as profile";
+  equal(star.getAttribute("aria-label"), label, `${when}: star aria-label`);
+  equal(star.title, label, `${when}: star title`);
+  equal(star.children.length, 1, `${when}: one icon`);
+  const shape = star.children[0].children[0];
+  equal(shape.getAttribute("fill"), saved ? "currentColor" : null, `${when}: star fill`);
+  assert(/^M12 3\.6l/.test(shape.getAttribute("d")), `${when}: still the star`);
+}
+
+scenario("Focused star follows the saved flag without bringing the controls up", () => {
+  const environment = focusedEnvironment();
+  const { root } = environment.document.focused;
+  const visible = () => root.classList.contains("is-visible");
+  expectStar(environment, false, "a page that is not saved");
+  runNextTimeout(environment);
+  equal(visible(), false, "the controls have faded");
+
+  execute(environment, input.focusedConfigureSavedScript);
+  expectStar(environment, true, "a saved page");
+  equal(visible(), false, "a saved page alone must not show the controls");
+  execute(environment, input.focusedConfigureUnsavedScript);
+  expectStar(environment, false, "the next page");
+  equal(visible(), false, "leaving a saved page must not show them either");
+  equal(environment.timers.size, 0, "nor leave a fade to run");
+
+  execute(environment, input.focusedConfigureSavedPinnedScript);
+  expectStar(environment, true, "saved and pinned at once");
+  equal(visible(), true, "a Pin change still shows the controls");
+});
+
+scenario("Focused star keeps its answer through a page load, a rebuilt overlay and a view switch", () => {
+  const loaded = createEnvironment();
+  execute(loaded, input.focusedSavedScript);
+  authorizeFocused(loaded);
+  expectStar(loaded, true, "a new page");
+
+  const environment = focusedEnvironment();
+  const first = environment.document.focused.root;
+  execute(environment, input.focusedConfigureSavedScript);
+  environment.document.body.replaceChildren(environment.document.player);
+  environment.window.emit("yt-navigate-finish");
+  [...environment.timers.values()].filter(timer => timer.delay === 0).forEach(timer => timer.callback());
+  assert(environment.document.focused.root !== first, "the overlay must have been rebuilt");
+  expectStar(environment, true, "a rebuilt overlay");
+
+  const surface = environment.window.__piplayFocusedSurface;
+  surface.deactivate();
+  execute(environment, input.focusedConfigureUnsavedScript);
+  surface.activate();
+  expectStar(environment, false, "back from the Standard view");
 });
 
 scenario("Focused selector failure withdraws harmlessly and reports inactive", () => {

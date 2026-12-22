@@ -116,6 +116,7 @@ public class MainWindowClearDataTests : IDisposable
             var url = (TextBox)window.FindName("UrlBox")!;
             var settings = (Button)window.FindName("SettingsButton")!;
             var runtimeError = (FrameworkElement)window.FindName("RuntimeErrorPanel")!;
+            window.SourceAddressChangedForTests("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
             window.SetBrowserReadyForTests(true);
 
             var core = window.BeginPopoutLaunchForTests();
@@ -186,6 +187,7 @@ public class MainWindowClearDataTests : IDisposable
             var label = (TextBlock)window.FindName("PopOutButtonText")!;
             var url = (TextBox)window.FindName("UrlBox")!;
             var settings = (Button)window.FindName("SettingsButton")!;
+            window.SourceAddressChangedForTests("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
             window.SetBrowserReadyForTests(true);
 
             // A WebView2 completion callback can be released without ever being invoked.

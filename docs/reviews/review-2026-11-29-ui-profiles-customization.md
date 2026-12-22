@@ -11,17 +11,13 @@ The owner retained three presets, three Settings tabs, the accent dial and color
 | M-11 | Settings tabs are named `RadioButton` controls that follow the arrow keys (`SettingsWindow.xaml`, `ChoiceRow`). A screen reader calls them radio buttons. | Expose them as tab items to UI Automation? |
 | M-13 | In 0.15.1 renders, moving intensity from 50 to 100 changed no header pixel by more than 24/255. Glyphs reach full accent at 50. | Should the upper half affect more than the wash and edge? |
 | M-14 | `PlayerWindow.xaml` fixes the strip at 38 DIP and its buttons at 30 × 30 DIP across all presets. | Use `DensityIconButtonSize` for the strip or limit density to Source and Settings? |
-| M-21 | On the closed profile list, an arrow key, **End**, a typed letter or one wheel notch opens a profile at once. Editing or deleting a profile means opening it first. Clicking the active profile does nothing. (`ProfilesCombo_SelectionChanged`.) | Replace the list with a panel where only Enter or a click opens? |
-| M-22 | Closing a profile's Popout writes its Pin and window into the global defaults. The next video without a profile then uses them. The profile does not remember where its Popout was left. (`Player_OnClosed`.) | Write them back to the profile when it owns them? |
-| M-23 | UI Automation names every saved profile `PiPlay.Models.Profile`. The list items set no name. | Name each item from `Profile.Name`? |
 
 ### 3.3 Low
 
 | IDs | Open issue or decision | Evidence |
 |---|---|---|
 | L-1, L-33 | Selecting a playable profile can pop it out with Auto off. After about 2 s without a readable player, only the log explains the fallback to browsing. With a Popout open, Auto can be turned off only. | `MainWindow.WaitForProfileVideoAsync`, `AutoToggle` |
-| L-5, C6 | **Capture Popout** uses the bounds from when Edit Profile opened. Consider putting name, address and color first, with Popout overrides in an expander. | `Prompt.cs`, `capturableBounds` |
-| L-6, L-23 | Quick-save checks for a failed settings write. Other writes, including **Done**, can fail silently. Confirming **Clear browser data** commits a pending appearance preview. | `MainWindow.OpenSettings`, `ApplyPlayerPreferences` |
+| L-6, L-23 | Saving a profile, or updating its page, checks for a failed settings write. Other writes, including **Done** and **Edit profile**, can fail silently. PiPlay tries a write once. Confirming **Clear browser data** commits a pending appearance preview. | `MainWindow.OpenSettings`, `ApplyPlayerPreferences` |
 | L-7 | With a curated global accent, new profiles cycle after six distinct colors. | `ProfileAccentService.PickDistinctProfileAccent` |
 | L-8 | Measure in-window hide after the pointer stops. The timer suggests one to two selected delays. | `PlayerWindow.IdleTimer_Tick` |
 | L-10, L-11 | Returning an opacity slider to its preset still stores an override. Idle above active is accepted and clamped. Settings displays 45% for stored values of 10–44%. A change to those floors requires revisiting ADR-0006. | `SettingsWindow.OpacitySlider_ValueChanged`, `WindowOpacityPolicy` |
@@ -33,12 +29,13 @@ The owner retained three presets, three Settings tabs, the accent dial and color
 | L-25 | Check whether a repeat Settings request reaches the existing-dialog branch while `ShowDialog` is modal. | `MainWindow.OpenSettings` |
 | L-27, L-31, L-39 | The 1 px divider before Settings was barely visible at 100%. `AccentAmber` has one fixed-color consumer. `DarkButton`, `IconButton`, `CloseIconButton` and `PinToggle` lack pressed states. | `MainWindow.xaml`, `src/PiPlay/Theme/ControlStyles.xaml` |
 | L-30, L-32 | Launch has no in-progress label, the return label disappears at narrow widths, and return failures go to the log. Generic browser initialization failures show the exception message. | `MainWindow.ApplyPopoutActionState`, `Player_OnClosed`, `InitializeBrowserAsync` |
-| L-34, L-36, L-52 | **Cancel** is the default in `AskConfirm`. Verify its initial keyboard focus. Dialogs still mix inline and footer buttons, widths and repeated label blocks. `Prompt.cs` remains at the project root. | `Prompt.cs` |
-| L-56 | **Save as profile** accepts Home, search, history and account pages. The spec and tooltip allow a video, playlist or channel. A test asserts Home and search. | `YouTubeUrlHelper.IsSupportedProfileUrl` |
-| L-58 | One long name widens the open profile list to 647 DIP. The closed list shows 78–118 DIP of it. | `DarkComboBox` |
+| L-34, L-36, L-52 | **Cancel** is the default in `AskConfirm`. Verify its initial keyboard focus. The confirm and info boxes keep their buttons inline, while the profile dialogs have a footer. Both files sit at the project root. | `Prompt.cs`, `ProfileDialogs.cs` |
 | L-59 | On a page without a video, **Pop out video** is enabled and opens a message box. | `CanStartVideoPopout` |
 | L-61 | Once the title is known, the Source card no longer says that the video plays in the Popout. | `MainWindow.SetPlaceholderTitle` |
 | L-63 | While YouTube shows an ad, PiPlay reads the ad's time as the video's position. Popping out, closing the Popout or bringing the video back then can continue at the wrong place. | `YouTubeDomBridge.ReadStateScript` |
+| L-64 | The Popout reads playback on watch pages only. After someone browses to a Short inside it, closing it can return the previous video's time (traced in code, not run). | `PlayerWindow.SyncTimer_Tick` |
+| L-65 | YouTube starts a video again when it was paused before its first frame, and unmutes it about half a second after PiPlay muted it. The guard looks once a second. A quick pop-out, which is what Auto does, can therefore leave the main window playing for up to a second. In about 50 probe launches that happened five times, once with sound. Asking YouTube's own player to pause made it restart more often. | `MainWindow.SourceSuppressionTimer_Tick`, `YouTubeDomBridge.SuppressPlaybackScript` |
+| L-66 | In a page's first moments the single attempt to silence the main window can fail. The launch then ends in a message box, and Auto skips that video. Seen in two probe runs, cause unknown. | `PopoutLaunchPolicy.RequireAcknowledgedSourceSuppressionAsync` |
 
 ## 4. Simplification plan
 
