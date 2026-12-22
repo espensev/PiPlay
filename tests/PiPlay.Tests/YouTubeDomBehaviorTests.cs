@@ -217,7 +217,7 @@ public class YouTubeDomBehaviorTests
             .ToArray();
         const string pause = "if (pause) v.pause();";
         Assert.Equal([pause, "v.pause();"], lines.Where(line => line.Contains(".pause()")));   // the other silences the Source
-        string[] writes = [.. lines.Where(line => Regex.IsMatch(line, @"\.(currentTime|playbackRate)\s*=(?!=)")), pause];
+        string[] writes = [.. lines.Where(line => Regex.IsMatch(line, @"\.(currentTime|playbackRate)\s*=(?!=)|\.(seekTo|setPlaybackRate)\(")), pause];
         Assert.Equal(3, writes.Length);
 
         var script = YouTubeDomBridge.BuildRetimeScript("wait-1", Seen, 95, 1.5, pause: true);
