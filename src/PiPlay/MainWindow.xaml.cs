@@ -484,7 +484,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void Core_ContentLoading(object? sender, CoreWebView2ContentLoadingEventArgs e)
     {
-        if (e.IsErrorPage || _pendingReturnReplay is not { VideoId: { } video } state || ReferenceEquals(_awaitedReturn, state)
+        if (_pendingReturnReplay is not { VideoId: { } video } state || ReferenceEquals(_awaitedReturn, state)
             || TryGetSourceCore() is not { } core || !IsCurrentSourceReturnReplayTarget(core, state)) return;
         _awaitedReturn = state;
         // YouTube starts the video at the second that the address names. A zero is not named (BuildWatchUrl).
