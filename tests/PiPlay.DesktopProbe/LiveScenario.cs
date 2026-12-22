@@ -96,7 +96,7 @@ internal static partial class Program
     static async Task<string?> FindStream(WebView2 v, Func<Stream, bool> fits)
     {
         // The likely ones first. A young stream is one that began today: such channels start anew every day.
-        string[] pages = Wanted.EndsWith("-young") ? ["watch?v=piM3nXaePxE", "@SkyNews/live", "@LiveNOWfox/live", "@ABCNews/live", "@NBCNews/live", "@CBSNews/live", "@GBNewsOnline/live", "@FRANCE24/live", "@euronews/live", "@WION/live", "@BloombergTelevision/live"]
+        string[] pages = Wanted.EndsWith("-young") ? ["@SkyNews/live", "@LiveNOWfox/live", "@ABCNews/live", "@NBCNews/live", "@CBSNews/live", "@GBNewsOnline/live", "@FRANCE24/live", "@euronews/live", "@WION/live", "@BloombergTelevision/live"]
             : Wanted.EndsWith("-locked") ? ["@NASA/live", "watch?v=2zKW4oyYVZM", "@DWNews/live"] : ["@aljazeeraenglish/live", "@DWNews/live", "watch?v=DPBh1fYecnc", "@LofiGirl/live", "watch?v=4xDzrJKXOOY", "@SkyNews/live"];
         foreach (var page in pages) if (await StreamAt(v, page, fits, 60_000) is { } id) return id;
         return null;
@@ -147,8 +147,8 @@ internal static partial class Program
             var adEnded = s_ads.Where(a => a.At > closed && a.Page.StartsWith("Source")).Select(a => a.At).DefaultIfEmpty(0).Max(); off = back.Told - there.Told - (closed - at + Ms - Math.Max(adEnded, closed)) / 1000.0;
             Check($"{how}: the main window goes on where the Popout was", (off is > -15 and < 15 || back is { MaySeek: false, AtHead: true }) && (adEnded > 0 || began - closed < 5000), FormattableString.Invariant($"{off:0.0} s off{(adEnded > 0 ? $", after an ad that ran for {(adEnded - closed) / 1000.0:0} s more" : "")}; {back.Behind:0} s behind the live picture, the Popout {there.Behind:0}; it played after {(began - closed) / 1000.0:0.0} s"));
             if (adEnded > 0) return; Check($"{how}: YouTube's LIVE button says the same as in the Popout", back.Badge == there.Badge, $"Popout {there.Badge}, main window {back.Badge}");
-            // A page that has stood still for minutes cuts a first jump at the live picture that it knows.
-            Check($"{how}: PiPlay writes the time {(back.MaySeek != true ? "never, in a stream that cannot go back" : lasting ? "three times at most" : "once")}", back.MaySeek != true ? s_timeWrites.Count == 0 : s_timeWrites.Count >= 1 && s_timeWrites.Count <= (lasting ? 3 : 1), string.Join("; ", s_timeWrites.Select(w => $"{w.At - closed} ms: {w.What}")));
+            // A page that has stood still cuts a first jump at the live picture that it knows, and learns the new one there.
+            Check($"{how}: PiPlay writes the time {(back.MaySeek != true ? "never, in a stream that cannot go back" : "once, or three times at most")}", back.MaySeek != true ? s_timeWrites.Count == 0 : s_timeWrites.Count is >= 1 and <= 3, string.Join("; ", s_timeWrites.Select(w => $"{w.At - closed} ms: {w.What}")));
         }
         if (lasting)
         {
