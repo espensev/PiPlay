@@ -16,11 +16,23 @@ namespace PiPlay.Tests.Ui;
 [Trait(TestCategories.Key, TestCategories.Wpf)]
 public class ThemeDensityTests : IDisposable
 {
+    // The first display scale a process asks for is the one of all its windows that are not on a screen. It has to be
+    // the process's own, or the scales below would stay for the tests after them.
+    static ThemeDensityTests() => StaTestThread.Invoke(() =>
+        VisualTreeHelper.SetRootDpi(new Border(), VisualTreeHelper.GetDpi(new Border())));
+
     private static ThemePreset Use(string themeId)
     {
-        ThemeResourceApplier.Apply(Application.Current.Resources, new ThemeSettings { ThemeId = themeId });
-        return ThemeCatalog.PresetFor(themeId);
+        var preset = ThemeCatalog.PresetFor(themeId);
+        ThemeResourceApplier.Apply(Application.Current.Resources,
+            new ThemeSettings { ThemeId = themeId, AccentColor = preset.DefaultAccentColor });
+        return preset;
     }
+
+    // Up to a pixel at any display scale. At 150 % a line of text is that much higher, and so is its button.
+    private static void High(double expected, FrameworkElement element, string where = "") =>
+        Assert.True(Math.Abs(expected - element.ActualHeight) < 1,
+            $"{element.Name} {where}: {element.ActualHeight:0.##} high, the theme says {expected}.");
 
     private static T Named<T>(Window w, string name) where T : FrameworkElement => (T)w.FindName(name);
 
@@ -58,12 +70,13 @@ public class ThemeDensityTests : IDisposable
             {
                 Lay(player, width, player.MinHeight);
                 var strip = Named<Border>(player, "ChromeStrip");
-                Assert.Equal(38, strip.ActualHeight);
+                High(38, strip);
                 var buttons = UiInput.Descendants<ButtonBase>(strip).Where(b => b.Visibility == Visibility.Visible).ToList();
                 Assert.Equal(width == 960 ? 7 : 4, buttons.Count);
                 foreach (var button in buttons)
                 {
-                    Assert.Equal((30.0, 30.0), (button.ActualWidth, button.ActualHeight));
+                    High(30, button);
+                    Assert.Equal(30, button.ActualWidth, 0.9);
                     var plate = UiInput.Descendants<Border>(button).First();
                     Assert.Equal(new CornerRadius(preset.Radii.IconButton), plate.CornerRadius);
                 }
@@ -96,11 +109,11 @@ public class ThemeDensityTests : IDisposable
                 main.ApplySourceToolbarLayout(width);
                 var content = Lay(main, width, main.MinHeight);
                 foreach (var name in new[] { "UrlBox", "PopOutButton", "SourceNoticeCloseButton" })
-                    Assert.Equal((name, density.ControlHeight), (name, Named<Control>(main, name).ActualHeight));
+                    High(density.ControlHeight, Named<Control>(main, name), $"at {width}");
                 foreach (var name in new[] { "ProfilesButton", "PinToggle", "AutoToggle", "SettingsButton", "CloseButton" })
-                    Assert.Equal((name, density.IconButtonSize), (name, Named<Control>(main, name).ActualHeight));
+                    High(density.IconButtonSize, Named<Control>(main, name), $"at {width}");
                 // The title bar keeps its height: Windows drags the window by it.
-                Assert.Equal(52, Named<Grid>(main, "TitleBar").ActualHeight);
+                High(52, Named<Grid>(main, "TitleBar"));
                 var close = Named<Button>(main, "CloseButton");
                 Assert.Equal(width - 12, close.TranslatePoint(new Point(close.ActualWidth, 0), content).X, 1.0);
             }
@@ -119,7 +132,7 @@ public class ThemeDensityTests : IDisposable
         Lay(main, 760, 480);
         var buttons = UiInput.Descendants<Button>(panel).ToList();
         Assert.Equal(2, buttons.Count);
-        Assert.All(buttons, b => Assert.Equal(control, b.ActualHeight));
+        Assert.All(buttons, b => High(control, b));
     });
 
     [Theory]
@@ -141,7 +154,7 @@ public class ThemeDensityTests : IDisposable
             Lay(dialog, 540, 720);
             foreach (var name in (string[])
                      ["AppearanceTabButton", "StageTabButton", "PrivacyTabButton", "DoneButton", "CancelButton", .. onlyHere])
-                Assert.Equal((tab, name, control), (tab, name, Named<Control>(dialog, name).ActualHeight));
+                High(control, Named<Control>(dialog, name), $"on {tab}");
         }
     });
 
