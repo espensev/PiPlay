@@ -750,7 +750,9 @@ public partial class MainWindow : Window
         {
             ShowAddressInBox();
             // With nothing focused no key reaches the window, and F6 or Ctrl+L would be dead.
-            if (!Focus()) Keyboard.ClearFocus();
+            // The window itself takes the keyboard; it would hand it back to the box it remembers.
+            FocusManager.SetFocusedElement(this, this);
+            if (Keyboard.Focus(this) != this) Keyboard.ClearFocus();
             e.Handled = true;
             return;
         }
