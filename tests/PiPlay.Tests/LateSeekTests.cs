@@ -22,6 +22,8 @@ public class LateSeekTests
         public RetimeResult? Says;                         // instead of the whole answer
         public bool TimePicked, SpeedPicked, PlayPicked, NewDocument, Paused;
         public bool Started = true, Live;
+        public int? KnownEnd;                              // of a stream that ran on while the page stood still
+        public bool Learns = true;
         public long Now;
         public LateSeek Late;
         public List<(int? Seconds, double? Rate)> Asked { get; } = [];
@@ -71,8 +73,10 @@ public class LateSeekTests
             if (!TakesTime) return Task.FromResult(new RetimeResult("an ad is showing"));
             if (pause) Pauses++;
             Paused |= pause;
-            var answer = new RetimeResult(From: At, Aim: seconds, FromRate: Speed);
-            if (HoldsTime) At = seconds ?? At;
+            var aim = seconds > KnownEnd ? KnownEnd : seconds;
+            var answer = new RetimeResult(From: At, Aim: aim, FromRate: Speed);
+            if (HoldsTime) At = aim ?? At;
+            if (aim is not null && Learns) KnownEnd = null;
             if (HoldsSpeed) Speed = rate ?? Speed;
             return Task.FromResult(Says ?? answer);
         }
@@ -336,6 +340,52 @@ public class LateSeekTests
     }
 
     [Fact]
+    public async Task A_stream_that_goes_only_as_far_as_its_page_knows_is_not_there_yet()
+    {
+        var page = new Page(seconds: 8705, rate: null) { Live = true, At = 1000, KnownEnd = 1300 };
+        await page.Finish();
+
+        Assert.Equal(8705, page.At);
+        Assert.Equal(2, page.Asked.Count);
+        Assert.Null(page.Late.Missed);
+    }
+
+    [Fact]
+    public async Task A_stream_that_lands_at_the_start_of_its_piece_is_there()
+    {
+        var page = new Page(seconds: 8705, rate: null) { Live = true, At = 8699, HoldsTime = false };
+        Assert.False(await page.Look());
+
+        page.At = 8701;   // YouTube plays a stream in pieces of five seconds
+        Assert.True(await page.Look());
+
+        Assert.Single(page.Asked);
+        Assert.Null(page.Late.Missed);
+    }
+
+    [Fact]
+    public async Task A_stream_whose_page_never_learns_more_is_given_up_after_three_writes()
+    {
+        var page = new Page(seconds: 8705, rate: null) { Live = true, At = 1000, KnownEnd = 1300, Learns = false };
+        while (!await page.Look()) Assert.InRange(page.Reads, 1, 10);
+
+        Assert.Equal(3, page.Asked.Count);
+        Assert.Equal((8705, null), page.Late.Missed);
+    }
+
+    [Fact]
+    public async Task A_pick_on_the_way_to_the_place_counts()
+    {
+        var page = new Page(seconds: 8705, rate: null) { Live = true, At = 1000, KnownEnd = 1300 };
+        Assert.False(await page.Look());
+
+        (page.At, page.TimePicked) = (400, true);
+        await page.Finish();
+
+        Assert.Equal(400, page.At);
+    }
+
+    [Fact]
     public async Task Someone_who_goes_to_the_live_picture_stays_there()
     {
         // YouTube's LIVE button is a press in the player that names no time. Only the jump tells.
@@ -534,7 +584,9 @@ public class LateSeekTests
     {
         var page = new Page(null, null, pause: true) { NewDocument = true, Started = false, Paused = true };
         Assert.False(await page.Look());
-        (page.NewDocument, page.Started, page.Paused, page.Speed) = (false, true, false, null);   // an ad
+        page.NewDocument = false;
+        Assert.False(await page.Look());   // YouTube has not begun yet
+        (page.Started, page.Paused, page.Speed) = (true, false, null);   // an ad
         Assert.False(await page.Look());
         Assert.Equal(0, page.Pauses);
 

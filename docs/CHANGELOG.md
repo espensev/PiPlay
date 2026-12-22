@@ -40,7 +40,7 @@
 - The color picker marks the color in use. A color of your own gets its own swatch, and the hex field sits beside R, G and B.
 - A video no longer starts at the time of the one before it. With Auto on, that happened to nearly every video you picked. It also happened when you picked another video in the Popout and closed it at once, and after a Short opened there.
 - With Auto on, a video whose link names a start time pops out at that time. It often started from the beginning.
-- A live stream pops out at the moment you were watching, and comes back to the Popout's. On a stream that had run for more than 13 hours the Popout opened 12 hours behind, and the main window could come back minutes behind or stand still.
+- A live stream pops out at the moment you were watching, and comes back to the Popout's. On a stream that had run for more than 13 hours the Popout opened 12 hours behind. The main window could stand still, or come back behind by as long as the Popout had been open.
 - An ad no longer hides where the video stood. Popping out or closing the Popout during an ad took the ad's own time.
 - The first pause in a Popout holds. PiPlay started the video again.
 - The main window stays silent while the Popout has the video. YouTube sometimes started the video there again, with sound for up to a second.
@@ -69,7 +69,7 @@
 - Accent intensity above 50% now has an effect you can see. The accent spreads over the title bar, the frame around the page, the card in the main window, the head of Settings and the Popout's top bar. Up to 50% nothing changes.
 - The Settings tabs, the buttons on the Privacy tab and the Dismiss button above the page have the size of the chosen theme.
 - The thin line before the Settings button can be seen.
-- At a display scale of 125, 150 or 175%, the lines between the parts of a window are sharp.
+- At a display scale of 125, 150 or 175%, the lines along title bars, messages and rows of buttons and around the Popout are sharp.
 - A color you have only half typed no longer switches Done or Save off. The last whole color stays in use, and the field shows it again when you leave it.
 - The color picker names what is wrong with a typed color. It also says when PiPlay paints a very dark color lighter, and shows that color.
 - The arrow keys move the mark on the color disc, with Ctrl in bigger steps. A screen reader says where it is.

@@ -19,7 +19,8 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
 {
     internal static readonly TimeSpan Patience = TimeSpan.FromMinutes(10);   // longer than any ad seen
     private const int Tries = 3;
-    private const int Near = 2;   // seconds; the page tells whole ones
+    private const int Near = 2;    // seconds; the page tells whole ones
+    private const int Piece = 5;   // seconds; on a stream a jump can land at the start of the piece it falls into
 
     // What is still owed.
     private int? _seconds = seconds;
@@ -29,7 +30,7 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
     // What was written and not looked at since. From is null if the page did not say.
     private (double? From, double To, long At)? _sentTime;
     private (double? From, double To)? _sentRate;
-    private int _timesTimeWasTakenBack, _timesRateWasTakenBack, _looksWithoutPlace;
+    private int _timesTimeFellShort, _timesRateWasTakenBack, _looksWithoutPlace;
 
     private (int? Place, double? Rate, long At) _last;
     private YouTubeTarget? _page;
@@ -144,17 +145,19 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
             }
             _looksWithoutPlace = 0;
             // An ad holds the video where it stands, and playing only moves it on.
-            bool IsAt(double place, long since) =>
-                at >= place - Near && at <= place + (Clock() - since) / 1000.0 * Math.Max(2, own.PlaybackRate ?? 0) + Near;
+            bool IsAt(double place, long since, int near = Near) =>
+                at >= place - near && at <= place + (Clock() - since) / 1000.0 * Math.Max(2, own.PlaybackRate ?? 0) + Near;
 
             if (_sentTime is { } sent)
             {
                 _sentTime = null;
-                if (IsAt(sent.To, sent.At)) _seconds = null;
-                else if (sent.From is { } from && !IsAt(from, sent.At)) PickedAnotherTime();
-                else if (++_timesTimeWasTakenBack == Tries)
+                // A stream goes only as far as its page knows of, and the page learns more there. That was a step.
+                var isStep = own.IsLive && sent.To < wanted - Near;
+                if (!isStep && IsAt(sent.To, sent.At, own.IsLive ? Piece : Near)) _seconds = null;
+                else if (!isStep && sent.From is { } from && !IsAt(from, sent.At)) PickedAnotherTime();
+                else if (++_timesTimeFellShort == Tries)
                 {
-                    Log.Warn($"Returned video: its position was not set (the page went back to {at} s).");
+                    Log.Warn($"Returned video: its position was not set (the page is at {at} s).");
                     (_missedTime, _seconds) = (wanted, null);
                 }
             }

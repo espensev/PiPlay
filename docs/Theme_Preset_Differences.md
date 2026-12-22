@@ -63,9 +63,11 @@ Each color goes in a straight line from its value at `50` to its value at `100`.
 | `AccentShellEdge` | Lines of these surfaces | `2.00` to `AccentShellBase` | `120` |
 | `AccentShellHover` | Hovered buttons in the main window and on the Popout's strip | `2.35` to `SurfaceBase` | `84` |
 | `AccentShellRaised` | Fields and buttons in the main window, darker than what they stand on | `1.45` to `AccentShellBase` | |
+| `AccentShellOutline` | Thin line around them | as `AccentShellHover` | `84` |
 | `AppBackgroundWash` | Frame around the browser | `1.40` to `AppBackground` | `56` |
 | `PopoutHudTint`, `PopoutHudBackground` | Start and rest of the Popout's strip | `1.60`, `1.20` to the strip at `50` | `56` |
 
 - What is drawn on these surfaces gets lighter only as far as it has to at `100`, and goes ahead of them: `AccentChromeGlyph`, `AccentShellMark` and `AccentBorder` to 3:1, `AccentText` and `AccentShellText` to 4.5:1. A surface waits at an earlier step until all that is drawn on it can be read.
+- At `50` a field or button is lighter than `AccentShellBase`, at `100` darker. Near `60` both have the same brightness, and only `AccentShellOutline` shows its shape. The line fades in from `50` to `69` and is never lighter than `AccentShellHover`, so a focus mark has 3:1 against it.
 - `AccentShellBase` stays darker for an accent whose main button would fall below 3:1 on the title bar.
-- What touches the video takes no part: the line below the strip is `BorderSubtle`, and `AccentLetterbox` and `PopoutAccentEdge` keep their own rules. The profile panel and the rest of Settings keep the theme's surfaces.
+- What touches the video takes no part: the line below the strip is `BorderSubtle`, and `AccentLetterbox` and `PopoutAccentEdge` keep their own rules. The profile panel, the panel for a missing WebView2 and the rest of Settings keep the theme's surfaces.

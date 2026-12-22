@@ -1,4 +1,5 @@
 using System.Windows;
+using PiPlay.Services;
 using Source = PiPlay.Tests.SourcePlaybackTests.Source;
 
 namespace PiPlay.Tests;
@@ -197,6 +198,24 @@ public class ReturnedPickTests : IDisposable
     });
 
     [Fact]
+    public void A_check_that_reaches_a_busy_page_late_forgets_no_press() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.PopOut();
+        source.SlowWith = script => script == YouTubeDomBridge.SuppressPlaybackScript;
+        StaTestThread.PumpFor(1200);   // PiPlay checks every second that the video is silent
+        source.BringBack(at: 200);
+
+        source.Page.Does("page.key('m')");   // the page hears it before the check
+        source.SlowWith = _ => false;
+        source.AnswerNow();
+        StaTestThread.PumpFor(150);
+
+        Assert.Equal("true", source.Page.Does("page.media.muted"));
+        source.Expect(200, 1.5);
+    });
+
+    [Fact]
     public void A_page_that_does_not_take_the_sound_when_it_has_loaded_gets_it_later() => StaTestThread.Invoke(() =>
     {
         var source = ThatLoadsB();
@@ -389,6 +408,25 @@ public class ReturnedPickTests : IDisposable
         Assert.True(source.Page.Paused);
     });
 
+    [Theory]
+    [InlineData($"page.press(['.ytp-live-badge', '.ytp-button', 'button', '.ytp-chrome-bottom', {InPlayer}])")]
+    [InlineData($"page.input('keydown', ['.ytp-live-badge', '.ytp-button', 'button', '.ytp-chrome-bottom', {InPlayer}], {{ key: 'Enter' }})")]
+    public void LIVE_plays_a_stream_that_was_paused_in_the_Popout(string press) => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB(paused: true);
+        source.Page.Does("page.goesLive(0, 0)");
+        source.Buffers(start: 200);
+        StaTestThread.PumpFor(100);
+
+        source.Page.Does(press);
+        source.Starts(at: 3000);
+        source.HasLoaded();
+        StaTestThread.PumpFor(150);
+
+        Assert.False(source.Page.Paused);
+        source.Expect(3000, 1.5);
+    });
+
     [Fact]
     public void A_press_on_the_bar_moves_a_paused_video_and_leaves_it_paused() => StaTestThread.Invoke(() =>
     {
@@ -402,6 +440,18 @@ public class ReturnedPickTests : IDisposable
 
         Assert.True(source.Page.Paused);
         source.Expect(754, 1.5);
+    });
+
+    [Fact]
+    public void A_video_that_somebody_stops_and_plays_just_before_the_pause_plays_on() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB(paused: true);
+
+        source.AfterLook = () => source.Page.Does("(page.key('k'), page.key('k'))");   // it saw the video play
+        StaTestThread.PumpFor(150);
+
+        Assert.False(source.Page.Paused);
+        source.Expect(200, 1.5);
     });
 
     [Fact]
