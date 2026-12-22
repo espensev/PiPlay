@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Windows;
@@ -115,9 +116,9 @@ public class SourcePlaybackTests : IDisposable
         }
 
         /// <summary>A video that came back at 200 seconds and 1.5 times the speed, into an ad.</summary>
-        public static Source WithAPositionThatWaits()
+        public static Source WithAPositionThatWaits(string start = "")
         {
-            var source = new Source();
+            var source = new Source(Watch(A) + start);
             source.PopOut();
             source.AdShows = true;
             source.BringBack(at: 200);
@@ -129,7 +130,7 @@ public class SourcePlaybackTests : IDisposable
 
     private static string Watch(string id) => $"https://www.youtube.com/watch?v={id}";
 
-    private static readonly (string, bool) SetsThePosition = (YouTubeDomBridge.BuildRetimeScript(200, 1.5), false);
+    private static readonly (string Script, bool Silent) SetsThePosition = (YouTubeDomBridge.BuildRetimeScript(200, 1.5), false);
 
     [Fact]
     public void The_Source_is_silent_from_before_the_pop_out_until_the_Popout_closes() => StaTestThread.Invoke(() =>
@@ -217,10 +218,9 @@ public class SourcePlaybackTests : IDisposable
         source.PopOut();
 
         Assert.Equal($"{Watch(A)}&t=200s", source.Popout!.CurrentUrlForTests);
-        source.Ran.Clear();
         source.AdShows = false;
         StaTestThread.PumpFor(400);
-        Assert.Empty(source.Ran);
+        Assert.DoesNotContain(source.Ran, r => r.Script == SetsThePosition.Script && r.Silent);
     });
 
     [Fact]
@@ -249,13 +249,41 @@ public class SourcePlaybackTests : IDisposable
         StaTestThread.PumpFor(100);
         Assert.True(launch.IsCompletedSuccessfully);
         Assert.NotNull(source.Popout);
-        source.Ran.Clear();
 
         (source.SlowWith, source.AdShows) = (null, false);
         source.AnswerNow();
         StaTestThread.PumpFor(100);
 
+        Assert.DoesNotContain(source.Ran, r => r.Script == SetsThePosition.Script && r.Silent);
+    });
+
+    [Theory]
+    [InlineData("", "&t=0s", false)]           // the page's address then names no start either
+    [InlineData("&t=900s", "&t=900s", false)]  // a profile that is opened again
+    [InlineData("&t=900s", "&t=900s", true)]
+    public void An_address_that_names_a_time_ends_the_wait(string page, string opened, bool asNewWindow) => StaTestThread.Invoke(() =>
+    {
+        var source = Source.WithAPositionThatWaits(page);
+
+        if (!asNewWindow) source.Window.NavigateTo(Watch(A) + opened);
+        else typeof(MainWindow).GetMethod("Core_NewWindowRequested", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(source.Window, [null, StandIn.Under<CoreWebView2NewWindowRequestedEventArgs>((member, _) => member == "get_uri" ? Watch(A) + opened : null)]);
+        source.AdShows = false;
+        StaTestThread.PumpFor(400);
+
         Assert.Empty(source.Ran);
+    });
+
+    [Fact]
+    public void Opening_the_same_address_again_is_a_reload_and_leaves_the_position_waiting() => StaTestThread.Invoke(() =>
+    {
+        var source = Source.WithAPositionThatWaits();
+
+        source.Window.NavigateTo(Watch(A));
+        source.AdShows = false;
+        StaTestThread.PumpFor(400);
+
+        Assert.Equal(SetsThePosition, Assert.Single(source.Ran));
     });
 
     [Fact]
