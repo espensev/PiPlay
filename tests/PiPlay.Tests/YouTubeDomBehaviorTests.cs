@@ -213,6 +213,7 @@ public class YouTubeDomBehaviorTests
     [Theory]
     [InlineData("""{"refused":"an ad is showing"}""", false, false)]
     [InlineData("""{"error":"TypeError","aim":95,"time":12,"wanted":1.5,"rate":1}""", true, false)]
+    [InlineData("""{"error":"TypeError","aim":95,"time":95,"wanted":1.5,"rate":1.5}""", true, false)]   // it stood there already
     [InlineData("""{"error":null,"aim":95,"time":12,"wanted":1.5,"rate":1.5}""", true, false)]   // nothing thrown, nothing done
     [InlineData("""{"error":null,"aim":95,"time":95,"wanted":1.5,"rate":1}""", true, false)]
     [InlineData("""{"error":null,"aim":95,"time":95.4,"wanted":1.5,"rate":1.5}""", true, true)]

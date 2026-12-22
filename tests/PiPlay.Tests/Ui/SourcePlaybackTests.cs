@@ -345,6 +345,32 @@ public class SourcePlaybackTests : IDisposable
         Assert.Equal(stands, source.Page.At);
     });
 
+    [Fact]
+    public void A_speed_picked_between_the_look_and_the_write_stays() => StaTestThread.Invoke(() =>
+    {
+        var source = Source.WithAPositionThatWaits();
+        source.AdEnds();
+
+        source.AfterLook = () => source.Page.Does("page.pickSpeed(2)");
+        StaTestThread.PumpFor(150);
+
+        source.Expect(200, 2);
+    });
+
+    [Fact]
+    public void Another_video_that_loads_as_the_first_one_comes_back_is_not_started() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.PopOut();
+
+        source.AfterLook = () => source.PageIsNow(Watch(B), $"(page.address = '{Watch(B)}', page.setVideo('{B}', 12), page.media.paused = true)");
+        source.BringBack(at: 200);
+        StaTestThread.PumpFor(150);
+
+        Assert.True(source.Page.Paused);
+        source.Expect(12, 1);
+    });
+
     // --- What someone does last counts ---
 
     [Theory]
@@ -400,16 +426,35 @@ public class SourcePlaybackTests : IDisposable
     [Theory]
     [InlineData("page.press(['.ytp-progress-bar-container'])")]   // YouTube's bar does nothing during an ad
     [InlineData("page.key('ArrowRight')")]
+    [InlineData("page.pickSpeed(2)")]
     [InlineData("page.press(['.ytp-ad-skip-button'])")]
-    [InlineData("page.press(['a[href]'], { target: { href: '/watch?v=BBBBBBBBBBB' } })")]
-    [InlineData("page.input('pointerdown', ['.ytp-progress-bar-container'], { isTrusted: false })")]
-    [InlineData("page.input('keydown', ['input'], { key: '5' })")]
-    public void Other_presses_leave_the_position_waiting(string press) => StaTestThread.Invoke(() =>
+    public void A_press_during_an_ad_leaves_time_and_speed_waiting(string press) => StaTestThread.Invoke(() =>
     {
         var source = Source.WithAPositionThatWaits();
 
         source.Page.Does(press);
         source.AdEnds();
+        StaTestThread.PumpFor(150);
+
+        source.Expect(200, 1.5);
+    });
+
+    [Theory]
+    [InlineData("page.press(['a[href]'], { target: { href: '/watch?v=BBBBBBBBBBB' } })")]
+    [InlineData("page.input('pointerdown', ['.ytp-progress-bar-container'], { isTrusted: false })")]   // a script, not a person
+    [InlineData("page.input('keydown', [], { key: '5', isTrusted: false })")]
+    [InlineData("page.input('keydown', ['input'], { key: '5' })")]                                     // typing a search
+    [InlineData("page.key('f')")]
+    [InlineData("page.key('ArrowLeft', { altKey: true })")]                                            // back
+    public void A_press_that_picks_no_time_leaves_it_waiting(string press) => StaTestThread.Invoke(() =>
+    {
+        var source = Source.WithAPositionThatWaits();
+        source.Buffers(start: 60);
+        source.AdEnds();
+        StaTestThread.PumpFor(150);
+
+        source.Page.Does(press);
+        source.Starts(at: 60);
         StaTestThread.PumpFor(150);
 
         source.Expect(200, 1.5);
