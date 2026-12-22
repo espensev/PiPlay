@@ -264,11 +264,13 @@ public class AccentIntensityTests
                     failures.Add($"{accent} @{intensity} a hovered button is darker than the title bar");
 
             // At 50 a field is a little lighter than the bar, at 100 it is darker, so it has to pass its brightness.
-            foreach (var (intensity, least) in new[] { (75, 1.09), (100, 1.40) })
+            foreach (var (intensity, field, hovered) in new[] { (75, 1.09, 1.01), (100, 1.40, 1.08) })
             {
                 var s = sets[intensity - 50];
-                if (Bright(s.ShellBase) / Bright(s.ShellRaised) is var got && got < least)
-                    failures.Add($"{accent} @{intensity} a field is {got:0.00}:1 against the bar");
+                if (Bright(s.ShellBase) / Bright(s.ShellRaised) is var dark && dark < field)
+                    failures.Add($"{accent} @{intensity} a field is {dark:0.00}:1 against the bar");
+                if (Bright(s.ShellHover) / Bright(s.ShellTint) is var light && light < hovered)
+                    failures.Add($"{accent} @{intensity} a hovered button is {light:0.00}:1 against the start of the bar");
             }
         }
         None(failures);
