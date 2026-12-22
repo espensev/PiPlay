@@ -81,6 +81,33 @@ public static class ProfilePage
             .FirstOrDefault();
     }
 
+    /// <summary>
+    /// A short name from a page title: what stands before its first separator, without a trailing
+    /// "(...)" or "[...]". A " - " stays, because song titles use it for "Artist - Song".
+    /// </summary>
+    public static string SuggestName(string? title)
+    {
+        const int longest = 40;
+        var name = (title ?? string.Empty).Trim();
+
+        var cut = new[] { " \u2014 ", " \u2013 ", " | ", " \u2022 ", " \u00B7 " }
+            .Select(separator => name.IndexOf(separator, Math.Min(3, name.Length), StringComparison.Ordinal))
+            .Where(at => at >= 0)
+            .DefaultIfEmpty(-1)
+            .Min();
+        if (cut >= 0) name = name[..cut].TrimEnd();
+
+        if (name.Length > 0 && name[^1] is ')' or ']')
+        {
+            var open = name.LastIndexOf(name[^1] == ')' ? '(' : '[');
+            if (open > 0) name = name[..open].TrimEnd();
+        }
+
+        if (name.Length <= longest) return name;
+        var space = name.LastIndexOf(' ', longest);
+        return name[..(space > 0 ? space : longest)].TrimEnd();
+    }
+
     public static string Label(ProfilePageKind? kind) => kind switch
     {
         ProfilePageKind.Video => "Video",

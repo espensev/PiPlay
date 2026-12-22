@@ -1393,6 +1393,9 @@ public partial class MainWindow : Window
                 profileBounds = null;
             }
 
+            var popout = fromPopout
+                ? new PopoutSnapshot(profileTopmost ?? false, profileBounds)
+                : null;
             if (!ProfilePage.IsSavable(candidateUrl) ||
                 !YouTubeUrlHelper.IsSupportedProfileUrl(candidateUrl, out var normalizedUrl))
             {
@@ -1401,26 +1404,28 @@ public partial class MainWindow : Window
                 return;
             }
 
-            var name = Prompt.AskText(
-                dialogOwner,
-                "Save profile",
-                "Name this profile:",
-                initial: suggestedTitle,
-                requireNonEmpty: true);
-            if (string.IsNullOrWhiteSpace(name)) return;
-            name = name.Trim();
-
-            var existing = ProfileService.Find(_settings, name);
-            if (existing is not null)
+            var active = ActiveProfile;
+            var choice = AskSaveProfile(dialogOwner, new SaveProfileRequest(
+                normalizedUrl,
+                suggestedTitle,
+                ProfilePage.SuggestName(suggestedTitle),
+                ProfileAccentService.PickDistinctProfileAccent(_settings, EffectiveAccentColor),
+                EffectiveAccentColor,
+                popout,
+                active is not null && !ProfilePage.IsSamePage(active.Url, normalizedUrl) ? active.Name : null,
+                (dialog, name) => ProfileService.Find(_settings, name) is null || Prompt.AskConfirm(
+                    dialog, "Replace profile?", $"A profile named \"{name}\" already exists. Replace it?", "Replace")));
+            if (choice is null) return;
+            if (choice.UpdateInstead)
             {
-                if (!Prompt.AskConfirm(dialogOwner, "Replace profile?",
-                        $"A profile named \"{name}\" already exists. Replace it?", "Replace"))
-                {
-                    return;
-                }
+                if (active is not null) UpdateProfilePage(active, normalizedUrl);
+                return;
             }
 
-            if (!StoreSavedProfile(name, normalizedUrl, profileTopmost, profileBounds))
+            // Unchecked, a new profile leaves pin and window unset and a replaced one keeps its own.
+            if (!choice.RememberWindow) (profileTopmost, profileBounds) = (null, null);
+            if (!StoreSavedProfile(choice.Name, normalizedUrl, profileTopmost, profileBounds,
+                    choice.Color, choice.ColorPicked))
             {
                 Prompt.ShowInfo(dialogOwner, "Save profile",
                     "PiPlay couldn't write settings.json to disk. Check folder permissions and try again.");
@@ -1433,13 +1438,13 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Keep a saved profile and make it active. False when settings.json cannot be written.</summary>
-    internal bool StoreSavedProfile(string name, string url, bool? topmost, PlacementData? bounds)
+    internal bool StoreSavedProfile(
+        string name, string url, bool? topmost, PlacementData? bounds, string? color, bool colorPicked)
     {
         var fromPopout = _player is not null;
         if (fromPopout) StoreOpenPlayerWindow();
-        var defaultAccent = ProfileAccentService.PickDistinctProfileAccent(_settings, EffectiveAccentColor);
         var saved = ProfileService.CreateQuickSaveProfile(
-            ProfileService.Find(_settings, name), name, url, topmost, defaultAccent, bounds);
+            ProfileService.Find(_settings, name), name, url, topmost, color, bounds, colorPicked);
         var previousProfiles = _settings.Profiles;
         var previousActiveName = _settings.ActiveProfileName;
         _settings.Profiles = previousProfiles.ToList();
@@ -1457,32 +1462,54 @@ public partial class MainWindow : Window
         return true;
     }
 
+    /// <summary>"Update instead": the profile keeps everything but the page it opens.</summary>
+    private void UpdateProfilePage(Profile profile, string url)
+    {
+        if (_player is not null) StoreOpenPlayerWindow();
+        var current = ProfileService.Find(_settings, profile.Name);
+        if (current is null) return;
+        var updated = new Profile
+        {
+            Name = current.Name,
+            Url = url,
+            Presentation = current.Presentation,
+            AccentColor = current.AccentColor,
+            Topmost = current.Topmost,
+            Bounds = current.Bounds,
+        };
+        ProfileService.Update(_settings, current.Name, updated);
+        _settingsService.Save(_settings);
+        if (_player is not null) _popoutOrigin = _popoutOrigin.Adopt(updated);
+        RefreshProfiles();
+        Log.Info("Profile page updated.");
+    }
+
+    // Tests answer the dialogs; the app shows them.
+    internal Func<Window, SaveProfileRequest, SaveProfileChoice?> AskSaveProfile { get; set; } = ProfileDialogs.AskSave;
+    internal Func<Window, EditProfileRequest, EditProfileChoice?> AskEditProfile { get; set; } = ProfileDialogs.AskEdit;
+
     private void EditProfile(Profile original, Window dialogOwner)
     {
         if (!ProfileCommandsAvailable) return;
-        var capturableBounds = CaptureOpenPopoutPlace();
+        var isActive = ReferenceEquals(original, ActiveProfile);
 
-        var edited = Prompt.EditProfile(
-            dialogOwner, original.Name, original.Url, original.AccentColor,
-            EffectiveAccentColor, accentPreview: QueueAccentPreview, presentation: original.Presentation,
-            topmost: original.Topmost, currentBounds: original.Bounds, capturableBounds: capturableBounds);
+        var choice = AskEditProfile(dialogOwner, new EditProfileRequest(
+            original,
+            EffectiveAccentColor,
+            DefaultFocused: _settings.Player.FocusedPresentation,
+            DefaultTopmost: _settings.Player.Topmost,
+            OpenPopoutPlace: CaptureOpenPopoutPlace(),
+            DefaultPlace: _settings.Player.Placement,
+            AccentPreview: isActive ? QueueAccentPreview : null,
+            ConfirmDelete: dialog => Prompt.AskConfirm(dialog, "Delete profile?",
+                $"Delete the profile \"{original.Name}\"? This can't be undone.", "Delete", danger: true)));
         CancelQueuedAccentPreview();
-        if (edited is null)
+        if (choice?.Edited is not { } updated)
         {
+            if (choice is not null) DeleteProfile(original);
             ApplyResolvedAccent();
-            return;   // cancelled (and an invalid edit never gets here)
+            return;   // deleted, or cancelled
         }
-
-        // Name, Url, Presentation, Accent, Topmost, and Bounds are editable.
-        var updated = new Profile
-        {
-            Name = edited.Value.Name,
-            Url = edited.Value.Url,
-            Presentation = PopoutPresentationPolicy.NormalizeProfilePresentation(edited.Value.Presentation),
-            AccentColor = ProfileService.NormalizeAccentForStorage(edited.Value.AccentColor),
-            Topmost = edited.Value.Topmost,
-            Bounds = edited.Value.Bounds,
-        };
 
         // A rename that collides is a different situation from a quick-save over the same name, so
         // this says what happened, not what the user typed.

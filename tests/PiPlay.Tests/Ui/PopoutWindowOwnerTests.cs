@@ -157,7 +157,8 @@ public class PopoutWindowOwnerTests
             var stage = Launch(OwnId, "Own");
             var before = Defaults(stage);
 
-            Assert.True(stage.Main.StoreSavedProfile("Second", Watch(OwnId), topmost: null, bounds: null));
+            Assert.True(stage.Main.StoreSavedProfile(
+                "Second", Watch(OwnId), topmost: null, bounds: null, color: null, colorPicked: false));
             var afterSave = stage.Own.Bounds;
             Close(stage);
 

@@ -33,5 +33,5 @@ Render window content directly with `RenderTargetBitmap`. A `VisualBrush` over a
 ## Reading the output
 
 - Black stands in for WebView2. Sample titles, an empty address box and disabled playback actions reflect the absence of a live browser.
-- Text uses grayscale anti-aliasing. Inspect tooltips, hover/focus, native corners, idle auto-hide and translucency in the app. `M15` and `M16` approximate popup offsets.
+- Text uses grayscale anti-aliasing. Inspect tooltips, hover/focus, native corners, idle auto-hide and translucency in the app. The profile panel shots approximate popup offsets.
 - Use [deployed Stable](../../README.md#stable-acceptance) for release acceptance.

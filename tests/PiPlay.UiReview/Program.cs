@@ -649,26 +649,44 @@ internal static class Program
                 ($"{prefix}-{dialog}", () => MainShot($"{prefix}-{dialog}", Settings(themeId: theme), after: h =>
                     DialogShot($"{prefix}-{dialog}", h.Host, () => open(h.Host), beforeCapture))));
 
-            var saved = Settings(themeId: theme, profiles: SampleProfiles(), activeProfile: "Lo-fi mixes");
-            list.Add(($"{prefix}-edit-profile", () => MainShot($"{prefix}-edit-profile", saved, after: h =>
-                DialogShot($"{prefix}-edit-profile", h.Host, () => Prompt.EditProfile(
-                    h.Host, "Lo-fi mixes", "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ", "#E24A5B",
-                    fallbackAccentColor: "#2BAED0", presentation: "focused", topmost: null,
-                    currentBounds: new PlacementData { X = 120, Y = 120, Width = 1440, Height = 810, DpiScale = 1.5 },
-                    capturableBounds: new PlacementData { X = 640, Y = 320, Width = 720, Height = 405, DpiScale = 1.5 })))));
+            const string mix = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ";
+            var popoutPlace = new PlacementData { X = 120, Y = 120, Width = 1440, Height = 810, DpiScale = 1.5 };
 
-            Add("edit-profile-no-color", owner => Prompt.EditProfile(
-                owner, "Deep house 24/7", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
-            Add("edit-profile-error", owner => Prompt.EditProfile(owner, "Deep house 24/7", "not a url"),
-                dialog =>
-                {
-                    Find<TextBox>(dialog)!.Text = "";
-                    Click(dialog, "Save");
-                });
-            Add("asktext-save-profile", owner => Prompt.AskText(owner, "Save profile", "Name this profile:",
-                initial: "Slowdown 24/7 — lo-fi beats to relax/study to", requireNonEmpty: true));
-            Add("asktext-error", owner => Prompt.AskText(owner, "Save profile", "Name this profile:", initial: "", requireNonEmpty: true),
-                dialog => Click(dialog, "Save"));
+            void Edit(string dialog, Profile profile, Action<Window>? beforeCapture = null) => Add(dialog,
+                owner => ProfileDialogs.AskEdit(owner, new EditProfileRequest(
+                    profile, "#2BAED0", DefaultFocused: false, DefaultTopmost: false,
+                    OpenPopoutPlace: popoutPlace, DefaultPlace: popoutPlace, AccentPreview: null,
+                    ConfirmDelete: _ => false)),
+                beforeCapture);
+
+            Edit("edit-profile", new Profile
+            {
+                Name = "Lo-fi mixes", Url = mix, AccentColor = "#E24A5B", Presentation = "focused", Topmost = true,
+                Bounds = popoutPlace,
+            });
+            Edit("edit-profile-custom-color", new Profile { Name = "Lo-fi mixes", Url = mix, AccentColor = "#C86BD6" });
+            Edit("edit-profile-no-color", new Profile { Name = "Deep house 24/7", Url = mix });
+            Edit("edit-profile-error", new Profile { Name = "Deep house 24/7", Url = mix }, dialog =>
+            {
+                Find<TextBox>(dialog)!.Text = "";
+                Click(dialog, "Save");
+            });
+
+            void SaveAs(string dialog, PopoutSnapshot? popout, string? updatable,
+                Action<Window>? beforeCapture = null) => Add(dialog,
+                owner => ProfileDialogs.AskSave(owner, new SaveProfileRequest(
+                    mix, "Slowdown 24/7 \u2014 lo-fi beats to relax/study to", "Slowdown 24/7", "#2BAED0", "#2BAED0",
+                    popout, updatable, (_, _) => true)),
+                beforeCapture);
+
+            SaveAs("save-profile", new PopoutSnapshot(true, popoutPlace), "Lo-fi mixes");
+            SaveAs("save-profile-long-name", new PopoutSnapshot(false, popoutPlace), SampleProfiles()[^1].Name);
+            SaveAs("save-profile-no-popout", null, null);
+            SaveAs("save-profile-error", null, null, dialog =>
+            {
+                Find<TextBox>(dialog)!.Text = "";
+                Click(dialog, "Save");
+            });
             Add("confirm-overwrite", owner => Prompt.AskConfirm(owner, "Overwrite profile?",
                 "A profile named \"Lo-fi mixes\" already exists. Overwrite it?", "Overwrite"));
             Add("confirm-delete", owner => Prompt.AskConfirm(owner, "Delete profile?",
@@ -677,7 +695,8 @@ internal static class Program
                 PrivacyService.ResetConfirmBody, PrivacyService.ResetConfirmButton));
             Add("confirm-clear", owner => Prompt.AskConfirm(owner, PrivacyService.ClearConfirmTitle,
                 PrivacyService.ClearConfirmBody, PrivacyService.ClearConfirmButton, danger: true));
-            Add("info-invalid-url", owner => Prompt.ShowInfo(owner, "Save profile", "Enter a supported YouTube URL."));
+            Add("info-save-failed", owner => Prompt.ShowInfo(owner, "Save profile",
+                "PiPlay couldn't write settings.json to disk. Check folder permissions and try again."));
         }
     }
 

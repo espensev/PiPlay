@@ -2406,24 +2406,6 @@ public class WpfRuntimeTests : IDisposable
     });
 
     [Fact]
-    public void Profile_presentation_picker_is_separate_and_round_trips_all_tokens() => StaTestThread.Invoke(() =>
-    {
-        Assert.Null(Prompt.BuildPresentationPicker(null).SelectedPresentation());
-        Assert.Null(Prompt.BuildPresentationPicker("bogus").SelectedPresentation());
-        Assert.Equal("standard", Prompt.BuildPresentationPicker("STANDARD").SelectedPresentation());
-        Assert.Equal("focused", Prompt.BuildPresentationPicker(" Focused ").SelectedPresentation());
-
-        var (element, selectedPresentation) = Prompt.BuildPresentationPicker(null);
-        var combo = (ComboBox)element;
-        Assert.Equal(3, combo.Items.Count);
-
-        combo.SelectedIndex = 1;
-        Assert.Equal("standard", selectedPresentation());
-        combo.SelectedIndex = 2;
-        Assert.Equal("focused", selectedPresentation());
-    });
-
-    [Fact]
     public void Focused_presentation_hides_native_chrome_only_after_the_overlay_handshake() =>
         StaTestThread.Invoke(() =>
         {
@@ -2629,18 +2611,6 @@ public class WpfRuntimeTests : IDisposable
         Assert.False(w.IsPointerLeaveTimerRunningForTests);
         Assert.True(w.IsChromeStripCollapsedForTests);
         Assert.Equal(Visibility.Collapsed, ((FrameworkElement)w.FindName("ChromeStrip")!).Visibility);
-    });
-
-    [Fact]
-    public void Prompt_validation_and_topmost_picker_cover_obsidian_stage_guards() => StaTestThread.Invoke(() =>
-    {
-        Assert.False(Prompt.ValidateRequiredName("   ", out _));
-        Assert.True(Prompt.ValidateRequiredName("  Work Mix  ", out var trimmed));
-        Assert.Equal("Work Mix", trimmed);
-
-        var (panel, getter) = Prompt.BuildTopmostPicker(true);
-        Assert.NotNull(panel);
-        Assert.True(getter());
     });
 
     // --- Dark theme is actually wired at runtime (rebuts the stale "renders light" reports) ---

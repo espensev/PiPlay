@@ -89,9 +89,7 @@ public partial class ProfilePanel : UserControl
     {
         var kind = ProfilePage.KindOf(profile.Url);
         var color = ProfileService.NormalizeAccentForStorage(profile.AccentColor);
-        var tile = color is null
-            ? ThemeColor("SurfaceRaised")
-            : ThemeColors.Mix(ThemeColor("SurfaceBase"), ThemeColors.ParseColor(color), 0.17);
+        var (tile, icon) = KindColors(color);
         var plain = (Brush)Application.Current.FindResource("TextSecondary");
         return new Row
         {
@@ -100,11 +98,20 @@ public partial class ProfilePanel : UserControl
             Detail = ProfilePage.Describe(profile),
             IsActive = active,
             Icon = AppIcons.ForKind(kind),
-            IconBrush = color is null ? plain : ThemeColors.ContrastBrush(color, tile),
-            Tile = Frozen(tile),
+            IconBrush = icon,
+            Tile = tile,
             // The active row can be highlighted too, and the highlight is the lighter fill.
             CheckBrush = color is null ? plain : ThemeColors.ContrastBrush(color, ThemeColor("SurfaceHover")),
         };
+    }
+
+    /// <summary>The tile behind a page-kind icon, and the icon on it, for a profile color or none.</summary>
+    internal static (Brush Tile, Brush Icon) KindColors(string? color)
+    {
+        if (color is null)
+            return (Frozen(ThemeColor("SurfaceRaised")), (Brush)Application.Current.FindResource("TextSecondary"));
+        var tile = ThemeColors.Mix(ThemeColor("SurfaceBase"), ThemeColors.ParseColor(color), 0.17);
+        return (Frozen(tile), ThemeColors.ContrastBrush(color, tile));
     }
 
     private static Row NoProfileRow(bool active)

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Saving a profile suggests a short name and lets you pick its color. With a Popout open, you choose whether to remember its window and pin.
+- You can point the active profile at the page you are on with "Update instead", keeping its color and settings.
+- Edit profile shows each Popout choice as buttons, names your default, and can delete the profile.
 - Profiles open in a panel with a button that names the active one. Each row shows what the profile opens, and the "..." menu is gone.
 - Picking the active profile opens it again. Arrow keys now only move the highlight; Enter or a click opens, and F2 edits.
 - The star is filled when the open page is saved, and then edits that profile. Home can no longer be saved.

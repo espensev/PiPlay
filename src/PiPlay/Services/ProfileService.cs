@@ -55,12 +55,13 @@ public static class ProfileService
         string url,
         bool? topmost,
         string? defaultAccentColor = null,
-        PlacementData? defaultBounds = null) => new()
+        PlacementData? defaultBounds = null,
+        bool colorPicked = false) => new()
     {
         Name = name,
         Url = url,
         Presentation = existing?.Presentation,
-        AccentColor = existing is not null
+        AccentColor = existing is not null && !colorPicked
             ? existing.AccentColor
             : NormalizeAccentForStorage(defaultAccentColor),
         Topmost = topmost ?? existing?.Topmost,
