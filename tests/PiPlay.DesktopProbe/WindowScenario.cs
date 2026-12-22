@@ -27,7 +27,8 @@ internal static partial class Program
         Check("on Home the box is empty with its hint, and Pop out is off", box.Text == "" && !pop.IsEnabled, $"{Box()}; Pop out {PopOut()}"); Shot("window-home", s_main);
         await Chord(Key.LeftCtrl, Key.L); Check("Ctrl+L goes to the box", box.IsKeyboardFocused, Focused()); await Type("half typed"); Check("typing works", box.Text == "half typed", Box());
         await Press(Key.Escape); Check("Escape empties it again on Home", box.Text == "", Box());
-        await Chord(Key.LeftCtrl, Key.L); await Type("big buck bunny 4k"); await Press(Key.Enter); await Until(() => at().Contains("/results"), 10_000); await Task.Delay(1500);
+        await Chord(Key.LeftCtrl, Key.L); Check("Ctrl+L goes back to the box right after Escape", box.IsKeyboardFocused, Focused()); if (!box.IsKeyboardFocused) await Click(box);
+        await Type("caminandes 3 llamigos"); Check("a search is typed", box.Text == "caminandes 3 llamigos", Box()); await Press(Key.Enter); await Until(() => at().Contains("/results"), 10_000); await Task.Delay(1500);
         Check("a search shows its address, and Pop out stays off", box.Text.Contains("/results") && !pop.IsEnabled, $"{Box()}; Pop out {PopOut()}");
         await Js(browser(), "document.querySelector('ytd-video-renderer a#thumbnail[href*=\"/watch\"], ytd-video-renderer a[href*=\"/watch\"]')?.click()"); await Until(() => at().Contains("/watch"), 10_000); await Task.Delay(1500);
         Check("a video opened inside YouTube turns Pop out on", box.Text.Contains("/watch") && pop.IsEnabled, $"{Box()}; Pop out {PopOut()}"); var video = at();
@@ -39,9 +40,10 @@ internal static partial class Program
         var was = Card(); await Click((FrameworkElement)p.FindName("PinToggle")); Check("the card follows the pin", Card() != was, Card()); was = Card();
         await Hover((FrameworkElement)p.FindName("PresentationToggle")); await Click((FrameworkElement)p.FindName("PresentationToggle")); await JsUntil(page, $"(()=>{{const o={Overlay};return !!o&&!o.hidden}})()", 8_000); await Task.Delay(400);
         Check("and the view", Card() != was, Card());
-        const string star = "document.querySelector('[data-action=saveProfile]')?.getAttribute('aria-label')"; Say("     Focused star: " + await Js(page, star));
+        const string star = "document.querySelector('[data-action=saveProfile]')?.getAttribute('aria-label')";
+        Check("an unsaved video offers Save as profile in the Popout and on the card", (await Js(page, star)).Contains("Save as profile") && Card().Contains("Save as profile"), $"{await Js(page, star)}; card: {Card()}");
         Settings.Profiles.Add(new PiPlay.Models.Profile { Name = "Saved now", Url = video }); s_main.UpdateSourceCommandAvailabilityForTests(); await Task.Delay(700);
-        Check("a saved video changes the star in the Popout and the card's button", (await Js(page, star)).Contains("Saved"), $"{await Js(page, star)}; card: {Card()}"); Shot("window-card-saved", s_main);
+        Check("a saved video changes the star in the Popout and the card's button", (await Js(page, star)).Contains("Saved") && Card().Contains("Edit profile"), $"{await Js(page, star)}; card: {Card()}"); Shot("window-card-saved", s_main);
 
         // The browser dies with a Popout open.
         var id = (int)page.CoreWebView2.BrowserProcessId; System.Diagnostics.Process.GetProcessById(id).Kill(true); await Task.Delay(1500);

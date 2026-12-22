@@ -51,7 +51,7 @@ internal static partial class Program
             EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((w, _) =>
             {
                 if (((FrameworkElement)w).FindName("Player") is WebView2 v) v.CoreWebView2InitializationCompleted += (_, _) => { if (v.CoreWebView2 is { } c) c.IsMuted = true; };
-                if (((FrameworkElement)w).FindName("Browser") is WebView2 b) b.CoreWebView2InitializationCompleted += (_, _) => { if (b.CoreWebView2 is not { } c) return; c.IsMuted = true; c.CookieManager.AddOrUpdateCookie(c.CookieManager.CreateCookie("SOCS", "CAI", ".youtube.com", "/")); };   // the cookie question: declined
+                if (((FrameworkElement)w).FindName("Browser") is WebView2 b) b.CoreWebView2InitializationCompleted += (_, _) => { if (b.CoreWebView2 is not { } c) return; c.IsMuted = true; if (Environment.GetEnvironmentVariable("PROBE_SCENARIO") is "race" or "start") c.AddScriptToExecuteOnDocumentCreatedAsync(PageRecorder); c.CookieManager.AddOrUpdateCookie(c.CookieManager.CreateCookie("SOCS", "CAI", ".youtube.com", "/")); };   // the cookie question: declined
             }));
             app.Startup += (_, _) => app.Dispatcher.InvokeAsync(async () =>
             {
@@ -151,13 +151,14 @@ internal static partial class Program
         };
         seed.Player.Topmost = false; seed.Player.Placement = Place(100, 100, 640, 360);
         seed.MainWindow.Placement = Place(60, 60, 1770, 1050);
+        seed.AutoPopout = Environment.GetEnvironmentVariable("PROBE_SCENARIO") == "start";
         new SettingsService().Save(seed);
     }
 
     static async Task Scenario(string root)
     {
         s_main.Activate();
-        await (Environment.GetEnvironmentVariable("PROBE_SCENARIO") switch { "popout" => PopoutScenario(), "shorts" => ShortsScenario(), "settings" => SettingsScenario(), "panel" => PanelScenario(), "window" => WindowScenario(), _ => ProfileScenario() });
+        await (Environment.GetEnvironmentVariable("PROBE_SCENARIO") switch { "popout" => PopoutScenario(), "shorts" => ShortsScenario(), "settings" => SettingsScenario(), "panel" => PanelScenario(), "window" => WindowScenario(), "race" => RaceScenario(), "start" => StartScenario(), _ => ProfileScenario() });
         s_main.Close(); await Task.Delay(700);
         var log = Path.Combine(root, "logs", "piplay.log");
         if (File.Exists(log)) foreach (var l in ReadShared(log).Where(l => l.Contains("ERROR") || l.Contains("WARN"))) Say("     app log: " + l);
