@@ -21,7 +21,7 @@ internal sealed class ScreenReader : IDisposable
         Automation.AddAutomationEventHandler(AutomationElementIdentifiers.LiveRegionChangedEvent, _window,
             TreeScope.Subtree, Hear);
         StaTestThread.Invoke(() => Prompt.Announce(line));
-        _copies = Listen(1).Length;
+        _copies = Listen(1, quiet: 1000).Length;         // a copy missed here would fail every later count
         Assert.NotEqual(0, _copies);
     }
 
@@ -30,7 +30,7 @@ internal sealed class ScreenReader : IDisposable
         lock (_heard) _heard.Add(((AutomationElement)sender).Current.Name);
     }
 
-    private string[] Listen(int atLeast)
+    private string[] Listen(int atLeast, int quiet = 200)
     {
         for (var i = 0; i < 100; i++)
         {
@@ -38,7 +38,7 @@ internal sealed class ScreenReader : IDisposable
                 if (_heard.Count >= atLeast) break;
             Thread.Sleep(20);
         }
-        Thread.Sleep(200);                               // and nothing after it
+        Thread.Sleep(quiet);                             // and nothing after it
         lock (_heard)
         {
             var said = _heard.ToArray();
