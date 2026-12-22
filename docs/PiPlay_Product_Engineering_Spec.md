@@ -82,7 +82,7 @@ Default to Standard. Focused view replaces the strip with one row over the video
 The view that was asked for and the view that is shown are two facts, because YouTube's page decides whether the Focused view opens. (`PopoutViewState`, `PopoutViewTests`.)
 
 - **Shown** rules everything that names the view: the button with its tooltip and its name for screen readers, the card in the Source, and whether the bar is there. The button only asks. It turns when the page has opened the view.
-- **Asked** is kept for the next page in this Popout, and only there. The next video tries again by itself. Pressing the button or opening a profile replaces it. No profile and no setting takes it over (§17).
+- **Asked** is kept for the next page in this Popout, and only there. The next video tries again by itself. Pressing the button or opening a profile replaces it. It is never saved (§17).
 - A loaded page has five seconds to open the Focused view, or to bring it back after it was lost. The bar is there meanwhile. After that a line says that the view does not work, with **Try again** (§15.4). On a page without a video it says at once that the page has no Focused view. A page whose load does not end counts as loaded after 15 seconds.
 - While a page loads, the names stay as they are, and the bar stands in for the buttons that went with the page before.
 - The page must first take the script that moves the window by its video, because the Focused view has no bar to drag. Without it the Focused view does not open.
@@ -181,7 +181,7 @@ Failure keeps a safe URL and exposes retry behavior. (`MainWindow.xaml.cs`.) For
 
 Missing or failed WebView2 exposes install/retry recovery. (`WebViewEnvironmentService`, `RuntimeFailurePolicyTests`.) A WebView2 process failure after startup is routed to the same recovery panel with Retry, and Source commands are disabled until it recovers; only browser- and render-process exits count (the rest recover inside WebView2), and Retry rebuilds the browser after a browser-process exit or reloads after a render-process exit. Retry returns to the page the Source was on when it failed (the live core's address after a render exit, else the last address the Source reported — never the address box, nor a fresh core's `Source`, which is `about:blank`). (`MainWindow.xaml.cs`, `BrowserFailurePolicy`, `BrowserFailurePolicyTests`, `BrowserRecoveryTests`.)
 
-When the Popout cannot do what it was asked, one line under its bar says so in plain words. The bar stays with the line, screen readers read it out, and **Bring video back** works in every case, without waiting for a page that cannot answer. (`PopoutTroubleTests`, `PopoutViewTests`.)
+When the Popout cannot do what it was asked, one line under its bar says so in plain words. The bar stays with the line, and screen readers read it out. **Bring video back** works in every case, and waits at most two seconds for a page that does not answer. (`PopoutTroubleTests`, `PopoutViewTests`.)
 
 | What happened | The line | Its button |
 |---|---|---|
@@ -196,7 +196,7 @@ When the Popout cannot do what it was asked, one line under its bar says so in p
 | The Focused view was asked for on a page without a video | This page has no Focused view. | none, passes |
 | Windows cannot open a link that someone pressed | PiPlay cannot open this link. | none, passes |
 
-A line about a page goes when another page loads. One that passes goes after ten seconds. After a reload the video starts where the address says. A navigation that made way for a newer one has not failed. YouTube's own error pages speak for themselves. A browser-process exit closes the Popout, and the Source's recovery panel tells it.
+A line about a page goes when another page loads, and the one about a hang also when the page answers again. One that passes goes after ten seconds. After a reload the video starts where the address says. A navigation that made way for a newer one has not failed. YouTube's own error pages speak for themselves. A browser-process exit closes the Popout, and the Source's recovery panel tells it.
 
 An unhandled dispatcher exception is logged and recovered from behind at most one message box at a time; a repeat of the same fault signature (exception type plus throw site) within `10 s` of the last dialog is logged only. Out-of-memory, stack-overflow, access-violation, and SEH faults are logged, get one dialog, and are then left to terminate the process rather than marked handled. A fault raised once shutdown has started is logged without a dialog and does not block the exit. (`DispatcherFaultPolicy`, `App`, `RuntimeFailurePolicyTests`.)
 
