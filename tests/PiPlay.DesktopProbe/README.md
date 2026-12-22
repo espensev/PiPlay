@@ -21,6 +21,7 @@ Runs the real app, with the real browser on live YouTube, on a desktop that is n
 | `picked` | Another video is picked and popped out or closed at once, a pause before PiPlay's first look, YouTube Music with its player page closed, a player that gives another name than the address |
 | `small` | The Focused view's buttons in the smallest Popout with large text, and the line that says why a profile did not pop out |
 | `locked-retry`, `locked-continue`, `locked-cancel` | PiPlay starts while another program has `settings.json`: the question, each answer to it, a second launch meanwhile, and what is left in the file |
+| `changed` | Another program edits `settings.json` while a pinned Popout lies over the main window: the message comes once and in front, and the edited file stays |
 
 Most take 20 to 45 seconds; `race`, `position`, `ad` and `picked` take up to 90. The exit code is the number of failed checks. A line `NOT TESTED` names a check that YouTube gave no occasion for. Pictures and `log.txt` land in `-Out`.
 

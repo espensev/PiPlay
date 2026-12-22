@@ -56,12 +56,14 @@ internal static partial class Program
             }));
             app.Startup += (_, _) => app.Dispatcher.InvokeAsync(async () =>
             {
-                try { if (!await Until(() => app.MainWindow is MainWindow, 40_000)) { Check("the main window opens", false); return; } s_main = (MainWindow)app.MainWindow; await Scenario(root); } catch (Exception ex) { Say("PROBE FAILED " + ex); s_failed++; }
-                finally { Say($"{s_failed} failed"); app.Shutdown(s_failed); }
+                try { if (!await Until(() => app.MainWindow is MainWindow, 40_000)) { Check("the main window opens", false); return; } s_main = (MainWindow)app.MainWindow; await Scenario(); } catch (Exception ex) { Say("PROBE FAILED " + ex); s_failed++; }
+                finally { app.Shutdown(); }   // closing the main window ends the app too, before anything after it runs
             }, DispatcherPriority.ApplicationIdle);
-            var locked = Environment.GetEnvironmentVariable("PROBE_SCENARIO")!.StartsWith("locked-"); if (locked) HoldSettings();
-            app.Run(); if (locked) { AfterLocked(); Say($"{s_failed} failed"); }
-            return s_failed;
+            if (Environment.GetEnvironmentVariable("PROBE_SCENARIO")!.StartsWith("locked-")) HoldSettings();
+            app.Run(); s_afterwards();
+            var appLog = Path.Combine(root, "logs", "piplay.log");
+            if (File.Exists(appLog)) foreach (var l in ReadShared(appLog).Where(l => l.Contains("ERROR") || l.Contains("WARN"))) Say("     app log: " + l);
+            Say($"{s_failed} failed"); return s_failed;
         }
         catch (Exception ex) { Say("PROBE FAILED " + ex); return 99; }
     }
@@ -155,17 +157,18 @@ internal static partial class Program
         };
         seed.Player.Topmost = false; seed.Player.Placement = Place(100, 100, 640, 360);
         seed.MainWindow.Placement = Place(60, 60, 1770, 1050);
-        seed.AutoPopout = Environment.GetEnvironmentVariable("PROBE_SCENARIO") == "start";
+        seed.AutoPopout = Environment.GetEnvironmentVariable("PROBE_SCENARIO") is "start" or "changed";
         new SettingsService().Save(seed);
     }
 
-    static async Task Scenario(string root)
+    /// <summary>What a scenario checks once the app has gone.</summary>
+    static Action s_afterwards = () => { };
+
+    static async Task Scenario()
     {
         s_main.Activate();
         await (Environment.GetEnvironmentVariable("PROBE_SCENARIO") switch { "popout" => PopoutScenario(), "shorts" => ShortsScenario(), "settings" => SettingsScenario(), "panel" => PanelScenario(), "window" => WindowScenario(), "race" => RaceScenario(), "start" => StartScenario(), "position" => PositionScenario(), "ad" => AdScenario(), "picked" => PickedScenario(), "changed" => ChangedScenario(), "small" => SmallScenario(), "locked-continue" or "locked-retry" or "locked-cancel" => LockedScenario(), _ => ProfileScenario() });
-        s_main.Close(); await Task.Delay(700);
-        var log = Path.Combine(root, "logs", "piplay.log");
-        if (File.Exists(log)) foreach (var l in ReadShared(log).Where(l => l.Contains("ERROR") || l.Contains("WARN"))) Say("     app log: " + l);
+        s_main.Close();
     }
 
     static async Task ProfileScenario()

@@ -20,6 +20,7 @@ internal static partial class Program
 
     static void HoldSettings()
     {
+        s_afterwards = AfterLocked;
         s_settingsBefore = File.ReadAllBytes(AppPaths.SettingsFile);
         s_held = new FileStream(AppPaths.SettingsFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         var ui = Native.GetCurrentThreadId(); var clock = Stopwatch.StartNew();
