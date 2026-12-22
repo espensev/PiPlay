@@ -10,7 +10,7 @@ internal static partial class Program
     {
         var browser = Named<WebView2>("Browser"); Check("the browser starts", await Until(() => browser.CoreWebView2 is not null, 15_000)); var core = browser.CoreWebView2; core.IsMuted = true; LetItLeave(core);
         string[] pages = ["www.youtube.com/watch?v=aqz-KE-bpKQ", "www.youtube.com/watch?v=eRsGyueVLvQ&t=200s", "www.youtube.com/watch?v=kJQP7kiw5Fk&t=60s", "www.youtube.com/watch?v=9bZkp7q19f0&t=60s", "www.youtube.com/watch?v=jNQXAC9IVRw", "www.youtube.com/watch?v=JGwWNGJdvx8", "music.youtube.com/watch?v=lYBUbBu4W08", "www.youtube.com/shorts/3jOPks7goKk", "www.youtube.com/watch?v=LuKwFajn37U", "www.youtube.com/watch?v=R6MlUcmOul8", "www.youtube.com/watch?v=OPf0YbXqDm0&t=60s"];
-        int begun = 0; var late = 0; var changed = new List<string>(); var stood = new List<string>(); var skew = Ms; var there = long.Parse(await Js(browser, "Date.now()")); Say($"     the page's clock is {there - skew} to {there - Ms} ms off the probe's");
+        int begun = 0; var late = 0; var changed = new List<string>(); var stood = new List<string>(); var skew = Ms; var there = (long)System.Text.Json.JsonSerializer.Deserialize<double>(await Js(browser, "Date.now()")); Say($"     the page's clock is {there - skew} to {there - Ms} ms off the probe's");
         foreach (var page in pages)
         {
             Case(page); var from = Ms; core.Navigate("https://" + page); await Until(() => s_seen.Any(x => x.At >= from && x.What == "Source: ContentLoading"), 10_000);
