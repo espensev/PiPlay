@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Bringing a video back no longer seeks while YouTube shows an ad.
+- Bringing a video back no longer seeks while YouTube shows an ad; after a pre-roll ad, the video starts from its beginning.
 - The Popout title no longer starts with YouTube's unread notification count.
 - Focused view works again. YouTube blocked the way PiPlay added its controls, so a Focused Popout kept the top bar.
 - Focused view now adds only the video title and one row of window buttons: Save as profile, Settings, Standard view, Pin, Expand and Close. Play, seek, volume, captions and next are YouTube's own.

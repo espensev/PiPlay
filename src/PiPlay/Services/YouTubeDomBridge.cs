@@ -635,8 +635,10 @@ public static class YouTubeDomBridge
   function updateTitle() {
     if (!controls) return;
     // Signed-in pages lead with the unread notification count: "(3) Name - YouTube".
+    // The suffix goes first, so a video named "(1)" keeps its name. One whose name starts with a
+    // number, "(500) Days of Summer", cannot be told from a count and loses it.
     let text = String(document.title || "").trim()
-      .replace(/^\(\d{1,3}\+?\) /, "").replace(/ - YouTube$/i, "").trim();
+      .replace(/ - YouTube$/i, "").replace(/^\(\d{1,3}\+?\) /, "").trim();
     if (/^youtube$/i.test(text)) text = "";
     setText(controls.title, text);
   }
@@ -681,7 +683,8 @@ public static class YouTubeDomBridge
       hideTimer = window.setTimeout(hideControlsWhenIdle, 250);
       return;
     }
-    releaseFocus();
+    // While a dialog has the keyboard, the button keeps the user's place for their return.
+    if (document.hasFocus()) releaseFocus();
     root.classList.remove("is-visible");
   }
 
@@ -730,6 +733,12 @@ public static class YouTubeDomBridge
     if (event.key === " " || event.key === "Enter") event.stopPropagation();
   }
 
+  // The mouse must not move the keyboard onto a button: pressed and slid off, it gets no click,
+  // and the next Space would still press it.
+  function keepFocusInPlace(event) {
+    event.preventDefault();
+  }
+
   // A hidden button must not keep the keyboard: Enter would still press it.
   function releaseFocus() {
     const focused = document.activeElement;
@@ -766,6 +775,7 @@ public static class YouTubeDomBridge
     if (!root || !document.contains(root)) {
       root = document.getElementById(ROOT_ID) || buildRoot();
       if (!root.parentNode) document.body.appendChild(root);
+      root.addEventListener("mousedown", keepFocusInPlace);
       root.addEventListener("click", handleAction);
       root.addEventListener("focusin", revealControls);
       root.addEventListener("keydown", keepPressKeys);

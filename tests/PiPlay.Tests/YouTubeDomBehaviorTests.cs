@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using PiPlay.Services;
 
 namespace PiPlay.Tests;
@@ -26,6 +27,8 @@ public class YouTubeDomBehaviorTests
         { "YouTube", "" },
         { "(1) YouTube", "" },
         { "  Name - youtube  ", "Name" },
+        { "(1) - YouTube", "(1)" },
+        { "(2) (1) - YouTube", "(1)" },
     };
 
     [Theory]
@@ -102,6 +105,28 @@ public class YouTubeDomBehaviorTests
         Assert.True(process.ExitCode == 0,
             $"Node DOM behavior harness exited with code {process.ExitCode}.{Environment.NewLine}{diagnostics}");
         Assert.Contains("DOM HARNESS PASS", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Returning_video_reaches_the_page_only_through_the_guarded_seek_scripts()
+    {
+        var bridge = File.ReadAllText(Path.Combine(XamlTestFiles.SrcDir, "Services", "YouTubeDomBridge.cs"));
+        foreach (var name in new[] { "Seek", "SeekAndPause", "SeekAndPlay" })
+        {
+            Assert.Matches(
+                $@"public static Task {name}Async\(CoreWebView2 webView, int seconds\) =>\s+" +
+                $@"ExecuteVoidAsync\(webView, Build{name}Script\(seconds\), ""[a-z-]+""\);",
+                bridge);
+        }
+
+        // One write of the time in the whole app, and the ad guard surrounds it.
+        var writes = Directory.EnumerateFiles(XamlTestFiles.SrcDir, "*.cs", SearchOption.AllDirectories)
+            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"))
+            .SelectMany(path => File.ReadLines(path))
+            .Where(line => Regex.IsMatch(line, @"\.currentTime\s*=(?!=)"))
+            .Select(line => line.Trim())
+            .ToArray();
+        Assert.Contains("if (mayRetime)", Assert.Single(writes));
     }
 
     [Fact]

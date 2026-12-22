@@ -140,7 +140,7 @@ Hide the placeholder, restore Source and recover captured playback where possibl
 
 ## 14. Return and close
 
-Prefer live Popout state to launch fallback. A null timestamp is unknown and zero is valid. Navigate for a different video or a new playlist/Mix. Otherwise seek when time is known. Restore play state, volume/mute and rate where YouTube permits. Restore Source placement and Pin and arm Auto de-duplication before asynchronous replay. (`ReturnPolicyTests`.)
+Prefer live Popout state to launch fallback. A null timestamp is unknown and zero is valid. Navigate for a different video or a new playlist/Mix. Otherwise seek when time is known. While YouTube shows an ad the seek is skipped and the Popout position is lost; after a pre-roll the video starts from its beginning. Restore play state, volume/mute and rate where YouTube permits. Restore Source placement and Pin and arm Auto de-duplication before asynchronous replay. (`ReturnPolicyTests`.)
 
 ## 15. WebView and navigation
 

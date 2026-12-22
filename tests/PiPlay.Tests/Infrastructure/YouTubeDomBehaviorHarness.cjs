@@ -335,6 +335,7 @@ class FakeDocument extends EventHub {
     super();
     this.readyState = "complete";
     this.activeElement = null;
+    this.pageFocused = true;
     this.fullscreenElement = null;
     this.pointerLockElement = null;
     this.title = "";
@@ -380,6 +381,10 @@ class FakeDocument extends EventHub {
       if (action) controls[action] = element;
     }
     return { root, controls, title: root.querySelector(".piplay-focused-title") };
+  }
+
+  hasFocus() {
+    return this.pageFocused;
   }
 
   createElement(tagName) {
@@ -802,6 +807,15 @@ scenario("Focused overlay gives up the keyboard when it hides", () => {
   assert(!root.classList.contains("is-visible"), "the overlay must fade");
   equal(close.blurCount, 1, "a faded button must not keep the keyboard");
 
+  // A dialog has the keyboard: the controls fade, and the user's place waits for the page.
+  root.emit("focusin", {});
+  environment.document.pageFocused = false;
+  environment.document.activeElement = close;
+  runNextTimeout(environment);
+  assert(!root.classList.contains("is-visible"), "the overlay must fade behind a dialog");
+  equal(close.blurCount, 1, "a page without focus must not take the button's place away");
+  environment.document.pageFocused = true;
+
   environment.document.activeElement = close;
   environment.window.__piplayFocusedSurface.deactivate();
   equal(close.blurCount, 2, "a withdrawn overlay must not keep the keyboard");
@@ -813,6 +827,31 @@ scenario("Focused overlay gives up the keyboard when it hides", () => {
   environment.document.activeElement = elsewhere;
   runNextTimeout(environment);
   equal(elsewhere.blurCount, 0, "focus on the page itself is none of the overlay's business");
+});
+
+scenario("The mouse never moves the keyboard onto a Focused button", () => {
+  // Pressed, slid off and released, a button gets no click; with focus, the next Space would press it.
+  const environment = focusedEnvironment();
+  const { root } = environment.document.focused;
+  const press = root.emit("mousedown", keyEvent(undefined));
+  assert(press.defaultPrevented, "a press must not move focus");
+  assert(!press.propagationStopped, "the press itself still reaches the page");
+});
+
+scenario("Hidden Focused controls take no clicks", () => {
+  const environment = focusedEnvironment();
+  const css = environment.document.getElementById("piplay-focused-surface-style").textContent
+    .replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .map(match => ({ selectors: match[1].trim().split(",").map(s => s.trim()), body: match[2] }));
+  const base = rules.find(rule => rule.selectors.join() === ".piplay-focused-button");
+  assert(/pointer-events: none/.test(base.body), "a button starts out of the pointer's reach");
+  const clickable = rules.filter(rule => /pointer-events:(?! *none)/.test(rule.body));
+  assert(clickable.length > 0, "the visible overlay must take clicks");
+  for (const selector of clickable.flatMap(rule => rule.selectors)) {
+    assert(selector.startsWith(".piplay-focused-overlay.is-visible "),
+      `only a visible overlay may take the pointer, not '${selector}'`);
+  }
 });
 
 scenario("Focused and Popout titles follow one rule", () => {
