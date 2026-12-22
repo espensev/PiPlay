@@ -14,10 +14,15 @@ Runs the real app, with the real browser on live YouTube, on a desktop that is n
 | `profiles` | The profile panel by mouse and keyboard, and each profile's own window (needs the profile panel) |
 | `panel` | The panel's edges: a resting pointer, Enter held down, F6, moving and minimizing the window, switching to the Popout (needs the profile panel) |
 | `window` | Address box, Pop out button, Source card, and a browser crash with a Popout open, then Retry |
-| `race` | The Source stays silent when the Popout opens before the first frame, by a quick press and by Auto. It can fail now and then (review L-65) |
+| `race` | The Source stays silent when the Popout opens before the first frame, by a quick press and by Auto, and when its video starts again; it plays with sound after every way back. A page that does not stop its video |
 | `start` | With Auto on, PiPlay pops the last video out as it starts (review L-66) |
+| `position` | A video never gets the time of the one before it: a recommendation, **Next** and a Short in the Popout, a quick return, a quick press and Auto. The first pause in the Popout holds |
+| `ad` | A video that comes back while the Source shows an ad: the ad is left alone, the position follows it. With a mark set by the probe, then with a real ad on YouTube Music when one comes |
+| `picked` | Another video is picked and popped out or closed at once, a pause before PiPlay's first look, YouTube Music with its player page closed, a player that gives another name than the address |
+| `small` | The Focused view's buttons in the smallest Popout with large text, and the line that says why a profile did not pop out |
+| `locked-retry`, `locked-continue`, `locked-cancel` | PiPlay starts while another program has `settings.json`: the question, each answer to it, a second launch meanwhile, and what is left in the file |
 
-Each takes 20 to 45 seconds. The exit code is the number of failed checks. Pictures and `log.txt` land in `-Out`.
+Most take 20 to 45 seconds; `race`, `position`, `ad` and `picked` take up to 90. The exit code is the number of failed checks. A line `NOT TESTED` names a check that YouTube gave no occasion for. Pictures and `log.txt` land in `-Out`.
 
 ## Limits
 

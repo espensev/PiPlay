@@ -58,6 +58,35 @@ internal static class Native
     public static IntPtr CaptureSeenBy(IntPtr h) { var g = new GTI { cb = Marshal.SizeOf<GTI>() }; return GetGUIThreadInfo(GetWindowThreadProcessId(h, out _), ref g) ? g.capture : IntPtr.Zero; }
     public static IntPtr FocusSeenBy(IntPtr h) { var g = new GTI { cb = Marshal.SizeOf<GTI>() }; return GetGUIThreadInfo(GetWindowThreadProcessId(h, out _), ref g) ? g.focus : IntPtr.Zero; }
 
+    delegate bool EachWindow(IntPtr h, IntPtr l);
+    [DllImport("user32")] static extern bool EnumThreadWindows(uint tid, EachWindow f, IntPtr l);
+    [DllImport("user32")] static extern bool EnumChildWindows(IntPtr h, EachWindow f, IntPtr l);
+    [DllImport("user32")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, System.Text.StringBuilder l);
+    public static List<IntPtr> WindowsOf(uint thread) { var all = new List<IntPtr>(); EnumThreadWindows(thread, (h, _) => { all.Add(h); return true; }, IntPtr.Zero); return all; }
+    [DllImport("user32")] static extern IntPtr GetTopWindow(IntPtr h);
+    /// <summary>The visible windows of this desktop, front to back.</summary>
+    public static IEnumerable<IntPtr> FrontToBack() { for (var h = GetTopWindow(IntPtr.Zero); h != IntPtr.Zero; h = GetWindow(h, 2)) if (IsWindowVisible(h)) yield return h; }
+    public static List<IntPtr> ChildrenOf(IntPtr window) { var all = new List<IntPtr>(); EnumChildWindows(window, (h, _) => { all.Add(h); return true; }, IntPtr.Zero); return all; }
+    public static string TextOf(IntPtr h) { var b = new System.Text.StringBuilder(2000); SendMessageW(h, 0x0D, 2000, b); return b.ToString(); }
+
+    [DllImport("user32")] static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [DllImport("user32")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+    [DllImport("gdi32")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32")] static extern IntPtr CreateCompatibleBitmap(IntPtr dc, int w, int h);
+    [DllImport("gdi32")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+    [DllImport("gdi32")] static extern bool DeleteObject(IntPtr o);
+    [DllImport("gdi32")] static extern bool DeleteDC(IntPtr dc);
+    /// <summary>A picture of a window that WPF did not draw.</summary>
+    public static System.Windows.Media.Imaging.BitmapSource? Picture(IntPtr window)
+    {
+        if (!GetWindowRect(window, out var r)) return null;
+        var screen = GetDC(IntPtr.Zero); var dc = CreateCompatibleDC(screen); var bitmap = CreateCompatibleBitmap(screen, r.R - r.L, r.B - r.T); var old = SelectObject(dc, bitmap);
+        try { return PrintWindow(window, dc, 2) ? System.Windows.Interop.Imaging.CreateBitmapSourceFromHBitmap(bitmap, IntPtr.Zero, System.Windows.Int32Rect.Empty, null) : null; }
+        finally { SelectObject(dc, old); DeleteObject(bitmap); DeleteDC(dc); ReleaseDC(IntPtr.Zero, screen); }
+    }
+
     [DllImport("user32")] public static extern IntPtr SetCapture(IntPtr h);
     [DllImport("user32")] public static extern bool ReleaseCapture();
 

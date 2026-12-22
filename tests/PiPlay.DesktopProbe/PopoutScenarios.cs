@@ -40,6 +40,13 @@ internal static partial class Program
     {
         await Js(v, "document.querySelectorAll('ytd-consent-bump-v2-lightbox,tp-yt-iron-overlay-backdrop').forEach(e=>e.remove());document.activeElement&&document.activeElement.blur&&document.activeElement.blur();(()=>{const m=document.querySelector('#movie_player video');if(m){m.muted=true;m.play().catch(()=>{})}})()"); await Task.Delay(700);
     }
+    /// <summary>Moves the video of a watch page. Waits while an ad runs: nothing may write the time then (docs/YouTube_Compliance.md).</summary>
+    static async Task<bool> Seek(WebView2 v, int seconds)
+    {
+        var moved = await JsUntil(v, $"(()=>{{const p=document.querySelector('#movie_player'),m=p&&p.querySelector('video');if(!m||!(m.duration>0)||p.classList.contains('ad-showing')||p.classList.contains('ad-interrupting'))return false;m.currentTime={seconds};return true}})()", 60_000);
+        if (!moved) Say("     an ad was still running after a minute, so the video was not moved");
+        return moved;
+    }
     static async Task Hover(FrameworkElement e, double fx = 0.5, double fy = 0.5)
     {
         for (var i = 0; i < 4; i++) { var c = e.PointToScreen(new Point(e.ActualWidth * fx + i * 3, e.ActualHeight * fy)); await Mouse(new Native.POINT { X = (int)c.X, Y = (int)c.Y }, 0x200, 0, false); await Task.Delay(90); }
@@ -50,7 +57,7 @@ internal static partial class Program
         var browser = Named<WebView2>("Browser");
         Check("the browser starts", await Until(() => browser.CoreWebView2 is not null, 15_000)); browser.CoreWebView2.IsMuted = true;
         Check("the page plays", await JsUntil(browser, "(()=>{const v=document.querySelector('#movie_player video');return !!v&&!v.paused&&v.currentTime>1})()", 15_000));
-        await Clean(browser); await Js(browser, "document.querySelector('#movie_player video').currentTime=60");
+        await Clean(browser); await Seek(browser, 60);
         await Task.Delay(1200);
         await Click(Named<Button>("PopOutButton"));
         Check("Pop out video opens the Popout", await Until(() => Player is { IsLoaded: true }, 15_000)); if (Player is null) return;
@@ -111,7 +118,7 @@ internal static partial class Program
             await Mute(); var page = PageOf(Player); await JsUntil(page, "(()=>{const v=document.querySelector('#movie_player video');return !!v&&v.currentTime>0})()", 10_000);
             Say("     Popout: " + page.CoreWebView2.Source); await Task.Delay(1500);
             Check("the Short stops in the Source", await Js(browser, $"(()=>{{const v={shown};return !!v&&v.paused&&v.muted}})()") == "true", await Js(browser, videos));
-            await Js(page, "document.querySelector('#movie_player video').currentTime=5;document.querySelector('#movie_player video').play().catch(()=>{})"); await Task.Delay(700);
+            await Seek(page, 5); await Js(page, "document.querySelector('#movie_player video').play().catch(()=>{})"); await Task.Delay(700);
             Native.SetWindowPos(Hwnd(Player), IntPtr.Zero, 70, 800, 520, 293, 0x14); await Task.Delay(300);
             await Click(Named<Button>("PlaceholderBringBackButton")); Check("Bring video back closes the Popout", await Until(() => Player is null, 8_000)); await Task.Delay(1200);
             Check("the Short plays on in the Source, with sound", await Js(browser, $"(()=>{{const v={shown};return !!v&&!v.paused&&!v.muted}})()") == "true", await Js(browser, videos));

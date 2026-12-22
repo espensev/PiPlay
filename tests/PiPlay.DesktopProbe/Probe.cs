@@ -25,12 +25,13 @@ internal static partial class Program
     [STAThread]
     static int Main(string[] a)
     {
+        if (a is ["cover"]) return new Application().Run(new Window { Title = "cover", Left = 0, Top = 0, Width = 1500, Height = 1000, ShowActivated = true });
         if (a.Length > 0)
         {
             var outDir = Path.GetFullPath(a[0]); Directory.CreateDirectory(outDir);
             var log = Path.Combine(outDir, "log.txt"); File.Delete(log);
             Environment.SetEnvironmentVariable("PROBE_OUT", outDir); Environment.SetEnvironmentVariable("PROBE_SCENARIO", a.Length > 1 ? a[1] : "profiles");
-            var code = Native.RunOnHiddenDesktop(Environment.ProcessPath!, "", 110_000);
+            var code = Native.RunOnHiddenDesktop(Environment.ProcessPath!, "", 240_000);
             if (File.Exists(log)) Console.Write(File.ReadAllText(log));
             Console.WriteLine($"exit {code}");
             return code;
@@ -55,10 +56,12 @@ internal static partial class Program
             }));
             app.Startup += (_, _) => app.Dispatcher.InvokeAsync(async () =>
             {
-                try { s_main = (MainWindow)app.MainWindow; await Scenario(root); } catch (Exception ex) { Say("PROBE FAILED " + ex); s_failed++; }
+                try { if (!await Until(() => app.MainWindow is MainWindow, 40_000)) { Check("the main window opens", false); return; } s_main = (MainWindow)app.MainWindow; await Scenario(root); } catch (Exception ex) { Say("PROBE FAILED " + ex); s_failed++; }
                 finally { Say($"{s_failed} failed"); app.Shutdown(s_failed); }
             }, DispatcherPriority.ApplicationIdle);
-            app.Run(); return s_failed;
+            var locked = Environment.GetEnvironmentVariable("PROBE_SCENARIO")!.StartsWith("locked-"); if (locked) HoldSettings();
+            app.Run(); if (locked) { AfterLocked(); Say($"{s_failed} failed"); }
+            return s_failed;
         }
         catch (Exception ex) { Say("PROBE FAILED " + ex); return 99; }
     }
@@ -75,7 +78,8 @@ internal static partial class Program
         finally { frame.Continue = false; }
     }
 
-    static void Say(string line) => File.AppendAllText(s_log, $"{DateTime.Now:HH:mm:ss.f} {line}{Environment.NewLine}");
+    static readonly object s_logLock = new();
+    static void Say(string line) { lock (s_logLock) File.AppendAllText(s_log, $"{DateTime.Now:HH:mm:ss.f} {line}{Environment.NewLine}"); }
     static void Check(string what, bool ok, object? detail = null) { if (!ok) s_failed++; Say($"{(ok ? "ok  " : "FAIL")} {what}{(detail is null ? "" : $"   [{detail}]")}"); }
 
     static MainWindow s_main = null!;
@@ -158,7 +162,7 @@ internal static partial class Program
     static async Task Scenario(string root)
     {
         s_main.Activate();
-        await (Environment.GetEnvironmentVariable("PROBE_SCENARIO") switch { "popout" => PopoutScenario(), "shorts" => ShortsScenario(), "settings" => SettingsScenario(), "panel" => PanelScenario(), "window" => WindowScenario(), "race" => RaceScenario(), "start" => StartScenario(), _ => ProfileScenario() });
+        await (Environment.GetEnvironmentVariable("PROBE_SCENARIO") switch { "popout" => PopoutScenario(), "shorts" => ShortsScenario(), "settings" => SettingsScenario(), "panel" => PanelScenario(), "window" => WindowScenario(), "race" => RaceScenario(), "start" => StartScenario(), "position" => PositionScenario(), "ad" => AdScenario(), "picked" => PickedScenario(), "small" => SmallScenario(), "locked-continue" or "locked-retry" or "locked-cancel" => LockedScenario(), _ => ProfileScenario() });
         s_main.Close(); await Task.Delay(700);
         var log = Path.Combine(root, "logs", "piplay.log");
         if (File.Exists(log)) foreach (var l in ReadShared(log).Where(l => l.Contains("ERROR") || l.Contains("WARN"))) Say("     app log: " + l);
