@@ -115,7 +115,7 @@ public class SettingsFileTests
         Press(window, "AutoToggle");
         window.Close();
 
-        Assert.Equal([SettingsService.NotSavedThisSession], said);
+        Assert.Equal([SettingsService.NotSavedOverAnother], said);
         Assert.Equal(restored, File.ReadAllBytes(AppPaths.SettingsFile));
     });
 
@@ -142,7 +142,7 @@ public class SettingsFileTests
         popout?.Close();
         window.Dispatcher.Invoke(static () => { }, DispatcherPriority.ApplicationIdle);
 
-        Assert.Equal([SettingsService.NotSavedThisSession], said);
+        Assert.Equal([SettingsService.NotSavedOverAnother], said);
         window.Close();
         Assert.Equal(edited, File.ReadAllBytes(AppPaths.SettingsFile));
     });
@@ -168,7 +168,7 @@ public class SettingsFileTests
         });
 
         Press(window, "PinToggle");
-        Assert.Equal(changed ? [SettingsService.NotSavedThisSession] : [], said);
+        Assert.Equal(changed ? [SettingsService.NotSavedOverAnother] : [], said);
         if (changed) File.Delete(AppPaths.SettingsFile);
         window.Close();
 
@@ -178,10 +178,50 @@ public class SettingsFileTests
     });
 
     [Fact]
-    public void PiPlay_says_it_anew_when_it_happens_anew() => StaTestThread.Invoke(() =>
+    public void The_profiles_survive_a_file_that_is_emptied_and_still_open_elsewhere_as_PiPlay_closes() => StaTestThread.Invoke(() =>
     {
         Seed();
-        var window = new MainWindow();
+        var window = new MainWindow(new SettingsService().Load());
+
+        using (new FileStream(AppPaths.SettingsFile, FileMode.Create, FileAccess.Write, FileShare.Read)) window.Close();
+
+        var next = new SettingsService().LoadForStart(() => throw new InvalidOperationException("The user was asked."))!;
+        Assert.Equal("Saved", Assert.Single(next.Profiles).Name);
+    });
+
+    [Theory]
+    [InlineData("adds the text later")]
+    [InlineData("exchanges it once more")]
+    public void The_defaults_of_a_session_without_a_file_never_get_in_the_way_of_one_that_arrives(string other) =>
+        StaTestThread.Invoke(() =>
+    {
+        const string theirs = "{\"schemaVersion\":5,\"profiles\":[{\"name\":\"Theirs\"}]}";
+        File.Delete(AppPaths.SettingsFile);
+        var window = new MainWindow(new SettingsService().Load());
+        var said = new List<string>();
+        window.WarnNotSaved = (_, why) => said.Add(why);
+        File.WriteAllText(AppPaths.SettingsFile, other == "adds the text later" ? "" : theirs);
+        Press(window, "PinToggle");
+        Assert.Equal([SettingsService.NotSavedThisSession], said);
+
+        if (other == "exchanges it once more") File.Delete(AppPaths.SettingsFile);
+        window.Close();                                                              // and here PiPlay saves
+        if (other == "exchanges it once more") Assert.False(File.Exists(AppPaths.SettingsFile));   // a rename needs the name
+        File.AppendAllText(AppPaths.SettingsFile, theirs);
+
+        var next = new SettingsService().LoadForStart(() => throw new InvalidOperationException("The user was asked."))!;
+        Assert.Equal("Theirs", Assert.Single(next.Profiles).Name);
+    });
+
+    [Theory]
+    [InlineData("Pin")]
+    [InlineData("a profile change")]
+    [InlineData("Done")]
+    public void PiPlay_says_it_anew_when_it_happens_anew(string savesInBetween) => StaTestThread.Invoke(() =>
+    {
+        Seed();
+        var settings = new SettingsService().Load();
+        var window = new MainWindow(settings);
         var said = new List<string>();
         window.WarnNotSaved = (_, why) => said.Add(why);
         void Change()
@@ -193,11 +233,14 @@ public class SettingsFileTests
         Assert.Single(said);
 
         File.Delete(AppPaths.SettingsFile);
-        Press(window, "PinToggle");
+        if (savesInBetween == "Pin") Press(window, "PinToggle");
+        if (savesInBetween == "a profile change") Assert.True(window.DeleteProfile(settings.Profiles[0]));
+        if (savesInBetween == "Done")
+            Assert.True(window.ApplyPlayerPreferences("dark", "#4AAFD5", "normal", false, null, null, null));
         Assert.True(File.Exists(AppPaths.SettingsFile));   // PiPlay saves again
         Change();
 
-        Assert.Equal([SettingsService.NotSavedThisSession, SettingsService.NotSavedThisSession], said);
+        Assert.Equal([SettingsService.NotSavedOverAnother, SettingsService.NotSavedOverAnother], said);
         window.Close();
     });
 
@@ -236,7 +279,7 @@ public class SettingsFileTests
 
         Press(window, "PinToggle");
 
-        Assert.Equal([SettingsService.NotSavedThisSession], said);
+        Assert.Equal([SettingsService.NotSavedOverAnother], said);
         window.Close();
     });
 
