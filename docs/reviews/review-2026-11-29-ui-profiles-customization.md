@@ -27,7 +27,7 @@ The owner retained three presets, three Settings tabs, the accent dial and color
 | L-10, L-11 | Returning an opacity slider to its preset still stores an override. Idle above active is accepted and clamped. Settings displays 45% for stored values of 10–44%. A change to those floors requires revisiting ADR-0006. | `SettingsWindow.OpacitySlider_ValueChanged`, `WindowOpacityPolicy` |
 | L-12 | Confirm whether 72% idle opacity suits Soft Glass. The preset comment calls 82% active “near-opaque.” | `ThemeCatalog.cs` |
 | L-13, L-14 | The presentation switch lasts for the session and profile retargeting can replace it. If the Focused overlay fails, the switch can still show Focused over the Standard view. | `PlayerWindow.SetPresentationAsync` |
-| L-15, L-29 | The Popout title is cut mid-letter, because `TextTrimming` cannot work inside its horizontal `StackPanel`. It has no tooltip. The Source card trims at 440 DIP. Check freshness after in-Popout navigation. | `PopoutTitleText`, `MainWindow.xaml` |
+| L-29 | The Source card trims the video title at 440 DIP. Check its freshness after in-Popout navigation. | `MainWindow.xaml` |
 | L-16 | Focused forwards accent, fade, pin and maximized state. Other overlay colors and sizes are fixed. | `YouTubeDomBridge` |
 | L-18–L-21, L-38 | The picker occupied 42% of Appearance in 0.15.1. The hue disc takes mouse input only. Its “readability” check validates hex. Partial input warns and disables **Done** on every tab. The swatch shows the stored color even when contrast correction lightens the painted accent. | `AccentColorPicker.xaml`, `AccentReadabilityPolicy`, `SettingsWindow.xaml` |
 | L-25 | Check whether a repeat Settings request reaches the existing-dialog branch while `ShowDialog` is modal. | `MainWindow.OpenSettings` |
@@ -37,9 +37,8 @@ The owner retained three presets, three Settings tabs, the accent dial and color
 | L-56 | **Save as profile** accepts Home, search, history and account pages. The spec and tooltip allow a video, playlist or channel. A test asserts Home and search. | `YouTubeUrlHelper.IsSupportedProfileUrl` |
 | L-58 | One long name widens the open profile list to 647 DIP. The closed list shows 78–118 DIP of it. | `DarkComboBox` |
 | L-59 | On a page without a video, **Pop out video** is enabled and opens a message box. | `CanStartVideoPopout` |
-| L-60 | The Popout's view button uses the full-screen arrows. | `PresentationToggle` |
 | L-61 | Once the title is known, the Source card no longer says that the video plays in the Popout. | `MainWindow.SetPlaceholderTitle` |
-| L-62 | The Focused overlay repeats YouTube's own play, seek, volume and captions controls. | `YouTubeDomBridge` |
+| L-63 | While YouTube shows an ad, PiPlay reads the ad's time as the video's position. Popping out, closing the Popout or bringing the video back then can continue at the wrong place. | `YouTubeDomBridge.ReadStateScript` |
 
 ## 4. Simplification plan
 
