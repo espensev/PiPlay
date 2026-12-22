@@ -29,8 +29,8 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
 
     internal Func<long> Clock { private get; init; } = () => Environment.TickCount64;
 
-    /// <summary>The place that the video did not get, or null.</summary>
-    internal int? Missed { get; private set; }
+    /// <summary>What the video did not get, once PiPlay stops trying.</summary>
+    internal (int? Seconds, double? Rate)? Missed { get; private set; }
 
     /// <summary>One look at the page, and a write if the page can take it.</summary>
     /// <param name="retime">Sets time and speed, unless the page is no longer the one that was looked at.</param>
@@ -40,7 +40,7 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
     {
         _began ??= Clock();
         if (!YouTubeUrlHelper.TryParse(address, out var page) || page.VideoId != videoId) return true;
-        if (Clock() - _began >= Patience.TotalMilliseconds) return GiveUp("the page could not take it in time");
+        if (Clock() - _began >= Patience.TotalMilliseconds) return GiveUp("the page could not take it in time", _seconds, _rate);
         if (Follow(await read()) is not { } state) return false;
         if (state.NewDocument) _written = null;
         if (_written is { } written && Settled(state, written) is { } done) return done;
@@ -57,7 +57,7 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
             _saidWhy = true;
             return false;
         }
-        if (!result.Holds) return Failed(result.Error ?? "the page did not keep it");
+        if (!result.Holds) return Failed(result.Error ?? "the page did not keep it", time, rate);
         if (time is null) return true;
         _written = (result.Aim ?? time.Value, Clock());
         return false;   // the next look tells whether it stayed
@@ -71,15 +71,15 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
         if (state.CurrentTime is not { } now) return false;
         if (now >= written.Place - Near && now <= written.Place + PlayedSince(written.At) + Near) return true;
         _written = null;
-        return Failed($"the page went back to {now} s") ? true : null;
+        return Failed($"the page went back to {now} s", _seconds, null) ? true : null;
     }
 
-    private bool Failed(string why) => ++_failures >= Tries && GiveUp(why);
+    private bool Failed(string why, int? time, double? rate) => ++_failures >= Tries && GiveUp(why, time, rate);
 
-    private bool GiveUp(string why)
+    private bool GiveUp(string why, int? time, double? rate)
     {
         Log.Warn($"Returned video: its position or speed was not set ({why}).");
-        Missed = _seconds;
+        Missed = (time, rate);
         return true;
     }
 

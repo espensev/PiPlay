@@ -212,7 +212,7 @@ public class LateSeekTests
         Assert.True(await page.Look(afterMs: 1));
 
         Assert.Equal(2, page.Asked.Count);
-        Assert.Equal(200, page.Late.Missed);
+        Assert.Equal((200, 1.5), page.Late.Missed);
     }
 
     [Fact]
@@ -223,7 +223,7 @@ public class LateSeekTests
         Assert.False(await page.Look());
         Assert.True(await page.Look());
 
-        Assert.Equal(200, page.Late.Missed);
+        Assert.Equal((200, 1.5), page.Late.Missed);
     }
 
     [Theory]

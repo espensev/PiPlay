@@ -27,4 +27,18 @@ public static class BrowserFailurePolicy
     /// </summary>
     public static bool RequiresBrowserRebuild(CoreWebView2ProcessFailedKind kind) =>
         kind == CoreWebView2ProcessFailedKind.BrowserProcessExited;
+
+    /// <summary>
+    /// What a browser that did not start means for the user, and what to do. The causes are the ones that
+    /// CreateCoreWebView2EnvironmentWithOptions documents; the exception itself goes to the log.
+    /// </summary>
+    internal static string ExplainStart(Exception error, string dataFolder) => "PiPlay couldn't start its browser.\n\n" +
+        (uint)error.HResult switch
+        {
+            0x80070005 => $"PiPlay may not write to the browser's folder, {dataFolder}. Check its permissions, then click Retry.",
+            0x8007139F => "Another program uses the browser's data, perhaps a PiPlay that has not closed yet. " +
+                          "Close it, then click Retry.",
+            0x80070070 => $"The drive is full. Free some space on the drive of {dataFolder}, then click Retry.",
+            _ => "Click Retry. If that does not help, restart the computer.",
+        };
 }

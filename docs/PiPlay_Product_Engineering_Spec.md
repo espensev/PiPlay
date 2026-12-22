@@ -144,7 +144,7 @@ Recheck clear, shutdown and Source-core identity after each launch await and bef
 
 ### 13.5 Failure
 
-Hide the placeholder, restore Source and recover captured playback where possible. Report a concise error and suppress repeated failures. (`ConsecutiveFailureGate`.)
+Hide the placeholder, restore Source and recover captured playback where possible. Report a concise error and suppress repeated failures. (`ConsecutiveFailureGate`.) While the launch runs, the button says **Popping out...**. (`SourcePlaybackTests`.)
 
 ## 14. Return and close
 
@@ -156,7 +156,7 @@ Returned time and rate go through one path, after a navigation too. Look at the 
 
 What someone does last counts. Drop both values when the page leaves the video, or when someone opens an address that names a time. Drop only the time when someone picks another one in the page: with YouTube's seek bar or keys, with a link that names a time, or by any jump that neither an ad nor playing on explains. Drop only the rate when someone picks another in YouTube's menu or with its keys. A reload is no such choice, and neither is opening the same address again without a time. The page listens for these presses only while something waits. A new Popout opens at the time that waits, unless the page has no player just then; if the Popout does not open, both go on waiting. (`LateSeekTests`, `SourcePlaybackTests`, `YouTubeDomBehaviorTests`.)
 
-Restore play state, volume/mute and rate where YouTube permits. Restore Source placement and Pin and arm Auto de-duplication before asynchronous replay. (`ReturnPolicyTests`.)
+Restore play state, volume/mute and rate where YouTube permits. When the time or the rate could not be set, the page did not load, or the return failed in another way, one line above the page says so and names the time (§13.1). (`SourcePlaybackTests`.) Restore Source placement and Pin and arm Auto de-duplication before asynchronous replay. (`ReturnPolicyTests`.)
 
 ## 15. WebView and navigation
 
@@ -170,7 +170,7 @@ Failure keeps a safe URL and exposes retry behavior. (`MainWindow.xaml.cs`.)
 
 ### 15.4 Runtime failure
 
-Missing or failed WebView2 exposes install/retry recovery. (`WebViewEnvironmentService`, `RuntimeFailurePolicyTests`.) A WebView2 process failure after startup is routed to the same recovery panel with Retry, and Source commands are disabled until it recovers; only browser- and render-process exits count (the rest recover inside WebView2), and Retry rebuilds the browser after a browser-process exit or reloads after a render-process exit. Retry returns to the page the Source was on when it failed (the live core's address after a render exit, else the last address the Source reported — never the address box, nor a fresh core's `Source`, which is `about:blank`); a Popout reloads its page automatically once per window after a render-process exit, then leaves the crash page to the user. (`MainWindow.xaml.cs`, `BrowserFailurePolicy`, `BrowserFailurePolicyTests`, `BrowserRecoveryTests`.)
+Missing or failed WebView2 exposes install/retry recovery. (`WebViewEnvironmentService`, `RuntimeFailurePolicyTests`.) A failed start says what to do about a folder PiPlay may not write to, browser data in use and a full drive; the exception's own text goes to the log. (`BrowserFailurePolicyTests`.) A WebView2 process failure after startup is routed to the same recovery panel with Retry, and Source commands are disabled until it recovers; only browser- and render-process exits count (the rest recover inside WebView2), and Retry rebuilds the browser after a browser-process exit or reloads after a render-process exit. Retry returns to the page the Source was on when it failed (the live core's address after a render exit, else the last address the Source reported — never the address box, nor a fresh core's `Source`, which is `about:blank`); a Popout reloads its page automatically once per window after a render-process exit, then leaves the crash page to the user. (`MainWindow.xaml.cs`, `BrowserFailurePolicy`, `BrowserFailurePolicyTests`, `BrowserRecoveryTests`.)
 
 An unhandled dispatcher exception is logged and recovered from behind at most one message box at a time; a repeat of the same fault signature (exception type plus throw site) within `10 s` of the last dialog is logged only. Out-of-memory, stack-overflow, access-violation, and SEH faults are logged, get one dialog, and are then left to terminate the process rather than marked handled. A fault raised once shutdown has started is logged without a dialog and does not block the exit. (`DispatcherFaultPolicy`, `App`, `RuntimeFailurePolicyTests`.)
 

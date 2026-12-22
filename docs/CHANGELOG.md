@@ -50,6 +50,8 @@
 - Your profiles and settings are no longer lost when another program has the settings file open as PiPlay starts. PiPlay waits a moment, then asks whether to try again or go on without them. A settings file that you put back or edit while PiPlay runs is kept too: PiPlay then saves nothing until you restart it, and says so at your next change.
 - Editing or deleting a profile, Done in Settings and Reset app state say so when PiPlay cannot save. They looked done.
 - A message or question of PiPlay no longer opens behind a pinned Popout.
+- When a video does not come back as it was in the Popout, a line above the page says so and names the time. It only stood in the log.
+- When the browser does not start, PiPlay says what to do about it. It showed the browser's own error text.
 - The Settings button works again right after Reset app state.
 - Clear browser data no longer keeps a theme you were only trying out in Settings.
 

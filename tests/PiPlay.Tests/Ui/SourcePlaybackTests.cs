@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using PiPlay.Models;
@@ -51,6 +52,10 @@ public class SourcePlaybackTests : IDisposable
         public YouTubePage Page { get; }
         public PlayerWindow? Popout { get; private set; }
         public List<string> Said { get; } = [];
+
+        /// <summary>The line above the page, if there is one.</summary>
+        public string? Notice => ((FrameworkElement)Window.FindName("SourceNotice")).Visibility == Visibility.Visible
+            ? ((TextBlock)Window.FindName("SourceNoticeText")).Text : null;
         public bool Muted => _browser.Muted;
 
         /// <summary>The page shows another address. The browser tells the main window.</summary>
@@ -245,6 +250,7 @@ public class SourcePlaybackTests : IDisposable
         StaTestThread.PumpFor(150);
 
         source.Expect(200, 1.5);
+        Assert.Null(source.Notice);
         Assert.Equal(2, source.Page.Writes.Length);
         Assert.Equal("true", source.Page.Does("page.window.__piplayWait === undefined"));   // and nothing is left behind
         Assert.Equal("0", source.Page.Does("page.window.listeners.length + page.document.listeners.length"));
@@ -505,6 +511,48 @@ public class SourcePlaybackTests : IDisposable
 
         Assert.Equal(6, source.Page.Writes.Length);   // three times, both values
         Assert.False(source.Page.Paused);             // the video plays on where it is
+        Assert.Equal("PiPlay couldn't take the video back to 3:20, where it was in the Popout.", source.Notice);
+    });
+
+    [Theory]
+    [InlineData(200, null, "to 3:20,")]
+    [InlineData(5, 1.5, "to 0:05,")]
+    [InlineData(3723, null, "to 1:02:03,")]
+    [InlineData(null, 2.0, "speed back to 2.")]
+    [InlineData(null, null, "as it was in the Popout.")]
+    public void The_line_above_the_page_says_what_is_missing(int? seconds, double? rate, string says) =>
+        Assert.Contains(says, MainWindow.NotAsInThePopout(seconds, rate));
+
+    [Fact]
+    public void A_returned_video_whose_page_does_not_load_is_no_silent_failure() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.PopOut();
+        source.Popout!.ApplyReturnPlaybackState(new PlayerState(75, false, 635, 0.4, false, 1) { DocumentUrl = Watch(B), VideoId = B }, Watch(B));
+        source.Popout.Close();
+        Assert.Equal(75, source.Window.PendingReturnReplayForTests!.LastKnownSeconds);
+
+        typeof(MainWindow).GetMethod("Core_NavigationCompleted", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(source.Window, [null, StandIn.Under<CoreWebView2NavigationCompletedEventArgs>((member, _) => member == "get_IsSuccess" ? 0 : null)]);
+
+        Assert.Null(source.Window.PendingReturnReplayForTests);
+        Assert.Equal("PiPlay couldn't take the video back to 1:15, where it was in the Popout.", source.Notice);
+    });
+
+    [Fact]
+    public void The_button_says_that_the_Popout_is_on_its_way() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        var button = (Button)source.Window.FindName("PopOutButton");
+        source.SlowWith = script => script == YouTubeDomBridge.SuppressPlaybackScript;
+
+        _ = source.Window.StartVideoPopoutForTests();
+
+        Assert.Equal(("Popping out...", false), (System.Windows.Automation.AutomationProperties.GetName(button), button.IsEnabled));
+        source.SlowWith = _ => false;
+        source.AnswerNow();
+        StaTestThread.PumpFor(100);
+        Assert.Equal("Bring video back", System.Windows.Automation.AutomationProperties.GetName(button));
     });
 
     [Fact]
