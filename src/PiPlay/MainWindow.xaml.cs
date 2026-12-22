@@ -1552,7 +1552,8 @@ public partial class MainWindow : Window
     /// </summary>
     private void SaveSettings()
     {
-        if (_settingsService.Save(_settings) || !_settings.IsStandIn || _saidNotSaved) return;
+        if (_settingsService.Save(_settings)) _saidNotSaved = false;   // the other version is gone again
+        if (!_settings.IsStandIn || _saidNotSaved) return;
         _saidNotSaved = true;
         Dispatcher.BeginInvoke(() =>
         {
