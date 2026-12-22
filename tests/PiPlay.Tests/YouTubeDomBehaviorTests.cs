@@ -61,6 +61,8 @@ public class YouTubeDomBehaviorTests
             focusedConfigureUnpinnedRestoreScript = YouTubeDomBridge.BuildPlayerFirstConfigurationScript(
                 "#2BAED0", fadeEnabled: true, fadeDelayMs: 2500, topmost: false, maximized: false),
             titleCases = TitleCases.Select(row => new[] { (string)((object[])row)[0], (string)((object[])row)[1] }),
+            suppressScript = YouTubeDomBridge.SuppressPlaybackScript,
+            readStateScript = YouTubeDomBridge.ReadStateScript,
             returnScripts = new
             {
                 seek = YouTubeDomBridge.BuildSeekScript(95),

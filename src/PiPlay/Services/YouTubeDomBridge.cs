@@ -27,9 +27,11 @@ public static class YouTubeDomBridge
 {
     internal static readonly TimeSpan ExecutionTimeout = TimeSpan.FromSeconds(5);
 
-    // Resilient video selector (spec 26.3).
+    // Resilient video selector (spec 26.3). A Shorts page also holds a hidden #movie_player, so there
+    // the Short's own player comes first.
     private const string VideoSelector =
-        "(document.querySelector('#movie_player video.html5-main-video')" +
+        "(location.pathname.startsWith('/shorts/')&&document.querySelector('#shorts-player video.html5-main-video')" +
+        "||document.querySelector('#movie_player video.html5-main-video')" +
         "||document.querySelector('video.html5-main-video')" +
         "||document.querySelector('video'))";
 
@@ -39,7 +41,7 @@ public static class YouTubeDomBridge
         "const player = v.closest('#movie_player,.html5-video-player');" +
         "const mayRetime = !!player && !player.classList.contains('ad-showing') && !player.classList.contains('ad-interrupting');";
 
-    private static readonly string ReadStateScript = $@"
+    internal static readonly string ReadStateScript = $@"
 (() => {{
   const v = {VideoSelector};
   if (!v) return null;
@@ -76,7 +78,7 @@ public static class YouTubeDomBridge
   return null;
 })()";
 
-    private static readonly string SuppressPlaybackScript = $@"
+    internal static readonly string SuppressPlaybackScript = $@"
 (() => {{
   const v = {VideoSelector};
   if (!v) return false;
