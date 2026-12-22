@@ -251,7 +251,7 @@
     <Border x:Name="PopoutNotice" Grid.Row="1" Visibility="Collapsed" Background="{DynamicResource SurfaceBase}"
             BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1">
       <DockPanel Margin="12,0">
-        <Button x:Name="PopoutNoticeButton" DockPanel.Dock="Right" Style="{StaticResource DarkButton}"
+        <Button x:Name="PopoutNoticeButton" DockPanel.Dock="Right" Style="{StaticResource DarkButton}" Content="Reload"
                 Height="24" Padding="10,0" Margin="12,0,0,0" FontSize="12" Click="PopoutNoticeButton_Click" />
         <TextBlock x:Name="PopoutNoticeText" FontSize="12" Margin="0,7" VerticalAlignment="Center"
                    TextWrapping="Wrap" Foreground="{DynamicResource TextPrimary}"

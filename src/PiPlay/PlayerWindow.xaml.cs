@@ -898,7 +898,7 @@ public partial class PlayerWindow : Window
         PopoutNotice.Visibility = next is null ? Visibility.Collapsed : Visibility.Visible;
         if (next is not null)
         {
-            PopoutNoticeButton.Content = next.Button;
+            if (next.Button is not null) PopoutNoticeButton.Content = next.Button;
             PopoutNoticeButton.Visibility = next.Button is null ? Visibility.Collapsed : Visibility.Visible;
             Prompt.ShowLive(PopoutNoticeText, next.Text);
         }
