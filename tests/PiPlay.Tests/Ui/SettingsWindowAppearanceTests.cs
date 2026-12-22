@@ -630,7 +630,7 @@ public class SettingsWindowAppearanceTests : IDisposable
     {
         AssertStatesLookDifferent("SettingsTab", themeId, bitmap => bitmap);
         // The words also change weight and color, so the underline needs its own check.
-        AssertStatesLookDifferent("SettingsTab", themeId, bitmap => bitmap[^(120 * 4)..], selectionOnly: true);
+        AssertStatesLookDifferent("SettingsTab", themeId, bitmap => bitmap[^(4 * 126 * 4)..^(3 * 126 * 4)], selectionOnly: true);
     });
 
     private static void AssertStatesLookDifferent(
@@ -644,20 +644,21 @@ public class SettingsWindowAppearanceTests : IDisposable
                 Style = (Style)dialog.FindResource(style), Content = "Popout", Width = 120, Height = 36,
                 IsChecked = selected,
             };
-            var host = new Border { Child = choice };
+            // With room around it: the frame of a card is outside the card, beside the border of the choice.
+            var host = new Border { Child = choice, Padding = new Thickness(3) };
             host.SetResourceReference(Border.BackgroundProperty, "SurfaceBase");
             ThemeResourceApplier.Apply(host.Resources, new ThemeSettings { ThemeId = themeId });
-            host.Measure(new Size(120, 36));
-            host.Arrange(new Rect(0, 0, 120, 36));
+            host.Measure(new Size(126, 42));
+            host.Arrange(new Rect(0, 0, 126, 42));
             if (focused)
                 choice.SetValue((DependencyPropertyKey)typeof(UIElement)
                     .GetField("IsKeyboardFocusedPropertyKey", BindingFlags.NonPublic | BindingFlags.Static)!
                     .GetValue(null)!, true);
             host.UpdateLayout();
-            var bitmap = new RenderTargetBitmap(120, 36, 96, 96, PixelFormats.Pbgra32);
+            var bitmap = new RenderTargetBitmap(126, 42, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(host);
-            var bytes = new byte[120 * 36 * 4];
-            bitmap.CopyPixels(bytes, 120 * 4, 0);
+            var bytes = new byte[126 * 42 * 4];
+            bitmap.CopyPixels(bytes, 126 * 4, 0);
             return Convert.ToBase64String(part(bytes));
         }
 

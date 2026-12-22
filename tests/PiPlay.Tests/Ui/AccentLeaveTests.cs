@@ -242,6 +242,7 @@ public class AccentLeaveTests : IDisposable
         var toggle = (IToggleProvider)new ToggleButtonAutomationPeer(custom);
 
         toggle.Toggle();
+        LiveWindow.Settle();
         Assert.True(wheel.IsVisible);
         TypeHalf(wheel, "HexInput", "#A78B");
         toggle.Toggle();
