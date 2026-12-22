@@ -8,7 +8,6 @@ The owner retained three presets, three Settings tabs, the accent dial and color
 
 | ID | Evidence | Open decision |
 |---|---|---|
-| M-11 | Settings tabs are named `RadioButton` controls that follow the arrow keys (`SettingsWindow.xaml`, `ChoiceRow`). A screen reader calls them radio buttons. | Expose them as tab items to UI Automation? |
 | M-13 | In 0.15.1 renders, moving intensity from 50 to 100 changed no header pixel by more than 24/255. Glyphs reach full accent at 50. | Should the upper half affect more than the wash and edge? |
 | M-14 | `PlayerWindow.xaml` fixes the strip at 38 DIP and its buttons at 30 × 30 DIP across all presets. | Use `DensityIconButtonSize` for the strip or limit density to Source and Settings? |
 

@@ -387,6 +387,43 @@ public class SettingsWindowAppearanceTests : IDisposable
         Assert.NotSame(start, next);
     });
 
+    [Fact]
+    public void A_screen_reader_meets_tabs_and_not_radio_buttons()
+    {
+        SettingsWindow w = null!;
+        HwndSource source = null!;
+        StaTestThread.Invoke(() =>
+        {
+            w = new SettingsWindow(isBrowserReady: true);
+            var content = (Visual)w.Content;
+            w.Content = null;
+            source = UiInput.Hidden(content);
+        });
+
+        // From here on as another program: through Windows' own UI Automation.
+        static PropertyCondition Is(ControlType type) => new(AutomationElement.ControlTypeProperty, type);
+        var strip = AutomationElement.FromHandle(source.Handle).FindFirst(TreeScope.Descendants, Is(ControlType.Tab));
+        var tabs = strip.FindAll(TreeScope.Children, Is(ControlType.TabItem)).Cast<AutomationElement>().ToList();
+        SelectionItemPattern Choice(int i) => (SelectionItemPattern)tabs[i].GetCurrentPattern(SelectionItemPattern.Pattern);
+
+        Assert.Equal(["Appearance", "Popout", "Privacy"], tabs.Select(t => t.Current.Name));   // the role says "tab"
+        Assert.Equal([1, 2, 3], tabs.Select(t => (int)t.GetCurrentPropertyValue(AutomationElement.PositionInSetProperty)));
+        Assert.All(tabs, t => Assert.Equal(3, (int)t.GetCurrentPropertyValue(AutomationElement.SizeOfSetProperty)));
+
+        Choice(1).Select();
+
+        Assert.Equal([false, true, false], tabs.Select((_, i) => Choice(i).Current.IsSelected));
+        Assert.Equal([tabs[1]], ((SelectionPattern)strip.GetCurrentPattern(SelectionPattern.Pattern)).Current.GetSelection());
+        Assert.Equal(strip, Choice(1).Current.SelectionContainer);
+        Assert.Throws<InvalidOperationException>(() => Choice(1).RemoveFromSelection());
+        Assert.Throws<InvalidOperationException>(() => Choice(2).AddToSelection());
+        StaTestThread.Invoke(() =>
+        {
+            Assert.Equal(Visibility.Visible, ((UIElement)w.FindName("AdvancedSectionPanel")!).Visibility);
+            source.Dispose();
+        });
+    }
+
     [Theory]
     [InlineData("appearance", Visibility.Visible)]
     [InlineData("stage", Visibility.Visible)]
