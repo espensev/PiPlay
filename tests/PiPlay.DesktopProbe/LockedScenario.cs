@@ -16,7 +16,7 @@ internal static partial class Program
     static byte[] s_settingsBefore = [];
     static bool s_asked;
     static string LockedAnswer => Environment.GetEnvironmentVariable("PROBE_SCENARIO")!["locked-".Length..];
-    const string HandedOver = $"https://www.youtube.com/watch?v={Sintel}";
+    static string HandedOver => $"https://www.youtube.com/watch?v={Sintel}";
 
     static void HoldSettings()
     {

@@ -18,7 +18,8 @@ using PiPlay.Services;
 
 internal static partial class Program
 {
-    const string Bunny = "aqz-KE-bpKQ", Sintel = "eRsGyueVLvQ";
+    static string Bunny => Offline ? One : "aqz-KE-bpKQ";
+    static string Sintel => Offline ? Two : "eRsGyueVLvQ";
     static string s_out = "", s_log = "";
     static int s_failed;
 
@@ -31,7 +32,7 @@ internal static partial class Program
             var outDir = Path.GetFullPath(a[0]); Directory.CreateDirectory(outDir);
             var log = Path.Combine(outDir, "log.txt"); File.Delete(log);
             Environment.SetEnvironmentVariable("PROBE_OUT", outDir); Environment.SetEnvironmentVariable("PROBE_SCENARIO", a.Length > 1 ? a[1] : "profiles");
-            var code = Native.RunOnHiddenDesktop(Environment.ProcessPath!, "", a.Length > 1 && a[1] is "live" ? 480_000 : 240_000);
+            var code = Native.RunOnHiddenDesktop(Environment.ProcessPath!, "", a.Length > 1 && (a[1].StartsWith("live") || a[1] is "offline") ? 480_000 : 240_000);
             if (File.Exists(log)) Console.Write(File.ReadAllText(log));
             Console.WriteLine($"exit {code}");
             return code;
@@ -51,19 +52,23 @@ internal static partial class Program
             _ = MuteAsync(frame); Dispatcher.PushFrame(frame);
             EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((w, _) =>
             {
-                if (((FrameworkElement)w).FindName("Player") is WebView2 v) v.CoreWebView2InitializationCompleted += (_, _) => { if (v.CoreWebView2 is { } c) c.IsMuted = true; };
-                if (((FrameworkElement)w).FindName("Browser") is WebView2 b) b.CoreWebView2InitializationCompleted += (_, _) => { if (b.CoreWebView2 is not { } c) return; c.IsMuted = true; if (Environment.GetEnvironmentVariable("PROBE_SCENARIO") is "race" or "start") c.AddScriptToExecuteOnDocumentCreatedAsync(PageRecorder); c.CookieManager.AddOrUpdateCookie(c.CookieManager.CreateCookie("SOCS", "CAI", ".youtube.com", "/")); };   // the cookie question: declined
+                foreach (var (name, page) in new[] { ("Browser", "Source"), ("Player", "Popout") })
+                    if (((FrameworkElement)w).FindName(name) is WebView2 v) v.CoreWebView2InitializationCompleted += (_, _) =>
+                    {
+                        if (v.CoreWebView2 is not { } c) return; c.IsMuted = true; if (Offline) Serve(c, page); Record(c, page);
+                        if (page == "Source") c.CookieManager.AddOrUpdateCookie(c.CookieManager.CreateCookie("SOCS", "CAI", ".youtube.com", "/"));   // the cookie question: declined
+                    };
             }));
             app.Startup += (_, _) => app.Dispatcher.InvokeAsync(async () =>
             {
-                try { if (!await Until(() => app.MainWindow is MainWindow, 40_000)) { Check("the main window opens", false); return; } s_main = (MainWindow)app.MainWindow; await Scenario(); } catch (Exception ex) { Say("PROBE FAILED " + ex); s_failed++; }
+                try { if (!await Until(() => app.MainWindow is MainWindow, 40_000)) { Check("the main window opens", false); return; } s_main = (MainWindow)app.MainWindow; WatchPiPlaysWrites(); await Scenario(); } catch (Exception ex) { Say("PROBE FAILED " + ex); s_failed++; }
                 finally { app.Shutdown(); }   // closing the main window ends the app too, before anything after it runs
             }, DispatcherPriority.ApplicationIdle);
-            if (Environment.GetEnvironmentVariable("PROBE_SCENARIO")!.StartsWith("locked-")) HoldSettings();
+            if (Wanted.StartsWith("locked-")) HoldSettings();
             app.Run(); s_afterwards();
             var appLog = Path.Combine(root, "logs", "piplay.log");
             if (File.Exists(appLog)) foreach (var l in ReadShared(appLog).Where(l => l.Contains("ERROR") || l.Contains("WARN"))) Say("     app log: " + l);
-            Say($"{s_failed} failed"); return s_failed;
+            Say($"{s_failed} failed, {s_notTested} not tested"); return s_failed;
         }
         catch (Exception ex) { Say("PROBE FAILED " + ex); return 99; }
     }
@@ -73,7 +78,7 @@ internal static partial class Program
         try
         {
             Directory.CreateDirectory(AppPaths.WebView2UserDataDir);
-            var env = await CoreWebView2Environment.CreateAsync(null, AppPaths.WebView2UserDataDir, new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --mute-audio"));
+            var env = await CoreWebView2Environment.CreateAsync(null, AppPaths.WebView2UserDataDir, new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --mute-audio" + (Offline ? " --host-resolver-rules=\"MAP * ~NOTFOUND\"" : "")));
             typeof(WebViewEnvironmentService).GetField("_environment", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(App.SharedWebViewEnvironment, env);
         }
         catch (Exception ex) { Say("NO ENVIRONMENT " + ex); }
@@ -81,8 +86,8 @@ internal static partial class Program
     }
 
     static readonly object s_logLock = new();
-    static void Say(string line) { lock (s_logLock) File.AppendAllText(s_log, $"{DateTime.Now:HH:mm:ss.f} {line}{Environment.NewLine}"); }
-    static void Check(string what, bool ok, object? detail = null) { if (!ok) s_failed++; Say($"{(ok ? "ok  " : "FAIL")} {what}{(detail is null ? "" : $"   [{detail}]")}"); }
+    static void Say(string line) { if (Offline) line = line.Length > 5 && line[..5] is "ok   " or "FAIL " or "     " ? line[..5] + "OFFLINE " + line[5..] : "OFFLINE " + line; lock (s_logLock) File.AppendAllText(s_log, $"{DateTime.Now:HH:mm:ss.f} {line}{Environment.NewLine}"); }
+    static void Check(string what, bool ok, object? detail = null) { Say($"{(ok ? "ok  " : "FAIL")} {what}{(detail is null ? "" : $"   [{detail}]")}"); if (ok) return; s_failed++; SayRecord(Math.Max(s_since, Ms - 12_000)); }
 
     static MainWindow s_main = null!;
     static T Named<T>(string name) where T : class => (T)s_main.FindName(name);
@@ -99,14 +104,17 @@ internal static partial class Program
     // --- input as Windows delivers it: to the window that has captured the mouse in that input queue, else to the one under the pointer ---
     static async Task Mouse(Native.POINT at, uint message, int buttons, bool left)
     {
+        if (message != 0x200 && s_refused) { s_refused = message != 0x202; return; }
         Native.Pointer(at.X, at.Y); var under = Native.WindowFromPoint(at); var captured = Native.CaptureSeenBy(under); var target = captured != IntPtr.Zero ? captured : under;
         s_target = $"{Native.ClassOf(target).Split('[')[0]}{(captured != IntPtr.Zero && captured != under ? " (captured; under the pointer: " + Native.ClassOf(under).Split('[')[0] + ")" : "")}";
+        if (message == 0x201 && IsYouTubes(target, $"a press at {at.X},{at.Y}")) { s_refused = true; return; }
         Native.Button(left);
         var p = at; Native.ScreenToClient(target, ref p);
         Native.PostMessageW(target, message, buttons, (p.Y << 16) | (p.X & 0xFFFF));
         await Task.Delay(45);
     }
     static string s_target = "";
+    static bool s_refused;   // the press of a click, and so its release
     static async Task ClickAt(int x, int y)
     {
         var at = new Native.POINT { X = x, Y = y };
@@ -121,6 +129,7 @@ internal static partial class Program
         var vk = (uint)KeyInterop.VirtualKeyFromKey(key); var scan = Native.MapVirtualKeyW(vk, 0);
         var extended = key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End ? 1u << 24 : 0;
         var focus = Native.GetFocus(); if (focus == IntPtr.Zero) { Say("     (no Win32 focus for the key " + key + ")"); focus = Hwnd(s_main); }
+        if (IsYouTubes(focus, "the key " + key)) return;
         Native.PostMessageW(focus, 0x100, (IntPtr)vk, (IntPtr)(1u | scan << 16 | extended));
         await Task.Delay(30);
         Native.PostMessageW(focus, 0x101, (IntPtr)vk, unchecked((IntPtr)(int)(1u | scan << 16 | extended | 0xC0000000)));
@@ -147,7 +156,7 @@ internal static partial class Program
     {
         var seed = new AppSettings
         {
-            LastUrl = $"https://www.youtube.com/watch?v={Bunny}" + (Environment.GetEnvironmentVariable("PROBE_SCENARIO") is "start" ? "&t=60s" : ""),
+            LastUrl = $"https://www.youtube.com/watch?v={Bunny}" + (Wanted is "start" ? "&t=60s" : ""),
             Profiles =
             [
                 new Profile { Name = "Bunny", Url = $"https://www.youtube.com/watch?v={Bunny}", AccentColor = "#2DB57F" },
@@ -157,7 +166,7 @@ internal static partial class Program
         };
         seed.Player.Topmost = false; seed.Player.Placement = Place(100, 100, 640, 360);
         seed.MainWindow.Placement = Place(60, 60, 1770, 1050);
-        seed.AutoPopout = Environment.GetEnvironmentVariable("PROBE_SCENARIO") is "start" or "changed";
+        seed.AutoPopout = Wanted is "start" or "changed";
         new SettingsService().Save(seed);
     }
 
@@ -167,7 +176,7 @@ internal static partial class Program
     static async Task Scenario()
     {
         s_main.Activate();
-        await (Environment.GetEnvironmentVariable("PROBE_SCENARIO") switch { "popout" => PopoutScenario(), "shorts" => ShortsScenario(), "settings" => SettingsScenario(), "panel" => PanelScenario(), "window" => WindowScenario(), "race" => RaceScenario(), "start" => StartScenario(), "position" => PositionScenario(), "ad" => AdScenario(), "begin" => BeginScenario(), "real-ad" => RealAdScenario(), "real-ad-60" => RealAdScenario(start: 60), "picked" => PickedScenario(), "changed" => ChangedScenario(), "live" => LiveScenario(), "small" => SmallScenario(), "locked-continue" or "locked-retry" or "locked-cancel" => LockedScenario(), _ => ProfileScenario() });
+        await (Wanted switch { "offline-view" => PopoutScenario(), _ when Offline => OfflineScenario(), "popout" => PopoutScenario(), "shorts" => ShortsScenario(), "settings" => SettingsScenario(), "panel" => PanelScenario(), "window" => WindowScenario(), "watch" => WatchScenario(), "race" => RaceScenario(), "start" => StartScenario(), "position" => PositionScenario(), "ad" => AdScenario(), "real-ad" => RealAdScenario(), "real-ad-60" => RealAdScenario(start: 60), "begin" => BeginScenario(), "picked" => PickedScenario(), "changed" => ChangedScenario(), "live" or "live-locked" or "live-young" => LiveScenario(), "live-back" or "live-back-locked" or "live-back-young" => LiveBackScenario(), "small" => SmallScenario(), "locked-continue" or "locked-retry" or "locked-cancel" => LockedScenario(), _ => ProfileScenario() });
         s_main.Close();
     }
 
@@ -220,8 +229,6 @@ internal static partial class Program
         var page = browser.PointToScreen(new Point(browser.ActualWidth * 0.8, browser.ActualHeight * 0.8));
         await ClickAt((int)page.X, (int)page.Y); await Task.Delay(400);
         Check("a click on the page closes the panel", !popup.IsOpen, $"the press went to {s_target}; focus {Focused()}");
-        await ClickAt((int)page.X, (int)page.Y); await Task.Delay(300);
-        Say($"     the next click goes to {s_target}; focus {Focused()}; Win32 focus {Native.ClassOf(Native.FocusSeenBy(Native.WindowFromPoint(new Native.POINT { X = (int)page.X, Y = (int)page.Y })))}");
         if (popup.IsOpen) { await Press(Key.Escape); await Task.Delay(200); }
 
         await Click(button);

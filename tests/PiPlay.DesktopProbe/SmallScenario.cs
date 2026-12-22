@@ -36,7 +36,7 @@ internal static partial class Program
             Check($"a page {height} px high", room.GetProperty("inside").GetBoolean() && (buttons == "togglePresentation,pinToggle,close" ? height <= 90 && free >= 35 : buttons.Split(',').Length == 6 && free == 100),
                 $"{buttons}; {free} % of the progress bar is free"); await PageShot(page, $"small-{height}");
         }
-        Check("the view button still works there", await ClickInPage(page, "[data-action=togglePresentation]") && await JsUntil(page, $"(()=>{{const o={Overlay};return !o||o.hidden}})()", 5_000));
+        Check("the view button still works there", await ClickInPage(page, "togglePresentation") && await JsUntil(page, $"(()=>{{const o={Overlay};return !o||o.hidden}})()", 5_000));
         page.ZoomFactor = 1; p.Close(); await Until(() => Player is null, 8_000); await Task.Delay(500);
 
         // YouTube's page comes, but its player does not: the script that makes the video is held back.

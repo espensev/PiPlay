@@ -1,34 +1,66 @@
 # PiPlay desktop probe
 
-Runs the real app, with the real browser on live YouTube, on a desktop that is never shown. It clicks and types through window messages, so it can check what unit tests and off-screen renders cannot: focus, popups over the page, dialogs, the Popout's window and playback.
+Runs the real app in the real browser, on a desktop that is never shown. It clicks and types through window messages, so it can check what unit tests and off-screen renders cannot: focus, popups over the page, dialogs, the Popout's window and playback. Most scenarios use live YouTube. Those that begin with `offline` use a page of the probe's own.
 
 ```powershell
 .\tests\PiPlay.DesktopProbe\Run-DesktopProbe.ps1 -Scenario popout -Out <dir>
 ```
+
+## What it may do to a player
+
+- **Reading is always allowed.** The recorder listens in every page and changes nothing.
+- **A live player is touched in one way only,** through `Send` in `Inputs.cs`. The page asks and acts in the same script turn: the player has the expected video, no ad shows, something of it has played, and it is no live stream. Otherwise the log says `NOT SENT` and why, and what hangs on it counts as `NOT TESTED`, never as passed or failed.
+- **No speed, no key and no press on YouTube's own controls on a live page,** because those cannot be asked for in the same turn. The probe refuses a press or a key that would land there. PiPlay's own buttons in the page are the exception.
+- **Never an ad class,** nor any other function or property of the player.
+- **Everything else is offline.** What PiPlay itself does to a page stays as it is: that is what the probe tests.
+- `live-back` is the one scenario that seeks in a live stream, with the same questions asked. It measures how to bring one back.
+
+## Scenarios on live YouTube
 
 | Scenario | Checks |
 |---|---|
 | `popout` | Pop out, pin, Focused view, its buttons, keyboard place behind a dialog, bring back |
 | `shorts` | A Short stops in the Source, carries its position over and plays on after the return |
 | `settings` | Preview, tabs, cards and sliders, Cancel, Reset, Done |
-| `profiles` | The profile panel by mouse and keyboard, and each profile's own window (needs the profile panel) |
-| `panel` | The panel's edges: a resting pointer, Enter held down, F6, moving and minimizing the window, switching to the Popout (needs the profile panel) |
+| `profiles` | The profile panel by mouse and keyboard, and each profile's own window |
+| `panel` | The panel's edges: a resting pointer, Enter held down, F6, moving and minimizing the window, switching to the Popout |
 | `window` | Address box, Pop out button, Source card, and a browser crash with a Popout open, then Retry |
-| `race` | The Source stays silent when the Popout opens before the first frame, by a quick press and by Auto, and when its video starts again; it plays with sound after every way back. A page that does not stop its video |
+| `race` | The Source stays silent when the Popout opens before the first frame, by a quick press and by Auto, and when its video starts again; it plays with sound after every way back |
 | `start` | With Auto on, PiPlay pops the last video out as it starts (review L-66) |
-| `position` | A video never gets the time of the one before it: a recommendation, **Next** and a Short in the Popout, a quick return, a quick press and Auto. The first pause in the Popout holds |
-| `ad` | A video that comes back while the Source shows an ad: the ad is left alone, the position follows it. With a mark set by the probe, then with a real ad when one comes. `real-ad` runs that last part alone, on up to five pages, and logs the place that the player tells for the video during the ad. `real-ad-60` does so with videos that start at 60 seconds |
-| `begin` | A position waits while YouTube starts a video on a slowed line. Someone presses the bar or a key, or pauses, before anything has played: the pick stays, and without one the position is set. Then up to 18 page loads in which PiPlay's own scripts read and set the time every millisecond: they read no other time than the start, and the first time that is taken holds |
-| `picked` | Another video is picked and popped out or closed at once, a pause before PiPlay's first look, YouTube Music with its player page closed, a player that gives another name than the address, and a clip |
-| `small` | The Focused view's buttons in the smallest Popout with large text, and the line that says why a profile did not pop out |
+| `position` | A video never gets the time of the one before it: a recommendation, **Next** and a Short in the Popout, a quick return, a quick press and Auto. A live stream has other clocks and counts by its distance to the live picture. The first pause in the Popout holds |
+| `live` | A stream goes out and comes back at the live picture: by the button after two minutes, by the button at once, and by Auto. The clocks of a stream differ by its kind: `live` takes one older than 13 hours in which viewers may go back, `live-locked` one in which they may not, `live-young` a younger one |
+| `live-back` | No checks, but numbers: what a time in the address does to a stream, and six ways to bring one back, side by side. Also `live-back-locked` and `live-back-young` |
+| `ad` | A video that comes back while the Source shows a real ad: the ad is left alone, the position follows it. First with an address without a time, then from 60 seconds; `real-ad` and `real-ad-60` run one of them |
+| `begin` | A position waits while YouTube starts a video on a slowed line, and through an ad if one comes. It only watches, and tells what a press on the bar would have hit |
+| `picked` | Another video is picked and popped out or closed at once, a pause before PiPlay's first look, YouTube Music with its player page closed, and a clip |
+| `small` | The Focused view's buttons in the smallest Popout with large text |
 | `locked-retry`, `locked-continue`, `locked-cancel` | PiPlay starts while another program has `settings.json`: the question, each answer to it, a second launch meanwhile, and what is left in the file |
 | `changed` | Another program edits `settings.json` while a pinned Popout lies over the main window: the message comes once and in front, and the edited file stays |
 
-Most take 20 to 45 seconds; `race`, `position`, `ad` and `picked` take up to 90, `begin` 200. The exit code is the number of failed checks. A line `NOT TESTED` names a check that YouTube gave no occasion for. Pictures and `log.txt` land in `-Out`.
+## Offline scenarios
+
+`offline` runs all of these but the last. A video comes back at 200 seconds and 1.5 times the speed. What somebody picks meanwhile has to stand; otherwise both have to be there.
+
+| Scenario | Checks |
+|---|---|
+| `offline-presses` | Before anything has played: the bar, a key, a pause, an ad that comes late, a press that the page does not take, and presses that move nothing (Home and End on the page, arrows on the volume and in the menu, a right click) |
+| `offline-jumps` | A jump that PiPlay does not know, such as a line of the transcript: between its look and its write, right after the write, while it buffers. And the page itself taking the place back |
+| `offline-speeds` | The speed menu by mouse and by Enter, its slider by arrow key and dragged for two seconds, Shift+period on a US and a Norwegian keyboard |
+| `offline-loads` | A return that loads a page: nobody picks, it plays on before the page has finished loading, or a time or a speed is picked before that |
+| `offline-ads` | An ad in the main window when a Popout closes: left alone, then the position follows; another video opened meanwhile; popped out again meanwhile |
+| `offline-moves` | Another video in the Popout or in the main window, whose player follows late: the old time never goes along |
+| `offline-streams` | Live streams of all three kinds, at the live picture and ten minutes behind it, out and back |
+| `offline-app` | Pages that do not stop their video, start it again, go on giving it another name, or have no player |
+| `offline-view` | The scenario `popout`, with Space as well |
+
+Most take 20 to 45 seconds; `race`, `position`, `ad` and `picked` up to 120, `begin` and `live` 200, `live-back` and `offline` 300. The exit code is the number of failed checks. Pictures and `log.txt` land in `-Out`.
+
+A failing check prints the record that led to it: every document, the player's own video, ads, ready state, both clocks, seekable range and speed; every seek, change of speed, play and pause; every real press and key with its target; and what PiPlay still wants to write and has written.
 
 ## Limits
 
 - Review aid, never release evidence. It uses the network and needs the WebView2 runtime, the Visual C++ build tools and permission to create symbolic links (Developer Mode).
+- The offline page does what was measured on YouTube, in the order in which it was measured. It is a model: what YouTube does beyond that, only a live run can show.
 - It runs the Default channel with a fresh data folder. Do not run two at once, or beside a development copy of PiPlay. A Stable copy is unaffected.
 - The browser is muted. The cookie question is pre-answered with "decline" in the throwaway profile.
 
@@ -37,3 +69,4 @@ Most take 20 to 45 seconds; `race`, `position`, `ad` and `picked` take up to 90,
 - WebView2 starts its browser on the normal desktop, which then rejects the window ("Invalid window handle"). `Run-DesktopProbe.ps1` therefore builds a folder of links to the installed runtime with a stand-in `msedgewebview2.exe` that starts the real one on the hidden desktop.
 - WPF asks Windows for the pointer and the button state. A hidden desktop has no pointer, so the probe answers `GetCursorPos` itself, in its own process only.
 - Messages go to the window that has captured the mouse, or else to the one under the pointer. The real routing by Windows is assumed, not tested.
+- The offline page answers every request inside the app (`WebResourceRequested`), and the browser cannot look up a name. Every line of such a run says `OFFLINE`, and its videos are called `OFFLINE0001` and so on. Presses and keys come through the browser's own input, so the page cannot tell them from a visitor's.

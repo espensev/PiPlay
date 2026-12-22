@@ -30,7 +30,8 @@ internal static partial class Program
         await Chord(Key.LeftCtrl, Key.L); Check("Ctrl+L goes back to the box right after Escape", box.IsKeyboardFocused, Focused()); if (!box.IsKeyboardFocused) await Click(box);
         await Type("caminandes 3 llamigos"); Check("a search is typed", box.Text == "caminandes 3 llamigos", Box()); await Press(Key.Enter); await Until(() => at().Contains("/results"), 10_000); await Task.Delay(1500);
         Check("a search shows its address, and Pop out stays off", box.Text.Contains("/results") && !pop.IsEnabled, $"{Box()}; Pop out {PopOut()}");
-        await Js(browser(), "document.querySelector('ytd-video-renderer a#thumbnail[href*=\"/watch\"], ytd-video-renderer a[href*=\"/watch\"]')?.click()"); await Until(() => at().Contains("/watch"), 10_000); await Task.Delay(1500);
+        if (!await OpenFromList(browser(), "ytd-video-renderer a#thumbnail[href*=\"/watch\"], ytd-video-renderer a[href*=\"/watch\"]")) { NotTested("a video opened inside YouTube, and all that follows: something plays on the search page, or it lists nothing"); return; }
+        await Until(() => at().Contains("/watch"), 10_000); await Task.Delay(1500);
         Check("a video opened inside YouTube turns Pop out on", box.Text.Contains("/watch") && pop.IsEnabled, $"{Box()}; Pop out {PopOut()}"); var video = at();
 
         await Click(pop); Check("the Popout opens", await Until(() => Player is { IsLoaded: true }, 12_000)); if (Player is null) return; var p = Player; await Mute(); var page = PageOf(p);

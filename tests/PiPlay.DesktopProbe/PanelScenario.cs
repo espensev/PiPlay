@@ -45,8 +45,9 @@ internal static partial class Program
         Check("switching to the Popout closes the panel", !popup.IsOpen); await Closed();
 
         // YouTube's own Home inside the Popout.
-        await Js(PageOf(Player), "location.href='https://www.youtube.com/'"); await Until(() => PageOf(Player).CoreWebView2.Source.TrimEnd('/') == "https://www.youtube.com", 10_000); await Task.Delay(800);
-        var star = Named<Button>("SaveProfileButton"); Check("Home in the Popout cannot be saved", !star.IsEnabled, $"enabled {star.IsEnabled}, {star.ToolTip}");
+        var star = Named<Button>("SaveProfileButton");
+        if (await Send(PageOf(Player), Bunny, "goes to Home", "location.href = 'https://www.youtube.com/'", 10_000) is null) NotTested("Home in the Popout cannot be saved");
+        else { await Until(() => PageOf(Player).CoreWebView2.Source.TrimEnd('/') == "https://www.youtube.com", 10_000); await Task.Delay(800); Check("Home in the Popout cannot be saved", !star.IsEnabled, $"enabled {star.IsEnabled}, {star.ToolTip}"); }
         Player!.Close(); await Until(() => Player is null, 8_000);
     }
 }
