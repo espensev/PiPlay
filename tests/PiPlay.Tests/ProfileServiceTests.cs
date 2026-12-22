@@ -303,7 +303,8 @@ public class ProfileServiceTests
         settings.Player.Placement = DefaultPlace;
         settings.Player.Topmost = true;
 
-        ProfileService.StorePopoutWindow(settings, hasOwner ? "mine" : null, topmost: false, LeftAt);
+        var origin = hasOwner ? PopoutOrigin.From(profile) with { Profile = "mine" } : default;
+        ProfileService.StorePopoutWindow(settings, origin, topmost: false, LeftAt);
 
         Assert.Same(ownWindow ? DefaultPlace : LeftAt, settings.Player.Placement);
         Assert.Same(ownWindow ? LeftAt : null, profile.Bounds);
@@ -311,17 +312,22 @@ public class ProfileServiceTests
         Assert.Equal(ownPin ? true : (bool?)null, profile.Topmost);
     }
 
-    [Fact]
-    public void A_Popout_whose_profile_was_deleted_stores_nothing()
+    [Theory]
+    [InlineData(true)]     // the profile that supplied them is gone
+    [InlineData(false)]    // or no longer has its own window
+    public void Values_a_profile_supplied_never_become_the_defaults(bool deleted)
     {
         var settings = new AppSettings();
+        if (!deleted) settings.Profiles.Add(new Profile { Name = "Mine", Url = "https://youtu.be/dQw4w9WgXcQ" });
         settings.Player.Placement = DefaultPlace;
         settings.Player.Topmost = true;
 
-        ProfileService.StorePopoutWindow(settings, "gone", topmost: false, LeftAt);
+        ProfileService.StorePopoutWindow(
+            settings, new PopoutOrigin(deleted ? null : "Mine", OwnWindow: true, OwnPin: true), topmost: false, LeftAt);
 
         Assert.Same(DefaultPlace, settings.Player.Placement);
         Assert.True(settings.Player.Topmost);
+        Assert.All(settings.Profiles, p => Assert.Null(p.Bounds));
     }
 
     [Fact]
@@ -331,7 +337,7 @@ public class ProfileServiceTests
         var settings = new AppSettings { Profiles = { profile } };
         settings.Player.Placement = DefaultPlace;
 
-        ProfileService.StorePopoutWindow(settings, "Mine", topmost: false, placement: null);
+        ProfileService.StorePopoutWindow(settings, PopoutOrigin.From(profile), topmost: false, placement: null);
 
         Assert.Same(OwnPlace, profile.Bounds);
         Assert.Same(DefaultPlace, settings.Player.Placement);

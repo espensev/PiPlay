@@ -119,6 +119,99 @@ public class PopoutWindowOwnerTests
         Assert.Same(ownPlace, stage.Own.Bounds);
     });
 
+    private static Profile Edited(Profile p, bool? topmost, PlacementData? bounds) =>
+        new() { Name = p.Name, Url = p.Url, AccentColor = p.AccentColor, Topmost = topmost, Bounds = bounds };
+
+    /// <summary>What closing the Popout leaves as the default window.</summary>
+    private static (PlacementData? Placement, bool Topmost) Defaults(Stage stage) =>
+        (stage.Settings.Player.Placement, stage.Settings.Player.Topmost);
+
+    private static void Close(Stage stage)
+    {
+        _ = new WindowInteropHelper(stage.Player).EnsureHandle();
+        stage.Main.Close();
+    }
+
+    [Theory]
+    [InlineData(true)]    // Window set back to Default
+    [InlineData(false)]   // Pin set back to Default
+    public void A_value_the_owner_supplied_does_not_become_the_default_when_edited_away(bool window) =>
+        StaTestThread.Invoke(() =>
+        {
+            var stage = Launch(OwnId, "Own");
+            stage.Player.Topmost = true;   // as the launch pins it
+            var before = Defaults(stage);
+
+            stage.Main.ApplyProfileEdit(stage.Own,
+                Edited(stage.Own, window ? true : null, window ? null : stage.Own.Bounds), () => true);
+            Close(stage);
+
+            if (window) Assert.Same(before.Placement, stage.Settings.Player.Placement);
+            Assert.False(stage.Settings.Player.Topmost);
+        });
+
+    [Fact]
+    public void Saving_the_page_as_a_profile_without_its_window_leaves_the_default_window_alone() =>
+        StaTestThread.Invoke(() =>
+        {
+            var stage = Launch(OwnId, "Own");
+            var before = Defaults(stage);
+
+            Assert.True(stage.Main.StoreSavedProfile("Second", Watch(OwnId), topmost: null, bounds: null));
+            var afterSave = stage.Own.Bounds;
+            Close(stage);
+
+            Assert.Same(stage.At, afterSave);                       // the old owner kept where it was
+            Assert.Equal(before, Defaults(stage));
+            Assert.Null(stage.Settings.Profiles.Single(p => p.Name == "Second").Bounds);
+        });
+
+    [Theory]
+    [InlineData("Plain")]
+    [InlineData("Own")]
+    public void A_deleted_owner_still_says_which_window_the_place_came_from(string owner) =>
+        StaTestThread.Invoke(() =>
+        {
+            var stage = Launch(owner == "Own" ? OwnId : PlainId, owner);
+            var before = Defaults(stage);
+
+            stage.Main.DeleteProfile(owner == "Own" ? stage.Own : stage.Plain);
+            Close(stage);
+
+            if (owner == "Own") Assert.Equal(before, Defaults(stage));
+            else Assert.NotSame(before.Placement, stage.Settings.Player.Placement);
+        });
+
+    [Fact]
+    public void Use_open_Popout_on_the_owner_sends_its_place_to_the_profile() => StaTestThread.Invoke(() =>
+    {
+        var stage = Launch(PlainId, "Plain");
+        var before = Defaults(stage);
+
+        stage.Main.ApplyProfileEdit(stage.Plain, Edited(stage.Plain, null, stage.At), () => true);
+        Close(stage);
+
+        Assert.Same(before.Placement, stage.Settings.Player.Placement);
+        var stored = stage.Settings.Profiles.Single(p => p.Name == "Plain").Bounds;
+        Assert.NotNull(stored);
+        Assert.NotSame(stage.At, stored);                           // the place it closed at
+    });
+
+    [Fact]
+    public void Opening_the_owner_again_after_it_dropped_its_window_returns_to_the_default() =>
+        StaTestThread.Invoke(() =>
+        {
+            var stage = Launch(OwnId, "Own");
+            var defaultPlace = stage.Settings.Player.Placement;
+            var edited = Edited(stage.Own, stage.Own.Topmost, null);
+            stage.Main.ApplyProfileEdit(stage.Own, edited, () => true);
+
+            Open(stage, edited);
+
+            Assert.Same(defaultPlace, stage.Main.LastPopoutMoveForTests);
+            Assert.Same(defaultPlace, stage.Settings.Player.Placement);
+        });
+
     [Theory]
     [InlineData("Own")]
     [InlineData("Plain")]

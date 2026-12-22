@@ -79,8 +79,7 @@ public partial class MainWindow : Window
     private PlayerWindow? _player;
     // The profile the open Popout was opened for, or null. Its pin and place go back there when the
     // Popout closes or changes hands (spec 17). Empty once that profile is deleted.
-    private string? _popoutOwner;
-    private bool _deletedOwnerHadOwnWindow;
+    private PopoutOrigin _popoutOrigin;
     private bool _sourcePinSuspendedForPopout;
     private bool _sourceTopmostBeforePopout;
     private bool _sourceNavigationSuspended;
@@ -1421,35 +1420,41 @@ public partial class MainWindow : Window
                 }
             }
 
-            if (fromPopout)
+            if (!StoreSavedProfile(name, normalizedUrl, profileTopmost, profileBounds))
             {
-                StoreOpenPlayerWindow();
-                existing = ProfileService.Find(_settings, name);
-            }
-            var defaultAccent = ProfileAccentService.PickDistinctProfileAccent(_settings, EffectiveAccentColor);
-            var saved = ProfileService.CreateQuickSaveProfile(
-                existing, name, normalizedUrl, profileTopmost, defaultAccent, profileBounds);
-            var previousProfiles = _settings.Profiles;
-            var previousActiveName = _settings.ActiveProfileName;
-            _settings.Profiles = previousProfiles.ToList();
-            ProfileService.Save(_settings, saved);
-            ProfileAccentService.SetActiveProfile(_settings, saved);
-            if (!_settingsService.Save(_settings))
-            {
-                _settings.Profiles = previousProfiles;
-                _settings.ActiveProfileName = previousActiveName;
                 Prompt.ShowInfo(dialogOwner, "Save profile",
                     "PiPlay couldn't write settings.json to disk. Check folder permissions and try again.");
-                return;
             }
-            if (fromPopout) _popoutOwner = saved.Name;
-            RefreshProfiles();
-            Log.Info("Profile saved.");
         }
         finally
         {
             _savingProfile = false;
         }
+    }
+
+    /// <summary>Keep a saved profile and make it active. False when settings.json cannot be written.</summary>
+    internal bool StoreSavedProfile(string name, string url, bool? topmost, PlacementData? bounds)
+    {
+        var fromPopout = _player is not null;
+        if (fromPopout) StoreOpenPlayerWindow();
+        var defaultAccent = ProfileAccentService.PickDistinctProfileAccent(_settings, EffectiveAccentColor);
+        var saved = ProfileService.CreateQuickSaveProfile(
+            ProfileService.Find(_settings, name), name, url, topmost, defaultAccent, bounds);
+        var previousProfiles = _settings.Profiles;
+        var previousActiveName = _settings.ActiveProfileName;
+        _settings.Profiles = previousProfiles.ToList();
+        ProfileService.Save(_settings, saved);
+        ProfileAccentService.SetActiveProfile(_settings, saved);
+        if (!_settingsService.Save(_settings))
+        {
+            _settings.Profiles = previousProfiles;
+            _settings.ActiveProfileName = previousActiveName;
+            return false;
+        }
+        if (fromPopout) _popoutOrigin = _popoutOrigin.Adopt(saved);
+        RefreshProfiles();
+        Log.Info("Profile saved.");
+        return true;
     }
 
     private void EditProfile(Profile original, Window dialogOwner)
@@ -1479,14 +1484,19 @@ public partial class MainWindow : Window
             Bounds = edited.Value.Bounds,
         };
 
-        var wasOwner = IsPopoutOwner(original.Name);
+        // A rename that collides is a different situation from a quick-save over the same name, so
+        // this says what happened, not what the user typed.
+        ApplyProfileEdit(original, updated, () => Prompt.AskConfirm(dialogOwner, "Replace profile?",
+            "A profile with this name already exists. Replace it?", "Replace"));
+    }
+
+    internal void ApplyProfileEdit(Profile original, Profile updated, Func<bool> mayReplace)
+    {
+        var wasOwner = _popoutOrigin.Is(original.Name);
         var outcome = ProfileService.Update(_settings, original.Name, updated);
         if (outcome == ProfileUpdateOutcome.NameConflict)
         {
-            // A rename that collides is a different situation from a quick-save over the same name
-            // It says what happened, not what the user typed.
-            if (!Prompt.AskConfirm(dialogOwner, "Replace profile?",
-                    "A profile with this name already exists. Replace it?", "Replace"))
+            if (!mayReplace())
             {
                 ApplyResolvedAccent();
                 return;
@@ -1503,7 +1513,7 @@ public partial class MainWindow : Window
         }
 
         ProfileAccentService.RenameActiveProfileIfMatches(_settings, original.Name, updated.Name);
-        if (wasOwner) _popoutOwner = updated.Name;
+        if (wasOwner) _popoutOrigin = _popoutOrigin.Adopt(updated);
 
         _settingsService.Save(_settings);
         RefreshProfiles();
@@ -1530,7 +1540,7 @@ public partial class MainWindow : Window
         NavigateInternal(url, playable ? target : null);
     }
 
-    private void DeleteProfile(Profile profile)
+    internal void DeleteProfile(Profile profile)
     {
         ForgetPopoutOwner(profile.Name);
         ProfileService.Remove(_settings, profile.Name);
@@ -2535,36 +2545,36 @@ public partial class MainWindow : Window
     internal (bool Topmost, PlacementData? Placement) ResolveLaunchWindow(string? videoId, string? playlistId)
     {
         var active = ActiveProfile;
-        _popoutOwner = ProfileService.MatchesTarget(active, videoId, playlistId) ? active!.Name : null;
+        _popoutOrigin = PopoutOrigin.From(
+            ProfileService.MatchesTarget(active, videoId, playlistId) ? active : null);
         return ProfileService.ResolveLaunchOverrides(active, videoId, _settings.Player, playlistId);
     }
 
     /// <summary>
     /// Another profile takes the open Popout over. The previous owner gets its window back first, then
     /// pin and place resolve as for a fresh launch. The place is null when the Popout should not move:
-    /// it moves to a profile's own window, or back to the default one when it was in another's. Moving
+    /// it moves to a profile's own window, or back to the default one when it was in a profile's. Moving
     /// it between two profiles without their own would only undo what the user did by hand, Expand
     /// included.
     /// </summary>
     private (bool Topmost, PlacementData? Placement) HandPopoutTo(Profile profile, YouTubeTarget target)
     {
-        var sameOwner = IsPopoutOwner(profile.Name);
-        var leavesOwnWindow = _popoutOwner is { Length: 0 }
-            ? _deletedOwnerHadOwnWindow
-            : _popoutOwner is not null && ProfileService.Find(_settings, _popoutOwner)?.Bounds is not null;
+        var sameOwner = _popoutOrigin.Is(profile.Name);
+        var leavesOwnWindow = _popoutOrigin.OwnWindow;
         StoreOpenPlayerWindow();
 
-        _popoutOwner = profile.Name;
+        _popoutOrigin = PopoutOrigin.From(profile);
         var (topmost, placement) = ProfileService.ResolveLaunchOverrides(
             profile, target.VideoId, _settings.Player, target.PlaylistId);
-        var moves = !sameOwner && (profile.Bounds is not null || leavesOwnWindow);
+        // The owner opened again stays where it is, unless it has dropped its own window meanwhile.
+        var moves = profile.Bounds is null ? leavesOwnWindow : !sameOwner;
         return (topmost, moves ? placement : null);
     }
 
     private void StoreOpenPlayerWindow()
     {
         if (_player is null) return;
-        ProfileService.StorePopoutWindow(_settings, _popoutOwner, _player.Topmost, CaptureOpenPopoutPlace());
+        ProfileService.StorePopoutWindow(_settings, _popoutOrigin, _player.Topmost, CaptureOpenPopoutPlace());
     }
 
     private PlacementData? CaptureOpenPopoutPlace() =>
@@ -2577,15 +2587,10 @@ public partial class MainWindow : Window
     internal Func<PlacementData?>? CapturePopoutPlaceForTests { get; set; }
     internal PlacementData? LastPopoutMoveForTests { get; private set; }
 
-    private bool IsPopoutOwner(string name) =>
-        string.Equals(_popoutOwner, name, StringComparison.OrdinalIgnoreCase);
-
     /// <summary>Call before the profile goes away, so a later one with its name inherits nothing.</summary>
     private void ForgetPopoutOwner(string name)
     {
-        if (!IsPopoutOwner(name)) return;
-        _deletedOwnerHadOwnWindow = ProfileService.Find(_settings, name)?.Bounds is not null;
-        _popoutOwner = string.Empty;
+        if (_popoutOrigin.Is(name)) _popoutOrigin = _popoutOrigin with { Profile = null };
     }
 
     /// <summary>Target-scoped profile override for the independent Popout presentation field.</summary>
@@ -2710,8 +2715,8 @@ public partial class MainWindow : Window
             // Persist Popout Player window state. The Fade toggle is session-only by design:
             // nothing persists it, so a session-only FadeToggle click never strands future
             // launches with a permanently pinned top bar.
-            ProfileService.StorePopoutWindow(_settings, _popoutOwner, state.Topmost, state.Placement);
-            _popoutOwner = null;
+            ProfileService.StorePopoutWindow(_settings, _popoutOrigin, state.Topmost, state.Placement);
+            _popoutOrigin = default;
 
             // Placement/settings must survive even if source scripting fails.
             _settingsService.Save(_settings);
