@@ -8,7 +8,7 @@ namespace PiPlay.Tests;
 /// A page without a browser. It takes the place of the COM object under a real CoreWebView2, so a test
 /// decides what the page answers, and sees what PiPlay does to it.
 /// </summary>
-internal sealed class StandInPage
+internal class StandInPage
 {
     private const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
@@ -30,7 +30,7 @@ internal sealed class StandInPage
         inner.GetType().GetField("<CoreWebView2Controller>k__BackingField", Any)!.SetValue(inner, controller);
     }
 
-    private object? Core(string method, object?[] arguments)
+    protected virtual object? Core(string method, object?[] arguments)
     {
         switch (method)
         {

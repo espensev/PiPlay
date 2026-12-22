@@ -63,15 +63,15 @@ public class SourceCardTests : IDisposable
     {
         var main = Window();
         var player = Popout(FirstId, pinned, view);
+        if (view == PopoutPresentation.Focused) PopoutView.Opens(player);
 
         main.AttachPlayerForTests(player);
         Assert.Equal(["Playing in the Popout", opened], Lines(main));
 
-        foreach (var name in new[] { "PinToggle", "PresentationToggle" })
-        {
-            var toggle = (ToggleButton)player.FindName(name);
-            toggle.IsChecked = toggle.IsChecked != true;
-        }
+        var pin = (ToggleButton)player.FindName("PinToggle");
+        pin.IsChecked = pin.IsChecked != true;
+        PopoutView.Press(player);
+        if (view == PopoutPresentation.Standard) PopoutView.Opens(player);
         Assert.Equal(["Playing in the Popout", after], Lines(main));
     });
 
@@ -90,7 +90,8 @@ public class SourceCardTests : IDisposable
 
         closed.SetStageTitle("First video again");
         ((ToggleButton)closed.FindName("PinToggle")).IsChecked = true;
-        ((ToggleButton)closed.FindName("PresentationToggle")).IsChecked = true;
+        PopoutView.Press(closed);
+        PopoutView.Opens(closed);
         closed.TryRetargetForNewWindow(Watch(FirstId));
 
         Assert.Equal(["Playing in the Popout", "Second video", "Standard"], Lines(main));

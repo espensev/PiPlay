@@ -11,7 +11,9 @@ internal sealed class PlayerSurfaceDragBridge : IDisposable
 {
     private readonly CoreWebView2 _core;
     private readonly string _nonce;
+    private readonly string _script;
     private ulong? _activeNavigationId;
+    private bool _navigating;
     private int _documentGeneration;
     private string? _pendingDocumentToken;
     private string? _activeDocumentToken;
@@ -22,28 +24,36 @@ internal sealed class PlayerSurfaceDragBridge : IDisposable
 
     internal event EventHandler? DragRequested;
     internal event Action<bool>? AvailabilityChanged;
+    /// <summary>The document that has loaded does not take the drag script.</summary>
+    internal event Action? Refused;
 
-    private PlayerSurfaceDragBridge(CoreWebView2 core)
+    private PlayerSurfaceDragBridge(
+        CoreWebView2 core, double horizontalThresholdDip, double verticalThresholdDip, ulong? runningNavigation)
     {
         _core = core;
         _nonce = Guid.NewGuid().ToString("N");
+        _script = YouTubeDomBridge.BuildPassiveSurfaceDragScript(_nonce, horizontalThresholdDip, verticalThresholdDip);
+        _activeNavigationId = runningNavigation;
+        _navigating = runningNavigation is not null;
+        _pendingDocumentToken = Guid.NewGuid().ToString("N");
         _core.WebMessageReceived += Core_WebMessageReceived;
         _core.NavigationStarting += Core_NavigationStarting;
         _core.NavigationCompleted += Core_NavigationCompleted;
     }
 
+    /// <param name="runningNavigation">The navigation under way, whose start this bridge has not heard.</param>
     internal static async Task<PlayerSurfaceDragBridge> CreateAsync(
         CoreWebView2 core,
         double horizontalThresholdDip,
-        double verticalThresholdDip)
+        double verticalThresholdDip,
+        ulong? runningNavigation = null)
     {
-        var bridge = new PlayerSurfaceDragBridge(core);
+        var bridge = new PlayerSurfaceDragBridge(
+            core, horizontalThresholdDip, verticalThresholdDip, runningNavigation);
         try
         {
-            var script = YouTubeDomBridge.BuildPassiveSurfaceDragScript(
-                bridge._nonce, horizontalThresholdDip, verticalThresholdDip);
             // Await registration before navigating so the script is present when that document is created.
-            bridge._scriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
+            bridge._scriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(bridge._script);
             return bridge;
         }
         catch
@@ -62,6 +72,7 @@ internal sealed class PlayerSurfaceDragBridge : IDisposable
         if (_disposed || e.Cancel) return;
         _documentGeneration++;
         _activeNavigationId = e.NavigationId;
+        _navigating = true;
         _activeDocumentToken = null;
         _pendingDocumentToken = Guid.NewGuid().ToString("N");
         SetAvailability(false);
@@ -70,10 +81,19 @@ internal sealed class PlayerSurfaceDragBridge : IDisposable
     private void Core_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
         if (_disposed || _activeNavigationId != e.NavigationId) return;
+        _navigating = false;
         _ = AuthorizeCompletedDocumentAsync(e.NavigationId, e.IsSuccess);
     }
 
-    private async Task AuthorizeCompletedDocumentAsync(ulong navigationId, bool succeeded)
+    /// <summary>Make dragging work in the loaded document, if it does not yet.</summary>
+    internal async Task AuthorizeLiveDocumentAsync()
+    {
+        if (_disposed || _navigating || _available) return;
+        _pendingDocumentToken = Guid.NewGuid().ToString("N");
+        await AuthorizeCompletedDocumentAsync(_activeNavigationId, succeeded: true);
+    }
+
+    private async Task AuthorizeCompletedDocumentAsync(ulong? navigationId, bool succeeded)
     {
         var generation = _documentGeneration;
         var token = _pendingDocumentToken;
@@ -85,14 +105,16 @@ internal sealed class PlayerSurfaceDragBridge : IDisposable
 
         try
         {
+            // A document older than this bridge does not have the script; in any other it does nothing.
+            await _core.ExecuteScriptAsync(_script);
+            if (!IsDocumentCurrent(navigationId, generation, token)) return;
             var result = await _core.ExecuteScriptAsync(
                 YouTubeDomBridge.BuildPassiveSurfaceDocumentTokenScript(token));
             if (!IsDocumentCurrent(navigationId, generation, token)) return;
 
             if (!IsCurrentTrustedDocument() || !ScriptReturnedTrue(result))
             {
-                RevokeCurrentDocument();
-                LogConfigurationFailureOnce(null);
+                Refuse(null);
                 return;
             }
 
@@ -103,12 +125,11 @@ internal sealed class PlayerSurfaceDragBridge : IDisposable
         catch (Exception ex)
         {
             if (!IsDocumentCurrent(navigationId, generation, token)) return;
-            RevokeCurrentDocument();
-            LogConfigurationFailureOnce(ex);
+            Refuse(ex);
         }
     }
 
-    private bool IsDocumentCurrent(ulong navigationId, int generation, string? token) =>
+    private bool IsDocumentCurrent(ulong? navigationId, int generation, string? token) =>
         !_disposed
         && _activeNavigationId == navigationId
         && _documentGeneration == generation
@@ -129,6 +150,13 @@ internal sealed class PlayerSurfaceDragBridge : IDisposable
         _activeDocumentToken = null;
         _pendingDocumentToken = null;
         SetAvailability(false);
+    }
+
+    private void Refuse(Exception? exception)
+    {
+        RevokeCurrentDocument();
+        LogConfigurationFailureOnce(exception);
+        Refused?.Invoke();
     }
 
     private void SetAvailability(bool available)

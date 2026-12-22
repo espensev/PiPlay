@@ -2424,12 +2424,14 @@ public class WpfRuntimeTests : IDisposable
                 defaultHeight: 540,
                 presentation: PopoutPresentation.Focused);
 
-            Assert.Equal(PopoutPresentation.Focused, focused.PresentationForTests);
+            Assert.Equal(PopoutPresentation.Focused, focused.AskedViewForTests);
+            Assert.Equal(PopoutPresentation.Standard, focused.Presentation);
             Assert.False(focused.IsFocusedSurfaceActiveForTests);
             Assert.False(focused.IsChromeStripCollapsedForTests); // failure-safe until page overlay exists
 
             focused.ApplyFocusedSurfaceActiveForTests(true);
 
+            Assert.Equal(PopoutPresentation.Focused, focused.Presentation);
             Assert.True(focused.IsFocusedSurfaceActiveForTests);
             Assert.True(focused.IsChromeStripCollapsedForTests);
             Assert.False(focused.IsChromeStripHitTestVisibleForTests);
@@ -2442,7 +2444,7 @@ public class WpfRuntimeTests : IDisposable
             Assert.False(focused.IsFocusedSurfaceActiveForTests);
             Assert.False(focused.IsChromeStripCollapsedForTests); // every navigation restores recovery chrome
 
-            Assert.Equal(PopoutPresentation.Standard, NewPlayer().PresentationForTests);
+            Assert.Equal(PopoutPresentation.Standard, NewPlayer().AskedViewForTests);
         });
 
     [Fact]

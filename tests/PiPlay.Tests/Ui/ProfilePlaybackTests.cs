@@ -84,7 +84,7 @@ public class ProfilePlaybackTests
     public void Retarget_should_use_the_global_presentation_when_unset() => StaTestThread.Invoke(() =>
     {
         var (_, player) = Open(new Profile { Name = "Default", Url = Watch(SecondId) });
-        Assert.Equal(PopoutPresentation.Standard, player.PresentationForTests);
+        Assert.Equal(PopoutPresentation.Standard, player.AskedViewForTests);
     });
 
     [Fact]

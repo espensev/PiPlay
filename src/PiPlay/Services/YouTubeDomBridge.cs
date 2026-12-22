@@ -834,9 +834,15 @@ public static class YouTubeDomBridge
     postSurfaceState(false);
   }
 
+  // YouTube's page may refuse a part of this. Half a surface must not replace the native strip.
   function install() {
     mutationQueued = false;
     if (!enabled) return;
+    try { show(); }
+    catch (_) { deactivateSurface(); }
+  }
+
+  function show() {
     if (!document.documentElement || !document.body) return;
     ensureStyle();
     const player = playerElement();
@@ -867,6 +873,11 @@ public static class YouTubeDomBridge
     watchTitle();
     updateControls();
     postSurfaceState(true);
+  }
+
+  function isWhole() {
+    return isWatchPage() && !!root && root.isConnected && !root.hidden &&
+      document.documentElement.classList.contains(ACTIVE_CLASS) && !!document.getElementById(STYLE_ID);
   }
 
   function queueInstall() {
@@ -911,6 +922,12 @@ public static class YouTubeDomBridge
     reportState() {
       postSurfaceState(!!(isWatchPage() && root && !root.hidden &&
         document.documentElement.classList.contains(ACTIVE_CLASS)));
+    },
+    // A state message is lost when YouTube changes the address at that moment, so the host also asks.
+    isShown(token) {
+      if (!enabled || !documentToken || token !== documentToken) return false;
+      if (!isWhole()) install();
+      return isWhole();
     },
     activate() {
       enabled = true;
@@ -968,6 +985,18 @@ public static class YouTubeDomBridge
   return true;
 })()
 """;
+
+    /// <summary>Ask whether the Focused surface is still whole in the document that holds this token.</summary>
+    internal static string BuildPlayerFirstShownScript(string token)
+    {
+        var tokenJson = JsonSerializer.Serialize(token);
+        return $$"""
+(() => {
+  const surface = window.__piplayFocusedSurface;
+  return !!surface && typeof surface.isShown === "function" && surface.isShown({{tokenJson}}) === true;
+})()
+""";
+    }
 
     /// <summary>Withdraw the Focused surface on an already-loaded watch document (live switch back to Standard).</summary>
     internal static string BuildDeactivatePlayerFirstSurfaceScript() =>

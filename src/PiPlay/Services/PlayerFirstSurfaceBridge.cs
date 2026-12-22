@@ -174,12 +174,15 @@ internal sealed class PlayerFirstSurfaceAppearancePump : IDisposable
 /// </summary>
 internal sealed class PlayerFirstSurfaceBridge : IDisposable
 {
+    // The page's thread is busy at times; a page that says nothing for this long shows nothing either.
+    private static readonly TimeSpan AnswerDeadline = TimeSpan.FromSeconds(5);
+
     private readonly CoreWebView2 _core;
     private readonly string _nonce;
     private readonly PlayerFirstSurfaceAppearancePump _appearancePump;
     private PlayerFirstSurfaceAppearance _latestAppearance;
-    private bool _enabled = true;
     private bool _navigating;
+    private bool _asking;
     private ulong? _activeNavigationId;
     private int _documentGeneration;
     private string? _pendingDocumentToken;
@@ -190,9 +193,17 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
 
     internal event EventHandler<string>? ActionRequested;
     internal event Action<bool>? ActiveChanged;
+    /// <summary>The document that has loaded does not take the Focused controls.</summary>
+    internal event Action? Refused;
 
-    private PlayerFirstSurfaceBridge(CoreWebView2 core, PlayerFirstSurfaceAppearance appearance)
+    /// <summary>Whether the next document gets the Focused controls once it has loaded.</summary>
+    internal bool OpensOnNextPage { get; set; } = true;
+
+    private PlayerFirstSurfaceBridge(
+        CoreWebView2 core, PlayerFirstSurfaceAppearance appearance, ulong? runningNavigation)
     {
+        _activeNavigationId = runningNavigation;
+        _navigating = runningNavigation is not null;
         _core = core;
         _nonce = Guid.NewGuid().ToString("N");
         _latestAppearance = appearance;
@@ -205,18 +216,16 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
         _core.NavigationCompleted += Core_NavigationCompleted;
     }
 
+    /// <param name="runningNavigation">The navigation under way, whose start this bridge has not heard.</param>
     internal static async Task<PlayerFirstSurfaceBridge> CreateAsync(
-        CoreWebView2 core, PlayerFirstSurfaceAppearance appearance)
+        CoreWebView2 core, PlayerFirstSurfaceAppearance appearance, ulong? runningNavigation = null)
     {
-        var bridge = new PlayerFirstSurfaceBridge(core, appearance);
+        var bridge = new PlayerFirstSurfaceBridge(core, appearance, runningNavigation);
         try
         {
-            var script = YouTubeDomBridge.BuildPlayerFirstSurfaceScript(
-                bridge._nonce, appearance.AccentColor, appearance.FadeEnabled,
-                appearance.FadeDelayMs, appearance.Topmost, appearance.Maximized, appearance.PageSaved);
             // Registration must finish before navigation so Focused layout is present for the
             // first watch document, not merely later SPA transitions.
-            bridge._scriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
+            bridge._scriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(bridge.SurfaceScript());
             return bridge;
         }
         catch
@@ -233,18 +242,42 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
         _appearancePump.Enqueue(_latestAppearance);
     }
 
+    private string SurfaceScript() => YouTubeDomBridge.BuildPlayerFirstSurfaceScript(
+        _nonce, _latestAppearance.AccentColor, _latestAppearance.FadeEnabled, _latestAppearance.FadeDelayMs,
+        _latestAppearance.Topmost, _latestAppearance.Maximized, _latestAppearance.PageSaved);
+
+    /// <summary>Open the Focused controls in the loaded document. One that still loads gets them once it has.</summary>
     internal async Task ActivateLiveDocumentAsync()
     {
         if (_disposed) return;
-        _enabled = true;
+        OpensOnNextPage = true;
         if (_navigating || !IsCurrentTrustedDocument()) return;
-        await AuthorizeCompletedDocumentAsync(_activeNavigationId, true, installInCurrentDocument: true);
+        await AuthorizeCompletedDocumentAsync(_activeNavigationId, true);
+    }
+
+    /// <summary>
+    /// Ask the page itself whether the Focused controls are there. Null when it has none to show yet, or
+    /// when another document or a newer try took over meanwhile.
+    /// </summary>
+    internal async Task<bool?> IsShownAsync()
+    {
+        if (_disposed || _navigating || _asking || _activeDocumentToken is not { } token) return null;
+        _asking = true;
+        string? answer = null;
+        try
+        {
+            answer = await _core.ExecuteScriptAsync(YouTubeDomBridge.BuildPlayerFirstShownScript(token))
+                .WaitAsync(AnswerDeadline);
+        }
+        catch { /* a page that cannot answer shows no controls */ }
+        finally { _asking = false; }
+        return _activeDocumentToken == token ? ScriptReturnedTrue(answer) : null;
     }
 
     internal async Task DeactivateLiveDocumentAsync()
     {
         if (_disposed) return;
-        _enabled = false;
+        OpensOnNextPage = false;
         _documentGeneration++;
         _appearancePump.NavigationStarting();
         _activeDocumentToken = null;
@@ -283,10 +316,10 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
     {
         if (_disposed || _activeNavigationId != e.NavigationId) return;
         _navigating = false;
-        if (_enabled) _ = AuthorizeCompletedDocumentAsync(e.NavigationId, e.IsSuccess);
+        if (OpensOnNextPage) _ = AuthorizeCompletedDocumentAsync(e.NavigationId, e.IsSuccess);
     }
 
-    private async Task AuthorizeCompletedDocumentAsync(ulong? navigationId, bool succeeded, bool installInCurrentDocument = false)
+    private async Task AuthorizeCompletedDocumentAsync(ulong? navigationId, bool succeeded)
     {
         var generation = _documentGeneration;
         var token = _pendingDocumentToken = Guid.NewGuid().ToString("N");
@@ -299,21 +332,15 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
 
         try
         {
-            if (installInCurrentDocument)
-            {
-                var script = YouTubeDomBridge.BuildPlayerFirstSurfaceScript(_nonce,
-                    _latestAppearance.AccentColor, _latestAppearance.FadeEnabled, _latestAppearance.FadeDelayMs,
-                    _latestAppearance.Topmost, _latestAppearance.Maximized, _latestAppearance.PageSaved);
-                await _core.ExecuteScriptAsync(script);
-                if (!IsDocumentCurrent(navigationId, generation, token) || !IsCurrentTrustedDocument()) return;
-            }
+            // A document older than this bridge does not have the script; in any other it does nothing.
+            await _core.ExecuteScriptAsync(SurfaceScript());
+            if (!IsDocumentCurrent(navigationId, generation, token) || !IsCurrentTrustedDocument()) return;
             var authorizationResult = await _core.ExecuteScriptAsync(
                 YouTubeDomBridge.BuildPlayerFirstDocumentTokenScript(token));
             if (!IsDocumentCurrent(navigationId, generation, token)) return;
             if (!IsCurrentTrustedDocument() || !ScriptReturnedTrue(authorizationResult))
             {
-                RevokeCurrentDocument();
-                LogDocumentConfigurationFailureOnce(null);
+                Refuse(null);
                 return;
             }
 
@@ -325,8 +352,7 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
             if (!IsDocumentCurrent(navigationId, generation, token)) return;
             if (!IsCurrentTrustedDocument() || !ScriptReturnedTrue(stateResult))
             {
-                RevokeCurrentDocument();
-                LogDocumentConfigurationFailureOnce(null);
+                Refuse(null);
                 return;
             }
 
@@ -338,8 +364,7 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
             if (!IsDocumentCurrent(navigationId, generation, token)) return;
             // If authorization itself failed, revoke the capability. If only the state request
             // failed, revocation is still the conservative choice and recovery chrome stays live.
-            RevokeCurrentDocument();
-            LogDocumentConfigurationFailureOnce(ex);
+            Refuse(ex);
         }
     }
 
@@ -364,6 +389,13 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
         _activeDocumentToken = null;
         _pendingDocumentToken = null;
         _appearancePump.NavigationCompleted(succeeded: false);
+    }
+
+    private void Refuse(Exception? exception)
+    {
+        RevokeCurrentDocument();
+        LogDocumentConfigurationFailureOnce(exception);
+        Refused?.Invoke();
     }
 
     private void LogDocumentConfigurationFailureOnce(Exception? exception)
