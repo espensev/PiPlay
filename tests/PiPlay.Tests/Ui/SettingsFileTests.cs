@@ -1,4 +1,5 @@
 using System.IO;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
@@ -30,6 +31,32 @@ public class SettingsFileTests
         using var held = new FileStream(AppPaths.SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None);
         return new SettingsService().Load();
     }
+
+    [Theory]
+    [InlineData(MessageBoxResult.Cancel)]
+    [InlineData(MessageBoxResult.Continue)]
+    [InlineData(MessageBoxResult.TryAgain)]
+    public void PiPlay_starts_as_the_answer_to_its_question_says(MessageBoxResult answer) => StaTestThread.Invoke(() =>
+    {
+        var before = Seed();
+        var held = new FileStream(AppPaths.SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None);
+        var asked = 0;
+
+        var window = App.CreateMainWindow(new SettingsService { StartPatience = TimeSpan.Zero }, [], () =>
+        {
+            asked++;
+            if (answer == MessageBoxResult.TryAgain) held.Dispose();
+            return answer;
+        });
+
+        held.Dispose();
+        Assert.Equal(1, asked);
+        Assert.Equal(answer == MessageBoxResult.Cancel, window is null);
+        if (window is not null)
+            Assert.Equal(answer == MessageBoxResult.TryAgain, ((ToggleButton)window.FindName("AutoToggle")).IsChecked);
+        window?.Close();
+        if (answer != MessageBoxResult.TryAgain) Assert.Equal(before, File.ReadAllBytes(AppPaths.SettingsFile));
+    });
 
     [Fact]
     public void Closing_PiPlay_leaves_a_file_it_could_not_read_as_it_was() => StaTestThread.Invoke(() =>
@@ -90,6 +117,88 @@ public class SettingsFileTests
 
         Assert.Equal([SettingsService.NotSavedThisSession], said);
         Assert.Equal(restored, File.ReadAllBytes(AppPaths.SettingsFile));
+    });
+
+    [Theory]
+    [InlineData("Auto")]
+    [InlineData("open a profile")]
+    [InlineData("open none")]
+    [InlineData("close the Popout")]
+    public void Whatever_saves_without_a_dialog_says_that_nothing_is_saved(string what) => StaTestThread.Invoke(() =>
+    {
+        Seed();
+        var settings = new SettingsService().Load();
+        var window = new MainWindow(settings);
+        var said = new List<string>();
+        window.WarnNotSaved = (_, why) => said.Add(why);
+        var popout = what == "close the Popout" ? new PlayerWindow(null!, Page, false, null, 960, 540) : null;
+        if (popout is not null) window.HostPlayerForTests(popout);
+        File.AppendAllText(AppPaths.SettingsFile, "\n");   // somebody's edit
+        var edited = File.ReadAllBytes(AppPaths.SettingsFile);
+
+        if (what == "Auto") Press(window, "AutoToggle");
+        if (what == "open a profile") window.OpenProfile(settings.Profiles[0]);
+        if (what == "open none") window.OpenProfile(null);
+        popout?.Close();
+        window.Dispatcher.Invoke(static () => { }, DispatcherPriority.ApplicationIdle);
+
+        Assert.Equal([SettingsService.NotSavedThisSession], said);
+        window.Close();
+        Assert.Equal(edited, File.ReadAllBytes(AppPaths.SettingsFile));
+    });
+
+    [Theory]
+    [InlineData("emptied")]
+    [InlineData("cut off")]
+    [InlineData("edited by hand, a comma missing")]
+    [InlineData("changed, and deleted once PiPlay had said so")]
+    public void The_profiles_survive_whatever_spoils_the_file_while_PiPlay_runs(string how) => StaTestThread.Invoke(() =>
+    {
+        var whole = System.Text.Encoding.UTF8.GetString(Seed());
+        var window = new MainWindow(new SettingsService().Load());
+        var said = new List<string>();
+        window.WarnNotSaved = (_, why) => said.Add(why);
+        var changed = how.StartsWith("changed", StringComparison.Ordinal);
+        File.WriteAllText(AppPaths.SettingsFile, how switch
+        {
+            "emptied" => "",
+            "cut off" => whole[..60],
+            "edited by hand, a comma missing" => whole.Remove(whole.IndexOf(','), 1),
+            _ => whole + "\n",
+        });
+
+        Press(window, "PinToggle");
+        Assert.Equal(changed ? [SettingsService.NotSavedThisSession] : [], said);
+        if (changed) File.Delete(AppPaths.SettingsFile);
+        window.Close();
+
+        var next = new SettingsService().LoadForStart(() => throw new InvalidOperationException("The user was asked."))!;
+        Assert.Equal("Saved", Assert.Single(next.Profiles).Name);
+        Assert.True(next.MainWindow.Topmost);
+    });
+
+    [Fact]
+    public void PiPlay_says_it_anew_when_it_happens_anew() => StaTestThread.Invoke(() =>
+    {
+        Seed();
+        var window = new MainWindow();
+        var said = new List<string>();
+        window.WarnNotSaved = (_, why) => said.Add(why);
+        void Change()
+        {
+            File.AppendAllText(AppPaths.SettingsFile, "\n");
+            Press(window, "PinToggle");
+        }
+        Change();
+        Assert.Single(said);
+
+        File.Delete(AppPaths.SettingsFile);
+        Press(window, "PinToggle");
+        Assert.True(File.Exists(AppPaths.SettingsFile));   // PiPlay saves again
+        Change();
+
+        Assert.Equal([SettingsService.NotSavedThisSession, SettingsService.NotSavedThisSession], said);
+        window.Close();
     });
 
     [Fact]
