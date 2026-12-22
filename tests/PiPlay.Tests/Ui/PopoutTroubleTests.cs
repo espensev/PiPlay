@@ -344,6 +344,7 @@ public class PopoutTroubleTests
     public void A_page_that_hangs_is_told_until_it_answers_again() => Run(p =>
     {
         const string hangs = "The page does not respond.";
+        p.Press();
         p.Browser.Hang();
         p.After(60_000);   // WebView2 has said it once
         Tells(p, hangs, "Bring video back");
@@ -359,7 +360,7 @@ public class PopoutTroubleTests
         p.Browser.IsBusy = false;
         p.Browser.ShowContent();
         p.Browser.Finish();
-        p.EndsIn(Standard);
+        p.EndsIn(Focused);
 
         p.Browser.Hang();
         ComesBackAtOnce(p, byLine: true);
