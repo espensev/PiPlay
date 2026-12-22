@@ -613,6 +613,15 @@ internal static class Program
                     width: 760, height: 480)));
             }
         }
+        foreach (var theme in Themes)
+        {
+            var name = $"M26-main-{theme}-760-notice";
+            list.Add((name, () => MainShot(name, Settings(themeId: theme), width: 760, height: 480, prepare: w =>
+            {
+                w.ApplySourceToolbarLayout(760);
+                w.ShowSourceNotice(MainWindow.ProfileDidNotPopOut);
+            })));
+        }
         list.Add(("M17-main-minimal-active-amber", () => MainShot("M17-main-minimal-active-amber",
             Settings(themeId: "minimal", profiles: SampleProfiles(), activeProfile: "Ambient playlist"))));
         list.Add(("M18-main-softglass-active-green", () => MainShot("M18-main-softglass-active-green",

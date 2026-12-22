@@ -149,7 +149,7 @@ internal static class ProfileDialogs
             var name = nameBox.Text.Trim();
             if (name.Length == 0)
             {
-                Show(nameError, "Enter a profile name.");
+                Prompt.ShowLive(nameError, "Enter a profile name.");
                 nameBox.Focus();
                 return;
             }
@@ -331,7 +331,7 @@ internal static class ProfileDialogs
             var name = nameBox.Text.Trim();
             if (name.Length == 0)
             {
-                Show(nameError, "Enter a profile name.");
+                Prompt.ShowLive(nameError, "Enter a profile name.");
                 nameBox.Focus();
                 return;
             }
@@ -343,7 +343,7 @@ internal static class ProfileDialogs
                 if (!ProfilePage.IsSavable(urlBox.Text) ||
                     !YouTubeUrlHelper.IsSupportedProfileUrl(urlBox.Text, out url))
                 {
-                    Show(urlError, "Enter a supported YouTube URL.");
+                    Prompt.ShowLive(urlError, "Enter a supported YouTube URL.");
                     urlBox.Focus();
                     return;
                 }
@@ -420,12 +420,6 @@ internal static class ProfileDialogs
         AutomationProperties.SetName(box, automationName);
         body.Children.Add(box);
         return box;
-    }
-
-    private static void Show(TextBlock error, string message)
-    {
-        error.Text = message;
-        error.Visibility = Visibility.Visible;
     }
 
     /// <summary>Save and Cancel at the right; the returned slot at the left takes one more button.</summary>
