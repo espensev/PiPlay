@@ -7,6 +7,7 @@ using System.Windows.Interop;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using PiPlay.Models;
+using PiPlay.Services;
 using PiPlay.Theme;
 
 namespace PiPlay.Tests;
@@ -182,20 +183,17 @@ public class SourceAddressTests
         typeof(Window).GetMethod(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .Invoke(main, [EventArgs.Empty]);
 
-    /// <summary>Stands in for the COM object behind WebView2's report that a page has loaded.</summary>
-    private class FinishedLoad : DispatchProxy
-    {
-        protected override object? Invoke(MethodInfo? read, object?[]? args) =>
-            read!.Name == "get_IsSuccess" ? 1 : Activator.CreateInstance(read.ReturnType);
-    }
+    /// <summary>What WebView2 reports about a page on its way.</summary>
+    private static void Report<T>(MainWindow main, string handler, Func<string, object?[], object?> answer) =>
+        typeof(MainWindow).GetMethod(handler, BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(main, [null, StandIn.Under<T>(answer)]);
 
-    private static void FinishLoading(MainWindow main)
+    /// <summary>Someone sends an address with Enter, and the box keeps the keyboard.</summary>
+    private static void Send(MainWindow main, string address, HwndSource source)
     {
-        const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
-        var wrapper = typeof(CoreWebView2NavigationCompletedEventArgs);
-        var com = wrapper.Assembly.GetType("Microsoft.Web.WebView2.Core.Raw.ICoreWebView2NavigationCompletedEventArgs")!;
-        var args = Activator.CreateInstance(wrapper, hidden, null, [DispatchProxy.Create(com, typeof(FinishedLoad))], null);
-        typeof(MainWindow).GetMethod("Core_NavigationCompleted", hidden)!.Invoke(main, [null, args]);
+        Box(main).Focus();
+        Box(main).Text = address;
+        Assert.True(UiInput.Press(Box(main), Key.Enter, source));
     }
 
     [Fact]
@@ -203,13 +201,61 @@ public class SourceAddressTests
     {
         var main = Window(Video);
         using var source = Keyboarded(main);
-        Box(main).Focus();
-        Box(main).Text = "youtu.be/trackAAAA01";
-        Assert.True(UiInput.Press(Box(main), Key.Enter, source));
+        Send(main, "youtu.be/trackAAAA01", source);
 
-        FinishLoading(main);   // without a new address: the Source was there already
+        // Without a new address: the Source was there already.
+        Report<CoreWebView2NavigationCompletedEventArgs>(main, "Core_NavigationCompleted",
+            (member, _) => member == "get_IsSuccess" ? 1 : null);
 
         Assert.Equal((Video, Takes), Says(main));
+    });
+
+    [Fact]
+    public void An_address_that_opens_in_the_browser_instead_leaves_the_open_page_in_the_box() => StaTestThread.Invoke(() =>
+    {
+        const string elsewhere = "https://example.com/";
+        var main = Window(Video);
+        using var source = Keyboarded(main);
+        Send(main, elsewhere, source);
+
+        var opened = new List<string>();
+        var blocked = false;
+        var start = ExternalLinks.Start;
+        ExternalLinks.Start = opened.Add;
+        try
+        {
+            Report<CoreWebView2NavigationStartingEventArgs>(main, "Core_NavigationStarting", (member, given) =>
+            {
+                if (member == "set_Cancel") blocked = (int)given[0]! != 0;
+                return member == "get_uri" ? elsewhere : null;
+            });
+        }
+        finally
+        {
+            ExternalLinks.Start = start;
+        }
+
+        Assert.Equal((true, elsewhere), (blocked, Assert.Single(opened)));
+        Assert.Equal((Video, Takes), Says(main));
+    });
+
+    [Theory]
+    [InlineData("https://example.com/", true)]
+    [InlineData("http://example.com/", true)]
+    [InlineData("ms-settings:display", false)]
+    [InlineData("file:///example.exe", false)]
+    [InlineData(@"\\example\share\example.exe", false)]
+    [InlineData("javascript:alert(1)", false)]
+    [InlineData("example", false)]
+    public void Only_a_web_address_leaves_PiPlay(string address, bool opens) => StaTestThread.Invoke(() =>
+    {
+        var opened = new List<string>();
+        var start = ExternalLinks.Start;
+        ExternalLinks.Start = opened.Add;
+        try { ExternalLinks.Open(address); }
+        finally { ExternalLinks.Start = start; }
+
+        Assert.Equal(opens ? [address] : [], opened);
     });
 
     [Fact]

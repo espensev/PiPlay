@@ -6,8 +6,7 @@ namespace PiPlay.Tests;
 
 /// <summary>
 /// A page without a browser. It takes the place of the COM object under a real CoreWebView2, so a test
-/// decides what the page answers, and sees what PiPlay does to it. The COM interfaces are missing from
-/// the package's reference assembly, hence the names.
+/// decides what the page answers, and sees what PiPlay does to it.
 /// </summary>
 internal sealed class StandInPage
 {
@@ -23,8 +22,7 @@ internal sealed class StandInPage
     public void OpenIn(WebView2 control)
     {
         var core = StandIn.For("ICoreWebView2_28", Core);
-        var controller = Activator.CreateInstance(typeof(CoreWebView2Controller), Any, binder: null,
-            args: [StandIn.For("ICoreWebView2Controller", (method, _) => method == "get_CoreWebView2" ? core : null)], culture: null);
+        var controller = StandIn.Under<CoreWebView2Controller>((method, _) => method == "get_CoreWebView2" ? core : null);
         var inner = typeof(WebView2).GetField("m_webview2Base", Any)!.GetValue(control)!;
         inner.GetType().GetField("<CoreWebView2Controller>k__BackingField", Any)!.SetValue(inner, controller);
     }
@@ -46,26 +44,6 @@ internal sealed class StandInPage
                 return null;
             default:
                 return null;
-        }
-    }
-
-    private class StandIn : DispatchProxy
-    {
-        private Func<string, object?[], object?> _answer = null!;
-
-        public static object For(string comInterface, Func<string, object?[], object?> answer)
-        {
-            var type = typeof(CoreWebView2).Assembly.GetType($"Microsoft.Web.WebView2.Core.Raw.{comInterface}", throwOnError: true)!;
-            var it = (StandIn)Create(type, typeof(StandIn));
-            it._answer = answer;
-            return it;
-        }
-
-        protected override object? Invoke(MethodInfo? method, object?[]? arguments)
-        {
-            var result = _answer(method!.Name, arguments ?? []);
-            return result is null && method.ReturnType.IsValueType && method.ReturnType != typeof(void)
-                ? Activator.CreateInstance(method.ReturnType) : result;
         }
     }
 }
