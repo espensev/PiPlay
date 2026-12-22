@@ -38,6 +38,10 @@ if ($ownsDataRoot) {
     $DataRoot = Join-Path ([IO.Path]::GetTempPath()) ("PiPlayUiSmokeData-" + [Guid]::NewGuid().ToString("N"))
 }
 New-Item -ItemType Directory -Force -Path $DataRoot | Out-Null
+if ($ownsDataRoot) {
+    # An idle Popout hides its top bar, and UI Automation does not see what is hidden.
+    Set-Content -LiteralPath (Join-Path $DataRoot 'settings.json') '{ "schemaVersion": 5, "theme": { "stripAutoHide": false } }'
+}
 
 Add-Type @'
 using System;
@@ -205,6 +209,14 @@ try {
         $element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     }
 
+    # Its name says what a press does next: 'Pop out video', or 'Bring video back' while a Popout is open.
+    # It is always in sight. The Popout's own top bar is not: idle, it hides.
+    function Get-PopOutButton {
+        $button = Find-Element $inPiPlay -id 'PopOutButton' -timeoutSec 5
+        if (-not $button) { throw 'The main window lost its Pop out button.' }
+        $button
+    }
+
     function Test-Popout {
         $handOver = Start-PiPlay $VideoUrl
         try {
@@ -216,24 +228,29 @@ try {
         }
 
         $until = (Get-Date).AddSeconds(60)
-        # A Popout that opens in the Focused view has no top bar. The page's own button shows that it is there.
-        while (-not ($viewSwitch = Find-Element $inPiPlay -id 'PresentationToggle' -timeoutSec 1) -and
-            -not (Find-Element $inPage -name 'Switch to Standard view' -timeoutSec 0)) {
+        while (($button = Get-PopOutButton).Current.Name -eq 'Pop out video') {
             if ((Get-Date) -ge $until) { throw 'Pop out video did not open a Popout.' }
             # The button is on as soon as the address names a video. Before the page has it, a press gives a message.
             $message = Find-Element $inPiPlay -name 'OK' -timeoutSec 0
-            if ($message) { Invoke-Element $message; continue }
-            $button = Find-Element $inPiPlay -id 'PopOutButton' -timeoutSec 0
-            if ($button.Current.IsEnabled -and $button.Current.Name -eq 'Pop out video') { Invoke-Element $button }
+            if ($message) { Invoke-Element $message }
+            elseif ($button.Current.IsEnabled) { Invoke-Element $button }
+            Start-Sleep -Milliseconds 300
+        }
+
+        # A Popout that opens in the Focused view has no top bar once the page shows its own buttons.
+        $viewSwitch = Find-Element $inPiPlay -id 'PresentationToggle' -timeoutSec 3
+        if ($viewSwitch) {
+            try {
+                $view = $viewSwitch.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+                if ($view.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::Off) { $view.Toggle() }
+            }
+            catch [System.Windows.Automation.ElementNotAvailableException] { $viewSwitch = $null }
         }
         Write-Host 'OK  Pop out video opens the Popout' -ForegroundColor Green
 
-        if ($viewSwitch) {
-            $view = $viewSwitch.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
-            if ($view.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::Off) { $view.Toggle() }
-        }
         $back = Find-Element $inPage -name 'Switch to Standard view' -timeoutSec 30
         Assert-NoNewRefusal $earlierRefusals
+        if (-not $back -and -not $viewSwitch) { throw 'The Popout hid its top bar before its view could be switched. Run this without -DataRoot.' }
         if (-not $back) { throw 'The Focused view did not show its buttons.' }
         Write-Host 'OK  Focused view shows its buttons' -ForegroundColor Green
 
@@ -241,9 +258,9 @@ try {
         if (-not (Find-Element $inPiPlay -name 'Switch to Focused view' -timeoutSec 10)) { throw 'The Standard view did not come back.' }
         Write-Host 'OK  Standard view comes back' -ForegroundColor Green
 
-        Invoke-Element (Find-Element $inPiPlay -id 'PopOutButton' -timeoutSec 5)
+        Invoke-Element (Get-PopOutButton)
         $until = (Get-Date).AddSeconds(15)
-        while (Find-Element $inPiPlay -id 'PresentationToggle' -timeoutSec 0) {
+        while ((Get-PopOutButton).Current.Name -ne 'Pop out video') {
             if ((Get-Date) -ge $until) { throw 'Bring video back did not close the Popout.' }
             Start-Sleep -Milliseconds 300
         }

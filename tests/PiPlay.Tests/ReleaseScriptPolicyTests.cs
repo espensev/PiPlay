@@ -310,7 +310,10 @@ public class ReleaseScriptPolicyTests
     {
         var script = Script("scripts/Test-UiSmoke.ps1");
 
-        Assert.Contains("-not (Find-Element $inPage -name 'Switch to Standard view' -timeoutSec 0)", script);
+        // The main window tells whether a Popout is open. The Popout's own bar can be hidden.
+        Assert.Contains("while (($button = Get-PopOutButton).Current.Name -eq 'Pop out video')", script);
+        Assert.Contains("while ((Get-PopOutButton).Current.Name -ne 'Pop out video')", script);
+        Assert.Contains("\"stripAutoHide\": false", script);
         Assert.Contains("if ($view.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::Off) { $view.Toggle() }", script);
         Assert.Contains("if (-not $handOver.HasExited) { $handOver.Kill($true)", script);
     }
