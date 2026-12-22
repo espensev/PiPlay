@@ -19,11 +19,12 @@ internal static class IntensitySweep
     private const string DarkAccent = "#4A1230";
 
     private const double MainWidth = 900, MainHeight = 420;
-    private const double PopoutWidth = 480, PopoutHeight = 110;
+    private const double PopoutWidth = 480, PopoutHeight = 160;
 
-    // The dark background of a YouTube page, and a video of medium brightness, to judge the colors beside.
+    // The dark background of a YouTube page, and a night and a day scene, to judge the colors beside.
     private static readonly Brush YouTubePage = new SolidColorBrush(Color.FromRgb(0x0F, 0x0F, 0x0F));
-    private static readonly Brush Video = new SolidColorBrush(Color.FromRgb(0x5A, 0x5A, 0x5A));
+    private static readonly Brush DarkVideo = Scene("#0B0E16", "#1C2536", "#0E100D", "#17130E");
+    private static readonly Brush BrightVideo = Scene("#B9DCF5", "#F6F9FA", "#86AE63", "#DDD5B2");
 
     // Sheet geometry in pixels. The sheet stays below 2000 wide, so it can be read as one picture.
     private const int Gutter = 92, CellWidth = 372, Gap = 6, HeaderHeight = 40;
@@ -37,8 +38,9 @@ internal static class IntensitySweep
             [("title bar", new(0, 0, MainWidth, 52)), ("window frame", new(0, 60, 12, MainHeight - 72))]),
         new("popped-out", TakePoppedOut,
             [("title bar", new(0, 0, MainWidth, 52)), ("card", new(242, 150, 416, 170))]),
-        new("popout", TakePopout,
+        new("popout,\ndark video", (theme, accent, intensity) => TakePopout(theme, accent, intensity, DarkVideo),
             [("top bar", new(1, 1, PopoutWidth - 2, 37)), ("bars around the video", new(2, 50, 9, PopoutHeight - 60))]),
+        new("popout,\nbright video", (theme, accent, intensity) => TakePopout(theme, accent, intensity, BrightVideo), []),
         new("settings", TakeSettings,
             [("header", new(0, 0, 540, 78)), ("body", new(0, 80, 540, 560))]),
     ];
@@ -59,10 +61,11 @@ internal static class IntensitySweep
                 foreach (var surface in Surfaces)
                 {
                     var cells = Steps.Select(step => surface.Take(theme, hex, step)).ToArray();
+                    var name = surface.Name.Replace(",\n", "-").Replace(' ', '-');
                     for (var i = 0; i < Steps.Length; i++)
-                        Program.Write(cells[i], Path.Combine(folder, $"{theme}-{accentName}-{surface.Name}-{Steps[i]:000}.png"));
+                        Program.Write(cells[i], Path.Combine(folder, $"{theme}-{accentName}-{name}-{Steps[i]:000}.png"));
                     foreach (var (part, area) in surface.Parts)
-                        Console.WriteLine($"{theme,-10} {accentName,-5} {surface.Name + ", " + part,-34} "
+                        Console.WriteLine($"{theme,-10} {accentName,-5} {name + ", " + part,-40} "
                             + $"50 to 75: {Change(cells[2], cells[3], area)}   50 to 100: {Change(cells[2], cells[4], area)}");
                     rows.Add(($"{accentName}\n{surface.Name}", ThemeColors.ParseColor(hex), cells));
                 }
@@ -97,7 +100,14 @@ internal static class IntensitySweep
         return taken!;
     }
 
-    private static BitmapSource TakePopout(string theme, string accent, int intensity)
+    // Sky down to the horizon and the ground below it.
+    private static LinearGradientBrush Scene(string sky, string horizon, string ground, string front) => new(
+        [
+            new(ThemeColors.ParseColor(sky), 0), new(ThemeColors.ParseColor(horizon), 0.6),
+            new(ThemeColors.ParseColor(ground), 0.6), new(ThemeColors.ParseColor(front), 1),
+        ], 90);
+
+    private static BitmapSource TakePopout(string theme, string accent, int intensity, Brush video)
     {
         BitmapSource? taken = null;
         Program.PlayerShot("", PopoutWidth, PopoutHeight, Program.Settings(theme, accent, intensity), p =>
@@ -105,7 +115,7 @@ internal static class IntensitySweep
             p.SetStageTitle("Slowdown 24/7");
             ((ToggleButton)p.FindName("PinToggle")!).IsChecked = true;
         }, h => taken = Program.Capture(h.Content, h.Source.Background,
-            ((FrameworkElement)h.Source.FindName("Player")!, Video)));
+            ((FrameworkElement)h.Source.FindName("Player")!, video)));
         return taken!;
     }
 
