@@ -35,8 +35,8 @@ public sealed record PlayerState(
 
     /// <summary>
     /// The player follows a new address within a second. A name that still differs long after that is no
-    /// video before, but another version of the same one, as a song and its video on YouTube Music can
-    /// be. From then on the address counts.
+    /// video before, but another name for the same one. None was ever seen. Without this rule such a page
+    /// would have no position at all, so from then on the address counts.
     /// </summary>
     internal PlayerState Settle(string? address, TimeSpan shownFor) =>
         shownFor >= FollowsWithin && VideoIn(DocumentUrl) is { } named && named == VideoIn(address)
