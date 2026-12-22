@@ -84,8 +84,10 @@ public class SettingsDialogTransactionTests : IDisposable
             Assert.Equal(2200, ThemePreferenceResolver.FadeDelayMs(persisted.Theme));
         });
 
-    [Fact]
-    public void Settings_closed_without_Done_reverts_the_preview_and_persists_nothing() =>
+    [Theory]
+    [InlineData(false)]   // title-bar close and Esc
+    [InlineData(true)]    // the Cancel button
+    public void Settings_closed_without_Done_reverts_the_preview_and_persists_nothing(bool cancel) =>
         StaTestThread.Invoke(() =>
         {
             new SettingsService().Save(new AppSettings());   // persisted defaults are the baseline
@@ -109,7 +111,10 @@ public class SettingsDialogTransactionTests : IDisposable
                 previewedBackdrop = ((Border)w.FindName("MainBarBackdrop")!).Opacity;
                 previewedPopout = player.WindowOpacityLevelsForTests;
 
-                dialog.Close();   // dismiss without Done: the title-bar close / Esc path
+                if (cancel)
+                    ((Button)dialog.FindName("CancelButton")!).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                else
+                    dialog.Close();
             });
 
             Assert.Equal(0.48, previewedBackdrop);   // soft-glass live preview, then the 48% override
@@ -128,6 +133,63 @@ public class SettingsDialogTransactionTests : IDisposable
             // ...and so is the open Popout.
             Assert.Equal((1.0, 1.0), player.WindowOpacityLevelsForTests);
             Assert.Equal(TimeSpan.FromMilliseconds(1200), player.FadeIdleDelayForTests);
+        });
+
+    [Fact]
+    public void Settings_Done_after_trying_another_theme_keeps_the_saved_adjustments() =>
+        StaTestThread.Invoke(() =>
+        {
+            new SettingsService().Save(new AppSettings
+            {
+                Theme = new ThemeSettings
+                {
+                    ThemeId = "sharp-dark", CornerStyle = "round", FadeDelayPreset = "long",
+                    StripAutoHide = false, ActiveWindowOpacity = 0.3,
+                },
+            });
+            var w = new MainWindow();
+            new System.Windows.Interop.WindowInteropHelper(w).EnsureHandle();
+
+            OpenSettingsHidden(w, dialog =>
+            {
+                ((ToggleButton)dialog.FindName("ThemeSoftGlassPreset")!).IsChecked = true;
+                ((ToggleButton)dialog.FindName("ThemeSharpDarkPreset")!).IsChecked = true;
+                ((Button)dialog.FindName("DoneButton")!).RaiseEvent(
+                    new RoutedEventArgs(ButtonBase.ClickEvent));
+            });
+
+            var saved = new SettingsService().Load().Theme;
+            Assert.Equal("sharp-dark", saved.ThemeId);
+            Assert.Equal("round", saved.CornerStyle);
+            Assert.Equal("long", saved.FadeDelayPreset);
+            Assert.False(saved.StripAutoHide);
+            Assert.Equal(0.3, saved.ActiveWindowOpacity);
+            Assert.Null(saved.IdleWindowOpacity);
+        });
+
+    [Fact]
+    public void Trying_another_theme_leaves_inherited_values_inherited_and_carries_a_chosen_accent_back() =>
+        StaTestThread.Invoke(() =>
+        {
+            new SettingsService().Save(new AppSettings { Theme = new ThemeSettings { ThemeId = "sharp-dark" } });
+            var w = new MainWindow();
+            new System.Windows.Interop.WindowInteropHelper(w).EnsureHandle();
+
+            OpenSettingsHidden(w, dialog =>
+            {
+                ((ToggleButton)dialog.FindName("ThemeSoftGlassPreset")!).IsChecked = true;
+                ((AccentColorPicker)dialog.FindName("AccentPicker")!).SelectedColor = "#2DB57F";
+                ((ToggleButton)dialog.FindName("ThemeSharpDarkPreset")!).IsChecked = true;
+                ((Button)dialog.FindName("DoneButton")!).RaiseEvent(
+                    new RoutedEventArgs(ButtonBase.ClickEvent));
+            });
+
+            var saved = new SettingsService().Load().Theme;
+            Assert.Null(saved.StripAutoHide);
+            Assert.Null(saved.ActiveWindowOpacity);
+            Assert.Null(saved.IdleWindowOpacity);
+            // A color chosen by hand belongs to the user, not to the theme it was chosen on.
+            Assert.Equal("#2DB57F", saved.AccentColor);
         });
 
     [Fact]
