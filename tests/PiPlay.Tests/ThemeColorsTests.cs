@@ -531,7 +531,7 @@ public class ThemeColorsTests
 
     /// <summary>
     /// Accent-as-small-text token: the placeholder badge (subtle over SurfaceBase), the checked
-    /// Settings chip (subtle over the window background), the selected combo item (SurfaceRaised)
+    /// Settings chip (subtle over the window background), a raised surface (SurfaceRaised)
     /// and the "• Pinned" hint (the title tint) all need 4.5:1 from ONE derived token, at the
     /// default intensity and at full reach where the tint is deepest.
     /// </summary>
@@ -556,7 +556,7 @@ public class ThemeColorsTests
                     ("the title tint", set.ShellTint),
                     ("the placeholder badge", ThemeColors.CompositeOver(set.Subtle, surfaceBase)),
                     ("the checked chip", ThemeColors.CompositeOver(set.Subtle, appBackground)),
-                    ("the selected combo item", surfaceRaised),
+                    ("a raised surface", surfaceRaised),
                 };
                 foreach (var (name, surface) in surfaces)
                 {
@@ -566,6 +566,35 @@ public class ThemeColorsTests
                 }
             }
         }
+    }
+
+    [Theory]
+    [InlineData("sharp-dark")]
+    [InlineData("minimal")]
+    [InlineData("soft-glass")]
+    public void Secondary_text_stays_readable_on_the_subtle_tint_of_any_color(string presetId)
+    {
+        var preset = ThemeCatalog.PresetFor(presetId);
+        var full = ThemeColors.AccentProfileFor(presetId).SubtleAlpha;
+        var text = ThemeColors.ParseColor(preset.Palette.TextSecondary);
+        var surfaces = new[] { preset.Palette.AppBackground, preset.Palette.SurfaceBase }
+            .Select(ThemeColors.ParseColor).ToArray();
+        double Lowest(Color tint) => surfaces.Min(s => ThemeColors.ContrastRatio(text, ThemeColors.CompositeOver(tint, s)));
+
+        var steps = new[] { 0, 51, 102, 153, 204, 255 };
+        var grid = from r in steps from g in steps from b in steps select $"#{r:X2}{g:X2}{b:X2}";
+        foreach (var accent in grid)
+        {
+            var subtle = ThemeColors.DeriveAccentSet(accent, preset).Subtle;
+            Assert.True(Lowest(subtle) >= 4.5, $"{presetId} {accent}: {Lowest(subtle):F2}:1");
+            // Thinned only as far as needed.
+            if (subtle.A < full)
+                Assert.True(Lowest(ThemeColors.WithAlpha(subtle, (byte)(subtle.A + 1))) < 4.5, $"{presetId} {accent}");
+        }
+
+        // The offered accents are already readable, so they keep the theme's own tint.
+        foreach (var option in ThemeCatalog.AccentOptions)
+            Assert.Equal(full, ThemeColors.DeriveAccentSet(option.HexColor, preset).Subtle.A);
     }
 
     [Fact]

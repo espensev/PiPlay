@@ -138,8 +138,6 @@ public static class ThemeResourceApplier
         resources["DensityScrollbarThickness"] = density.ScrollbarThickness;
         resources["DensityButtonPadding"] = density.ButtonPadding;
         resources["DensityInputPadding"] = density.InputPadding;
-        resources["DensityMenuItemPadding"] = density.MenuItemPadding;
-        resources["DensityPresetChipPadding"] = density.PresetChipPadding;
         resources["DensityToolTipPadding"] = density.ToolTipPadding;
         resources["BorderThicknessDefault"] = density.BorderThicknessDefault;
     }

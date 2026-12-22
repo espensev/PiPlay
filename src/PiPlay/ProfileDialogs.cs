@@ -123,7 +123,7 @@ internal static class ProfileDialogs
         }
 
         SaveProfileChoice? result = null;
-        var buttons = Footer(footer, out var save);
+        var left = Footer(footer, out var save);
         if (request.UpdatableProfile is { } active)
         {
             var label = $"Update \u201C{active}\u201D instead";
@@ -141,7 +141,7 @@ internal static class ProfileDialogs
                 result = new SaveProfileChoice(true, active, null, false, false);
                 Accept(win);
             };
-            buttons.Children.Add(update);
+            left.Child = update;
         }
 
         save.Click += (_, _) =>
@@ -202,10 +202,8 @@ internal static class ProfileDialogs
         };
         // The row can hold a "Custom color" swatch, so the button says what it opens.
         AutomationProperties.SetName(customButton, "Custom color wheel");
-        var colorRow = new DockPanel();
-        DockPanel.SetDock(customButton, Dock.Right);
-        colorRow.Children.Add(customButton);
-        colorRow.Children.Add(swatches);
+        // Tab follows the order of the children, so they go in as they are drawn.
+        var colorRow = Columns(swatches, customButton);
         body.Children.Add(colorRow);
 
         var wheel = new AccentColorPicker
@@ -282,7 +280,7 @@ internal static class ProfileDialogs
         DescribeWindow();
 
         EditProfileChoice? result = null;
-        var buttons = Footer(footer, out var save);
+        var left = Footer(footer, out var save);
         // Red on the neutral button, lifted until it reads there. The color sits on the label itself:
         // the app-wide TextBlock style would repaint one set on the button.
         var deleteLabel = new TextBlock
@@ -304,7 +302,7 @@ internal static class ProfileDialogs
             result = new EditProfileChoice(null);
             Accept(win);
         };
-        buttons.Children.Add(delete);
+        left.Child = delete;
 
         // A color the wheel cannot read yet has nothing to save.
         void UpdateSave() => save.IsEnabled =
@@ -430,10 +428,9 @@ internal static class ProfileDialogs
         error.Visibility = Visibility.Visible;
     }
 
-    /// <summary>Save and Cancel at the right; what the caller adds to the result sits at the left.</summary>
-    private static DockPanel Footer(Border footer, out Button save)
+    /// <summary>Save and Cancel at the right; the returned slot at the left takes one more button.</summary>
+    private static Decorator Footer(Border footer, out Button save)
     {
-        var bar = new DockPanel();
         var cancel = new Button
         {
             Style = Find<Style>("DarkButton"), Content = "Cancel", MinWidth = 84, IsCancel = true,
@@ -446,12 +443,22 @@ internal static class ProfileDialogs
         var right = new StackPanel { Orientation = Orientation.Horizontal };
         right.Children.Add(save);
         right.Children.Add(cancel);
-        // Docked first, so a long name on the left cannot push them out.
-        DockPanel.SetDock(right, Dock.Right);
-        bar.Children.Add(right);
-        bar.LastChildFill = true;
-        footer.Child = bar;
-        return bar;
+        // The slot takes what Save and Cancel leave, so a long name in it cannot push them out.
+        var left = new Decorator();
+        footer.Child = Columns(left, right);
+        return left;
+    }
+
+    /// <summary>The first takes the room the second does not need.</summary>
+    private static Grid Columns(UIElement fill, UIElement fit)
+    {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(fit, 1);
+        grid.Children.Add(fill);
+        grid.Children.Add(fit);
+        return grid;
     }
 
     /// <summary>One labelled row of exclusive choices, its columns sized to the labels.</summary>

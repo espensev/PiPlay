@@ -638,6 +638,14 @@ internal static class Program
             accentContext: "Editing the profile color for \"Lo-fi mixes\".")));
         list.Add(("S-sharp-stage-opacity-low", () => SettingsShot("S-sharp-stage-opacity-low",
             Settings(active: 0.60, idle: 0.45), tab: "stage")));
+        foreach (var theme in Themes)
+        {
+            list.Add(($"S-{theme}-stage-focused", () => SettingsShot($"S-{theme}-stage-focused",
+                Settings(themeId: theme, focused: true), tab: "stage")));
+        }
+        var barStays = Settings();
+        barStays.Theme.StripAutoHide = false;
+        list.Add(("S-sharp-stage-bar-stays", () => SettingsShot("S-sharp-stage-bar-stays", barStays, tab: "stage")));
         list.Add(("S-softglass-privacy-clear-unavailable", () => SettingsShot("S-softglass-privacy-clear-unavailable",
             Settings(themeId: "soft-glass"), tab: "privacy", browserReady: false)));
         list.Add(("S-sharp-invalid-hex", () => SettingsShot("S-sharp-invalid-hex", after: h =>

@@ -75,7 +75,7 @@ Play the real YouTube watch page. Preserve valid `PL...` and `RD...` list IDs in
 
 ### 10.4 Standard and Focused
 
-Default to Standard. Focused view replaces the strip with one row over the video: the video title and PiPlay's six window buttons. It adds no playback control and never changes playback. The title follows YouTube's document title, and drops out at page widths of `360 px` or less. At page heights under about `90 px` (large Windows text in a small Popout) the buttons sit over YouTube's progress bar until they fade. Selecting it as the default disables the strip's hide-delay and auto-hide settings. See the [Focused overlay policy](YouTube_Compliance.md#allowed-surface).
+Default to Standard. Focused view replaces the strip with one row over the video: the video title and PiPlay's six window buttons. It adds no playback control and never changes playback. The title follows YouTube's document title, and drops out at page widths of `360 px` or less. At page heights under about `90 px` (large Windows text in a small Popout) the buttons sit over YouTube's progress bar until they fade. Selecting it as the default disables only the Settings switch **Hide the top bar**. The hide delay stays available because it also times the Focused view's buttons. (`SettingsWindowAppearanceTests`.) See the [Focused overlay policy](YouTube_Compliance.md#allowed-surface).
 
 ## 11. Runtime coordination
 
@@ -142,7 +142,7 @@ Hide the placeholder, restore Source and recover captured playback where possibl
 
 ## 14. Return and close
 
-Prefer live Popout state to launch fallback. A null timestamp is unknown and zero is valid. Navigate for a different video or a new playlist/Mix. Otherwise seek when time is known. Restore play state, volume/mute and rate where YouTube permits. Restore Source placement and Pin and arm Auto de-duplication before asynchronous replay. (`ReturnPolicyTests`.)
+Prefer live Popout state to launch fallback. A null timestamp is unknown and zero is valid. Navigate for a different video or a new playlist/Mix. Otherwise seek when time is known. While YouTube shows an ad the seek is skipped and the Popout position is lost; after a pre-roll the video starts from its beginning. Restore play state, volume/mute and rate where YouTube permits. Restore Source placement and Pin and arm Auto de-duplication before asynchronous replay. (`ReturnPolicyTests`.)
 
 ## 15. WebView and navigation
 
@@ -187,14 +187,14 @@ Expand the Popout to exactly its monitor, including the taskbar, without a windo
 ## 17. Profiles and appearance ownership
 
 - Store name, URL and optional presentation, accent, Popout Pin and placement. Matching profile overrides win. Unset values inherit.
-- A Popout belongs to the profile it was opened for: the matching active profile at launch, the profile opened into it, or the one saved from it. A rename keeps that; **No profile** changes nothing. When the Popout closes or changes hands, each value goes back to where it came from: what the default window or Pin supplied returns to them, and a place a profile supplied returns to that profile while it has its own window. Editing, deleting or saving over the profile meanwhile never turns its values into the defaults. The Popout's Pin button never changes a profile's Pin. (`ProfileServiceTests`, `PopoutWindowOwnerTests`.)
+- A Popout belongs to the profile it was opened for: the matching active profile at launch, the profile opened into it, or one saved from it with its window and pin. A rename keeps that; **No profile** changes nothing. When the Popout closes or changes hands, each value goes back to where it came from: what the default window or Pin supplied returns to them, and a place a profile supplied returns to that profile while it has its own window. Editing, deleting or saving over the profile meanwhile never turns its values into the defaults. The Popout's Pin button never changes a profile's Pin. (`ProfileServiceTests`, `PopoutWindowOwnerTests`.)
 - Opening a profile in an open Popout resolves Pin and place as a launch does. The Popout moves only to a profile's own window, or from one back to the default window.
 - The profile button names the active profile and opens a panel: one row per profile, then **No profile**. One highlight follows the arrow keys, Home, End, typed letters and the pointer, and moving it opens nothing. Enter or a click opens the row, also the active one. F2 or the pencil edits without opening. Escape closes. A UI Automation selection opens nothing. (`ProfilePanelTests`, `ProfileHeaderTests`.)
 - The star follows the open page (the Popout's when open) through in-page navigation. A saved page fills it and it edits that profile; another savable page saves; anything else disables it with a reason. The button on the Source card does the same, and so does the Popout's star in its top bar and in Focused view, which stays enabled. A page becoming saved or not never brings up faded Focused controls. (`ProfileHeaderTests`, `PopoutStripTests`, `YouTubeDomBehaviorTests`.)
 - Apply the active profile's accent. Navigate Source to its edited address when no Popout is open. Deselect the profile to restore global settings.
 - **Save as profile** suggests a short name and a distinct curated accent. With an open Popout, **Remember this Popout's window and pin** (checked) stores both; unchecked or without one, a new profile leaves both unset and a replaced one keeps its own. Replacing keeps the old view, and the old color unless one was picked. **Update instead**, offered when the active profile holds another page, changes only its page. (`ProfileDialogsTests`, `ProfileDialogFlowTests`.)
 - **Edit profile** holds name, address, color, and what happens on pop out: View, Pin and Window, each naming its global default. A window of its own starts from the stored place, else the open Popout, else the default window. **Delete...** asks first. The accent previews only while editing the active profile.
-- Validate URLs, tolerate broken values and confirm duplicate names before replacing. Only a video, playlist or channel is savable. (`ProfileServiceTests`, `ProfileAccentServiceTests`.)
+- Validate URLs, tolerate broken values and confirm duplicate names before replacing. Any YouTube page except Home can be saved. (`ProfileServiceTests`, `ProfileAccentServiceTests`.)
 
 ## 18. Logging
 
@@ -253,7 +253,7 @@ Alternate main-window layouts, chrome-only/video-opaque transparency, curve-foll
 
 ### 26.3 Video selector
 
-In `YouTubeDomBridge`, try `#movie_player video.html5-main-video`, then `video.html5-main-video`, then `video`.
+In `YouTubeDomBridge`, try `#movie_player video.html5-main-video`, then `video.html5-main-video`, then `video`. On a `/shorts/` page try `#shorts-player video.html5-main-video` before these, because YouTube also keeps a hidden `#movie_player` there.
 
 ### 26.4 Atomic settings save
 

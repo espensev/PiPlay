@@ -97,7 +97,8 @@ public class ProfilePanelTests
         Assert.Equal("Lo-fi mixes", panel.Highlighted);
         UiInput.Type(panel.List, "b");
         Assert.Equal("Blender Studio", panel.Highlighted);
-        panel.Control.HighlightUnder(panel.Part<TextBlock>(1, "RowName"));
+        panel.Control.PointerAt(new Point(10, 10), panel.Part<TextBlock>(0, "RowName"));   // where it lay
+        panel.Control.PointerAt(new Point(10, 60), panel.Part<TextBlock>(1, "RowName"));
         Assert.Equal("Deep house 24/7", panel.Highlighted);
 
         // Only the highlighted row offers the pencil.
@@ -137,6 +138,63 @@ public class ProfilePanelTests
                 "dismiss", "open nothing",
             ],
             panel.Asked);
+    });
+
+    [Fact]
+    public void A_pointer_that_has_not_moved_takes_no_highlight() => StaTestThread.Invoke(() =>
+    {
+        var profiles = Sample();
+        using var panel = new Panel(profiles, profiles[0]);
+        var resting = new Point(40, 120);
+
+        // The list appears under it, then scrolls under it.
+        panel.Control.PointerAt(resting, panel.Part<TextBlock>(2, "RowName"));
+        panel.Control.PointerAt(resting, panel.Part<TextBlock>(1, "RowName"));
+        Assert.Equal("Lo-fi mixes", panel.Highlighted);
+
+        panel.Control.PointerAt(new Point(40, 121), panel.Part<TextBlock>(1, "RowName"));
+        Assert.Equal("Deep house 24/7", panel.Highlighted);
+
+        // Loading the list again starts over.
+        panel.Control.Load(profiles, profiles[0], null);
+        panel.Control.UpdateLayout();
+        panel.Control.PointerAt(new Point(40, 121), panel.Part<TextBlock>(1, "RowName"));
+        Assert.Equal("Lo-fi mixes", panel.Highlighted);
+    });
+
+    [Fact]
+    public void The_scrolling_list_does_not_hand_the_highlight_to_a_still_pointer() => StaTestThread.Invoke(() =>
+    {
+        var profiles = Sample();
+        using var panel = new Panel(profiles, profiles[0]);
+
+        // Two reports from a pointer nobody touched, with another row under it the second time.
+        foreach (var row in new[] { 1, 2 })
+        {
+            panel.Part<TextBlock>(row, "RowName").RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0)
+            {
+                RoutedEvent = Mouse.PreviewMouseMoveEvent,
+            });
+        }
+
+        Assert.Equal("Lo-fi mixes", panel.Highlighted);
+    });
+
+    [Theory]
+    [InlineData(Key.Enter)]
+    [InlineData(Key.Space)]
+    public void A_key_still_held_from_the_button_opens_nothing(Key key) => StaTestThread.Invoke(() =>
+    {
+        var profiles = Sample();
+        using var panel = new Panel(profiles, profiles[0]);
+        using var empty = new Panel([], null);
+        using var source = UiInput.Hidden();
+
+        Assert.True(UiInput.Press(panel.Rows[0], key, source, repeat: true));
+        Assert.True(UiInput.Press((Button)empty.Control.FindName("SavePageButton"), key, source, repeat: true));
+
+        Assert.Empty(panel.Asked);
+        Assert.Empty(empty.Asked);
     });
 
     [Theory]

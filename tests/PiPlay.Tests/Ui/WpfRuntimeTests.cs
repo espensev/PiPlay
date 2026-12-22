@@ -235,8 +235,6 @@ public class WpfRuntimeTests : IDisposable
         Assert.Equal(density.ScrollbarThickness, (double)res["DensityScrollbarThickness"]);
         Assert.Equal(density.ButtonPadding, (Thickness)res["DensityButtonPadding"]);
         Assert.Equal(density.InputPadding, (Thickness)res["DensityInputPadding"]);
-        Assert.Equal(density.MenuItemPadding, (Thickness)res["DensityMenuItemPadding"]);
-        Assert.Equal(density.PresetChipPadding, (Thickness)res["DensityPresetChipPadding"]);
         Assert.Equal(density.ToolTipPadding, (Thickness)res["DensityToolTipPadding"]);
         // BorderThicknessDefault resolves as a Thickness struct (a double/string would crash the
         // .NET 10 DynamicResource BorderThickness consumer).
@@ -276,69 +274,6 @@ public class WpfRuntimeTests : IDisposable
         ThemeResourceApplier.Apply(res, new ThemeSettings { ThemeId = "sharp-dark" });
         Assert.Null(res["ElevationPopup"]);
         Assert.Null(res["ElevationPanel"]);
-    });
-
-    [Fact]
-    public void ComboBox_dropdown_consumes_the_inner_elevation_token() => StaTestThread.Invoke(() =>
-    {
-        // Task 7: the ComboBox dropdown surface (DropDownBorder, hosted in a real Popup HWND) carries the
-        // inner elevation via {DynamicResource ElevationPopup} — a frozen DropShadowEffect for Soft Glass /
-        // Minimal, and a null Effect (flat) for Sharp. Replacing the app token restyles the realized
-        // border, the same replace-not-mutate path proven for palette/radius/density.
-        var original = Application.Current.Resources["ElevationPopup"];
-        try
-        {
-            var sentinel = new DropShadowEffect { BlurRadius = 17, ShadowDepth = 2, Opacity = 0.3, Color = Colors.Black };
-            sentinel.Freeze();
-            Application.Current.Resources["ElevationPopup"] = sentinel;
-
-            var combo = new ComboBox { Style = (Style)Application.Current.FindResource("DarkComboBox") };
-            combo.Measure(new Size(200, 32));
-            combo.ApplyTemplate();
-            var dropDownBorder = (Border)combo.Template.FindName("DropDownBorder", combo)!;
-            Assert.Same(sentinel, dropDownBorder.Effect);
-
-            // Sharp Dark resolves ElevationPopup to null → the dropdown is flat (no inner shadow).
-            Application.Current.Resources["ElevationPopup"] = null;
-            var sharpCombo = new ComboBox { Style = (Style)Application.Current.FindResource("DarkComboBox") };
-            sharpCombo.Measure(new Size(200, 32));
-            sharpCombo.ApplyTemplate();
-            var sharpBorder = (Border)sharpCombo.Template.FindName("DropDownBorder", sharpCombo)!;
-            Assert.Null(sharpBorder.Effect);
-        }
-        finally
-        {
-            Application.Current.Resources["ElevationPopup"] = original;   // never pollute the shared app
-        }
-    });
-
-    [Fact]
-    public void Profile_combo_keeps_a_neutral_outer_frame() => StaTestThread.Invoke(() =>
-    {
-        var combo = new ComboBox
-        {
-            Style = (Style)Application.Current.FindResource("DarkComboBox"),
-            ItemsSource = new[]
-            {
-                new Profile
-                {
-                    Name = "Violet",
-                    Url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-                    AccentColor = "#A78BFA",
-                },
-            },
-            SelectedIndex = 0,
-        };
-
-        combo.Measure(new Size(200, 32));
-        combo.Arrange(new Rect(0, 0, 200, 32));
-        combo.ApplyTemplate();
-        var toggle = (ToggleButton)combo.Template.FindName("ToggleButton", combo)!;
-        toggle.ApplyTemplate();
-        var frame = (Border)toggle.Template.FindName("bd", toggle)!;
-
-        var brush = Assert.IsType<SolidColorBrush>(frame.BorderBrush);
-        Assert.Equal(Colors.Transparent, brush.Color);
     });
 
     [Fact]
@@ -1595,15 +1530,15 @@ public class WpfRuntimeTests : IDisposable
     {
         var on = new SettingsWindow(isBrowserReady: true, focusedPresentation: true);
         Assert.True(on.FocusedPresentation);
-        Assert.True(((ToggleButton)on.FindName("FocusedOverlayToggle")!).IsChecked);
+        Assert.True(((ToggleButton)on.FindName("FocusedViewCard")!).IsChecked);
         Assert.False(on.AppearanceChanged, "Seeding Focused presentation must not mark settings dirty.");
 
         var standard = new SettingsWindow(isBrowserReady: true);
         Assert.False(standard.FocusedPresentation);
-        var toggle = (ToggleButton)standard.FindName("FocusedOverlayToggle")!;
-        Assert.False(toggle.IsChecked);
+        var card = (ToggleButton)standard.FindName("FocusedViewCard")!;
+        Assert.False(card.IsChecked);
 
-        toggle.IsChecked = true;
+        card.IsChecked = true;
 
         Assert.True(standard.FocusedPresentation);
         Assert.True(standard.AppearanceChanged);

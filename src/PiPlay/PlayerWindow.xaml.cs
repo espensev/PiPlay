@@ -404,11 +404,11 @@ public partial class PlayerWindow : Window
         if (string.IsNullOrWhiteSpace(title)) return string.Empty;
         // Same rule as the Focused overlay's script. Signed-in pages lead with the unread
         // notification count: "(3) Name - YouTube".
-        var trimmed = Regex.Replace(title.Trim(), @"^\([0-9]{1,3}\+?\) ", "");
+        var trimmed = title.Trim();
         const string suffix = " - YouTube";
         if (trimmed.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
             trimmed = trimmed[..^suffix.Length];
-        trimmed = trimmed.Trim();
+        trimmed = Regex.Replace(trimmed, @"^\([0-9]{1,3}\+?\) ", "").Trim();
         return trimmed.Equals("YouTube", StringComparison.OrdinalIgnoreCase) ? string.Empty : trimmed;
     }
 

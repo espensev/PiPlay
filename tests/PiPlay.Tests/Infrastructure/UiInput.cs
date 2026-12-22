@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -21,9 +22,13 @@ internal static class UiInput
         return source;
     }
 
-    public static bool Press(UIElement target, Key key, PresentationSource source)
+    public static bool Press(UIElement target, Key key, PresentationSource source, bool repeat = false)
     {
         var args = new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+        // Only the input system can say a key is repeating.
+        if (repeat)
+            typeof(KeyEventArgs).GetMethod("SetRepeat", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(args, [true]);
         target.RaiseEvent(args);
         if (args.Handled) return true;
         args.RoutedEvent = Keyboard.KeyDownEvent;
