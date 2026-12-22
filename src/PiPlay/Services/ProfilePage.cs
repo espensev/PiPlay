@@ -97,15 +97,43 @@ public static class ProfilePage
             .Min();
         if (cut >= 0) name = name[..cut].TrimEnd();
 
+        // Drop a trailing remark, whole: "Song (Live (2020))" leaves "Song".
         if (name.Length > 0 && name[^1] is ')' or ']')
         {
-            var open = name.LastIndexOf(name[^1] == ')' ? '(' : '[');
-            if (open > 0) name = name[..open].TrimEnd();
+            var close = name[^1];
+            var opening = close == ')' ? '(' : '[';
+            var depth = 0;
+            for (var at = name.Length - 1; at > 0; at--)
+            {
+                if (name[at] == close) depth++;
+                else if (name[at] == opening && --depth == 0)
+                {
+                    name = name[..at].TrimEnd();
+                    break;
+                }
+            }
         }
 
-        if (name.Length <= longest) return name;
-        var space = name.LastIndexOf(' ', longest);
-        return name[..(space > 0 ? space : longest)].TrimEnd();
+        if (name.Length > longest)
+        {
+            var space = name.LastIndexOf(' ', longest);
+            name = name[..(space > 0 ? space : longest)].TrimEnd();
+        }
+
+        // A cut can leave a remark open. Half of one is worse than none of it.
+        var unclosed = FirstUnclosed(name);
+        return unclosed < 0 ? name : name[..unclosed].TrimEnd();
+    }
+
+    private static int FirstUnclosed(string text)
+    {
+        var open = new List<int>();
+        for (var at = 0; at < text.Length; at++)
+        {
+            if (text[at] is '(' or '[') open.Add(at);
+            else if (text[at] is ')' or ']' && open.Count > 0) open.RemoveAt(open.Count - 1);
+        }
+        return open.Count > 0 ? open[0] : -1;
     }
 
     public static string Label(ProfilePageKind? kind) => kind switch

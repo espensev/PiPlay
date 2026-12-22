@@ -116,6 +116,11 @@ public class ProfilePageTests
     [InlineData("A | Longer part | tail", "A | Longer part")]
     [InlineData("one two three four five six seven eight nine ten", "one two three four five six seven eight")]
     [InlineData("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz", "abcdefghijklmnopqrstuvwxyzabcdefghijklmn")]
+    [InlineData("Song (Live (2020))", "Song")]
+    [InlineData("Song [Live [HD]]", "Song")]
+    [InlineData("Mix (chill | study) radio", "Mix")]
+    [InlineData("A long enough opening (and then a very long remark)", "A long enough opening")]
+    [InlineData("(Everything inside one very long remark that goes on", "")]
     [InlineData("  ", "")]
     [InlineData(null, "")]
     public void SuggestName_keeps_the_part_of_a_title_worth_reading(string? title, string expected) =>

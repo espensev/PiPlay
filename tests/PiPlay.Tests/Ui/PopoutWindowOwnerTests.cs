@@ -229,6 +229,37 @@ public class PopoutWindowOwnerTests
             Assert.Same(defaultPlace, stage.Settings.Player.Placement);
         });
 
+    [Fact]
+    public void No_profile_leaves_the_Popout_with_its_owner() => StaTestThread.Invoke(() =>
+    {
+        var stage = Launch(OwnId, "Own");
+        var before = Defaults(stage);
+        var ownPlace = stage.Own.Bounds;
+
+        stage.Main.OpenProfile(null);
+        Close(stage);
+
+        Assert.Same(before.Placement, stage.Settings.Player.Placement);
+        Assert.NotSame(ownPlace, stage.Own.Bounds);
+    });
+
+    [Theory]
+    [InlineData(true)]    // the owner is deleted, and its name is used again
+    [InlineData(false)]   // another profile is renamed over it
+    public void A_profile_that_takes_the_owners_name_gets_nothing_from_the_Popout(bool deleted) =>
+        StaTestThread.Invoke(() =>
+        {
+            var stage = Launch(OwnId, "Own");
+            var theirs = Place(700);
+            if (deleted) stage.Main.DeleteProfile(stage.Own);
+
+            stage.Main.ApplyProfileEdit(stage.Plain,
+                new Profile { Name = "Own", Url = stage.Plain.Url, Bounds = theirs }, () => true);
+            Close(stage);
+
+            Assert.Same(theirs, Assert.Single(stage.Settings.Profiles).Bounds);
+        });
+
     [Theory]
     [InlineData("Own")]
     [InlineData("Plain")]

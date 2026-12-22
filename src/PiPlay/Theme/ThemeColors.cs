@@ -261,7 +261,7 @@ public static class ThemeColors
 
         // Text-safe accent: AccentPrimary as SMALL text needs 4.5:1, not the
         // 3:1 presentation floor, and it is painted on several surfaces — the title tint ("• Pinned"),
-        // the subtle-washed chip/badge backgrounds, and the raised combo item. Lift the requested
+        // the subtle-washed chip/badge backgrounds, and raised surfaces. Lift the requested
         // accent until it clears AA on every one of them; the fill tokens above stay untouched.
         var accentText = requested;
         accentText = EnsureContrast(accentText, shellTint, 4.5);
@@ -309,7 +309,7 @@ public sealed record DerivedAccentSet(
     /// <summary>Hovered accent-button label: picked for the lighter hover fill.</summary>
     Color OnAccentHover,
     Color OnAccentPressed,
-    /// <summary>Text-safe accent for small text (the "• Pinned" hint, chip/badge/combo labels): the requested
+    /// <summary>Text-safe accent for small text (the "• Pinned" hint, chip and badge labels): the requested
     /// accent lifted to WCAG AA 4.5:1 on every surface it is painted on.</summary>
     Color AccentText,
     /// <summary>Near-black room tint framing the video (docs/Theme_Preset_Differences.md); pure black at intensity 0.</summary>

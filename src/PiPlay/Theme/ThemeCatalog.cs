@@ -61,7 +61,6 @@ public sealed record ThemeDensity(
     double ScrollbarThickness,
     Thickness ButtonPadding,
     Thickness InputPadding,
-    Thickness MenuItemPadding,
     Thickness PresetChipPadding,
     Thickness ToolTipPadding,
     Thickness BorderThicknessDefault);
@@ -159,19 +158,19 @@ public static class ThemeCatalog
     private static readonly ThemeDensity SharpDensity = new(
         ControlHeight: 30, IconButtonSize: 30, ScrollbarThickness: 8,
         ButtonPadding: new Thickness(10, 5, 10, 5), InputPadding: new Thickness(8, 0, 8, 0),
-        MenuItemPadding: new Thickness(8, 5, 8, 5), PresetChipPadding: new Thickness(8, 0, 8, 0),
+        PresetChipPadding: new Thickness(8, 0, 8, 0),
         ToolTipPadding: new Thickness(7, 4, 7, 4), BorderThicknessDefault: new Thickness(1));
 
     private static readonly ThemeDensity MinimalDensity = new(
         ControlHeight: 34, IconButtonSize: 32, ScrollbarThickness: 10,
         ButtonPadding: new Thickness(12, 6, 12, 6), InputPadding: new Thickness(10, 0, 10, 0),
-        MenuItemPadding: new Thickness(10, 6, 10, 6), PresetChipPadding: new Thickness(10, 0, 10, 0),
+        PresetChipPadding: new Thickness(10, 0, 10, 0),
         ToolTipPadding: new Thickness(8, 5, 8, 5), BorderThicknessDefault: new Thickness(1));
 
     private static readonly ThemeDensity SoftGlassDensity = new(
         ControlHeight: 38, IconButtonSize: 36, ScrollbarThickness: 10,
         ButtonPadding: new Thickness(16, 9, 16, 9), InputPadding: new Thickness(14, 2, 14, 2),
-        MenuItemPadding: new Thickness(14, 9, 14, 9), PresetChipPadding: new Thickness(14, 0, 14, 0),
+        PresetChipPadding: new Thickness(14, 0, 14, 0),
         ToolTipPadding: new Thickness(10, 7, 10, 7), BorderThicknessDefault: new Thickness(1));
 
     // Inner elevation (docs/Theme_Preset_Differences.md): Sharp Dark gets a null

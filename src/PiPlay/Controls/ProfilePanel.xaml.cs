@@ -33,7 +33,8 @@ public partial class ProfilePanel : UserControl
         public override string ToString() => Name;
     }
 
-    private Point _pointer;
+    // Where the pointer was first seen since the list was loaded, then where it last moved to.
+    private Point? _pointer;
     private bool _followingPointer;
 
     public ProfilePanel()
@@ -57,6 +58,7 @@ public partial class ProfilePanel : UserControl
     /// <param name="saveRefusal">Why the open page cannot be saved, or null when it can.</param>
     internal void Load(IReadOnlyList<Profile> profiles, Profile? active, string? saveRefusal)
     {
+        _pointer = null;
         var empty = profiles.Count == 0;
         List.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
         EmptyState.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
@@ -145,6 +147,12 @@ public partial class ProfilePanel : UserControl
     {
         base.OnPreviewKeyDown(e);
         if (e.Handled) return;
+        // The Enter or Space that opened the panel may still be held; its repeats are not a choice.
+        if (e.IsRepeat && e.Key is Key.Enter or Key.Space)
+        {
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Escape)
         {
             DismissRequested?.Invoke();
@@ -179,13 +187,18 @@ public partial class ProfilePanel : UserControl
     {
         // WPF also reports a move when the rows slide under a pointer that is still, which would take
         // the highlight away from the arrow keys and the wheel.
-        var pointer = e.GetPosition(this);
-        if (pointer == _pointer) return;
-        _pointer = pointer;
-        HighlightUnder(e.OriginalSource);
+        PointerAt(e.GetPosition(this), e.OriginalSource);
     }
 
-    internal void HighlightUnder(object source)
+    internal void PointerAt(Point pointer, object source)
+    {
+        // The first report is where the pointer already lay as the list appeared under it.
+        var moved = _pointer is { } last && pointer != last;
+        _pointer = pointer;
+        if (moved) HighlightUnder(source);
+    }
+
+    private void HighlightUnder(object source)
     {
         if (RowUnder(source) is not { } row || row.IsSelected) return;
         _followingPointer = true;

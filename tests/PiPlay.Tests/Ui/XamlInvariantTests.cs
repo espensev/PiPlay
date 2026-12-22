@@ -454,7 +454,6 @@ public class XamlInvariantTests
     [InlineData("MainWindow.xaml")]
     [InlineData("PlayerWindow.xaml")]
     [InlineData("SettingsWindow.xaml")]
-    [InlineData("Theme/ControlStyles.xaml")]
     public void Glyph_controls_use_the_icon_font(string file)
     {
         var doc = XamlTestFiles.Load(file);
@@ -773,7 +772,6 @@ public class XamlInvariantTests
             .ToDictionary(e => e.Attribute(XamlTestFiles.X + "Key")!.Value, e => e.Value.Trim());
         Assert.Equal(Hv(density.ButtonPadding), thicknesses["DensityButtonPadding"]);
         Assert.Equal(Hv(density.InputPadding), thicknesses["DensityInputPadding"]);
-        Assert.Equal(Hv(density.MenuItemPadding), thicknesses["DensityMenuItemPadding"]);
         Assert.Equal(Hv(density.PresetChipPadding), thicknesses["DensityPresetChipPadding"]);
         Assert.Equal(Hv(density.ToolTipPadding), thicknesses["DensityToolTipPadding"]);
         Assert.Equal(new Thickness(1), density.BorderThicknessDefault);   // catalog stays uniform 1...
@@ -823,9 +821,6 @@ public class XamlInvariantTests
         AssertSetter(controls, "IconButton", "Height", "DensityIconButtonSize");
         AssertSetter(controls, "PinToggle", "Width", "DensityIconButtonSize");
         AssertSetter(controls, "PinToggle", "Height", "DensityIconButtonSize");
-        AssertSetter(controls, "DarkComboBoxItem", "Padding", "DensityMenuItemPadding");
-        AssertSetter(controls, "DarkComboBox", "Height", "DensityControlHeight");
-        AssertSetter(controls, "DarkComboBox", "BorderThickness", "BorderThicknessDefault");
         AssertSetter(controls, "ScrollBar", "Width", "DensityScrollbarThickness");
         // MinWidth rides the same token — WPF coerces rendered width to >= MinWidth, so a literal here
         // would silently oversize the Sharp scrollbar; lock it too (review feas08-misses-scrollbar-minwidth).
@@ -902,13 +897,6 @@ public class XamlInvariantTests
         Assert.All(main, e =>
             Assert.Equal("{DynamicResource AccentText}", e.Attribute("Foreground")?.Value));
 
-        var comboSelected = XamlTestFiles.Load("Theme/ControlStyles.xaml").Descendants()
-            .Where(e => e.Name.LocalName == "Trigger" && (string?)e.Attribute("Property") == "IsSelected")
-            .SelectMany(t => t.Elements(XamlTestFiles.Pres + "Setter"))
-            .Where(s => s.Attribute("Property")?.Value == "Foreground")
-            .ToList();
-        Assert.All(comboSelected, s =>
-            Assert.Equal("{DynamicResource AccentText}", s.Attribute("Value")?.Value));
     }
 
     [Fact]
@@ -1052,21 +1040,7 @@ public class XamlInvariantTests
         Assert.Equal("Transparent", RestingBorderBrush("DarkButton"));
         Assert.Equal("Transparent", RestingBorderBrush("AccentButton"));
         Assert.Equal("Transparent", RestingBorderBrush("DarkTextBox"));
-        Assert.Equal("Transparent", RestingBorderBrush("DarkComboBox"));
         Assert.Equal("Transparent", RestingBorderBrush("PinToggle"));
-
-        // DarkComboBox remains one neutral dark control; profile identity lives only in the row rail.
-        // The toggle border is the inline Border x:Name="bd" inside the ToggleButton template;
-        // the dropdown popup border (x:Name="DropDownBorder") intentionally keeps BorderSubtle.
-        var comboStyle = styles.Descendants(XamlTestFiles.Pres + "Style")
-            .Single(e => (string?)e.Attribute(XamlTestFiles.X + "Key") == "DarkComboBox");
-        var comboDescBorders = comboStyle.Descendants(XamlTestFiles.Pres + "Border").ToList();
-        var toggleBorder = comboDescBorders
-            .Single(b => (string?)b.Attribute(XamlTestFiles.X + "Name") == "bd");
-        var dropDownBorder = comboDescBorders
-            .Single(b => (string?)b.Attribute(XamlTestFiles.X + "Name") == "DropDownBorder");
-        Assert.Equal("Transparent", toggleBorder.Attribute("BorderBrush")?.Value);
-        Assert.Equal("{DynamicResource BorderSubtle}", dropDownBorder.Attribute("BorderBrush")?.Value);
 
         // DarkTextBox keyboard-focus trigger must still paint the accent ring.
         var textBox = styles.Descendants(XamlTestFiles.Pres + "Style")

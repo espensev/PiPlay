@@ -229,6 +229,35 @@ public class ProfileDialogsTests
         Assert.True(save.IsEnabled);
     });
 
+    [Fact]
+    public void A_profile_saved_on_Home_can_still_be_renamed() => StaTestThread.Invoke(() =>
+    {
+        var (dialog, choice) = ProfileDialogs.BuildEdit(null, Dialogs.EditRequest(
+            new Profile { Name = "A", Url = "https://www.youtube.com/" }));
+        Dialogs.Box(dialog, "Profile name").Text = "B";
+
+        UiInput.Click(Dialogs.Button(dialog, "Save"));
+
+        Assert.Equal(("B", "https://www.youtube.com/"), (choice()!.Edited!.Name, choice()!.Edited!.Url));
+    });
+
+    /// <summary>The order Tab visits them in: the order they are in, which must be the order they are drawn in.</summary>
+    [Fact]
+    public void Tab_goes_through_the_controls_as_they_are_drawn() => StaTestThread.Invoke(() =>
+    {
+        var (edit, _) = ProfileDialogs.BuildEdit(null, Dialogs.EditRequest(new Profile { Name = "A", Url = Video }));
+        var order = Dialogs.All<ButtonBase>(edit).ToList();
+        var lastSwatch = order.IndexOf(Swatches(edit).VisibleSwatchesForTests[^1]);
+        var custom = order.IndexOf(Dialogs.Control<ToggleButton>(edit, "Custom color wheel"));
+        Assert.True(lastSwatch < custom, "Custom... is drawn right of the swatches");
+        Assert.True(order.IndexOf(Dialogs.Button(edit, "Delete profile")) < order.IndexOf(Dialogs.Button(edit, "Save")));
+
+        var (save, _) = ProfileDialogs.BuildSave(null, Dialogs.SaveRequest(Video, updatable: "Other"));
+        var footer = Dialogs.All<ButtonBase>(save).ToList();
+        Assert.True(footer.IndexOf(Dialogs.Button(save, "Update \u201COther\u201D instead"))
+            < footer.IndexOf(Dialogs.Button(save, "Save")), "Update is drawn left of Save");
+    });
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

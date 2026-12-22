@@ -77,8 +77,8 @@ public partial class MainWindow : Window
     private bool _popoutInProgress;
     private bool _returnInProgress;
     private PlayerWindow? _player;
-    // The profile the open Popout was opened for, or null. Its pin and place go back there when the
-    // Popout closes or changes hands (spec 17). Empty once that profile is deleted.
+    // Where the open Popout's pin and place came from, and go back to when it closes or changes hands
+    // (spec 17).
     private PopoutOrigin _popoutOrigin;
     private bool _sourcePinSuspendedForPopout;
     private bool _sourceTopmostBeforePopout;
@@ -1130,6 +1130,16 @@ public partial class MainWindow : Window
             await SaveProfileCoreAsync(this);
         };
         ProfilePanel.DismissRequested += () => CloseProfilePanel(focusButton: true);
+
+        // The popup stays where it opened, so it goes when the keyboard or the window leaves it.
+        ProfilePanel.IsKeyboardFocusWithinChanged += (_, e) =>
+        {
+            if (e.NewValue is false) CloseProfilePanel();
+        };
+        Deactivated += (_, _) => CloseProfilePanel();
+        LocationChanged += (_, _) => CloseProfilePanel();
+        SizeChanged += (_, _) => CloseProfilePanel();
+        StateChanged += (_, _) => CloseProfilePanel();
     }
 
     // The popup's own IsOpen reads false until the window has loaded, so the button keeps the state.
@@ -1303,20 +1313,8 @@ public partial class MainWindow : Window
     private const string SaveProfileNotSavableHint = "Open a video, playlist or channel to save it";
 
     /// <summary>The page the star and Save act on: the open Popout's when there is one.</summary>
-    private string? OpenPageUrl
-    {
-        get
-        {
-            if (_player is null) return TryGetSourceCore()?.Source ?? _settings.LastUrl;
-            var live = _player.CurrentLiveUrl;
-            if (ProfilePage.IsSavable(live) || string.IsNullOrEmpty(_player.ReturnVideoId)) return live;
-            return YouTubeUrlHelper.BuildWatchUrl(new YouTubeTarget
-            {
-                VideoId = _player.ReturnVideoId,
-                PlaylistId = _player.ReturnPlaylistId,
-            });
-        }
-    }
+    private string? OpenPageUrl =>
+        _player is null ? TryGetSourceCore()?.Source ?? _settings.LastUrl : _player.CurrentLiveUrl;
 
     private string? SaveProfileRefusalReason() =>
         ProfilePage.IsSavable(OpenPageUrl) ? null : SaveProfileNotSavableHint;
@@ -1363,15 +1361,6 @@ public partial class MainWindow : Window
             if (_player is not null)
             {
                 candidateUrl = _player.CurrentLiveUrl;
-                if (!YouTubeUrlHelper.IsSupportedProfileUrl(candidateUrl, out _)
-                    && !string.IsNullOrEmpty(_player.ReturnVideoId))
-                {
-                    candidateUrl = YouTubeUrlHelper.BuildWatchUrl(new YouTubeTarget
-                    {
-                        VideoId = _player.ReturnVideoId,
-                        PlaylistId = _player.ReturnPlaylistId,
-                    });
-                }
                 suggestedTitle = PlayerWindow.CleanStageTitle(_player.CurrentDocumentTitle);
                 profileTopmost = _player.Topmost;
                 profileBounds = CaptureOpenPopoutPlace() ?? _settings.Player.Placement;
@@ -1418,7 +1407,8 @@ public partial class MainWindow : Window
             if (choice is null) return;
             if (choice.UpdateInstead)
             {
-                if (active is not null) UpdateProfilePage(active, normalizedUrl);
+                if (active is not null && !UpdateProfilePage(active, normalizedUrl))
+                    WarnProfileNotWritten(dialogOwner);
                 return;
             }
 
@@ -1427,8 +1417,7 @@ public partial class MainWindow : Window
             if (!StoreSavedProfile(choice.Name, normalizedUrl, profileTopmost, profileBounds,
                     choice.Color, choice.ColorPicked))
             {
-                Prompt.ShowInfo(dialogOwner, "Save profile",
-                    "PiPlay couldn't write settings.json to disk. Check folder permissions and try again.");
+                WarnProfileNotWritten(dialogOwner);
             }
         }
         finally
@@ -1456,18 +1445,18 @@ public partial class MainWindow : Window
             _settings.ActiveProfileName = previousActiveName;
             return false;
         }
-        if (fromPopout) _popoutOrigin = _popoutOrigin.Adopt(saved);
+        // Without its window and pin the save holds none of them, and they go back where they came from.
+        if (fromPopout && topmost is not null) _popoutOrigin = _popoutOrigin.Adopt(saved);
         RefreshProfiles();
         Log.Info("Profile saved.");
         return true;
     }
 
     /// <summary>"Update instead": the profile keeps everything but the page it opens.</summary>
-    private void UpdateProfilePage(Profile profile, string url)
+    private bool UpdateProfilePage(Profile profile, string url)
     {
-        if (_player is not null) StoreOpenPlayerWindow();
         var current = ProfileService.Find(_settings, profile.Name);
-        if (current is null) return;
+        if (current is null) return true;
         var updated = new Profile
         {
             Name = current.Name,
@@ -1477,14 +1466,22 @@ public partial class MainWindow : Window
             Topmost = current.Topmost,
             Bounds = current.Bounds,
         };
+        var previousProfiles = _settings.Profiles;
+        _settings.Profiles = previousProfiles.ToList();
         ProfileService.Update(_settings, current.Name, updated);
-        _settingsService.Save(_settings);
-        if (_player is not null) _popoutOrigin = _popoutOrigin.Adopt(updated);
+        if (!_settingsService.Save(_settings))
+        {
+            _settings.Profiles = previousProfiles;
+            return false;
+        }
         RefreshProfiles();
         Log.Info("Profile page updated.");
+        return true;
     }
 
     // Tests answer the dialogs; the app shows them.
+    internal Action<Window> WarnProfileNotWritten { get; set; } = owner => Prompt.ShowInfo(owner, "Save profile",
+        "PiPlay couldn't write settings.json to disk. Check folder permissions and try again.");
     internal Func<Window, SaveProfileRequest, SaveProfileChoice?> AskSaveProfile { get; set; } = ProfileDialogs.AskSave;
     internal Func<Window, EditProfileRequest, EditProfileChoice?> AskEditProfile { get; set; } = ProfileDialogs.AskEdit;
 
