@@ -13,6 +13,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Microsoft.Web.WebView2.Core;
 using PiPlay.Controls;
 using PiPlay.Models;
 using PiPlay.Services;
@@ -693,6 +694,21 @@ internal static class Program
                     prepare: p => p.SetStageTitle("BEST OF 1990s UK GARAGE: two hours of old school classics"))));
             }
         }
+        // The line about something that does not work: the longest one with its button, and one without.
+        foreach (var theme in Themes)
+        {
+            foreach (var width in new[] { 320, 640 })
+            {
+                var name = $"P13-popout-{theme}-{width}-line";
+                list.Add((name, () => PlayerShot(name, width: width, height: 180, settings: Settings(themeId: theme), prepare: p =>
+                {
+                    p.StartBrowserForTests = () => Task.FromException(new InvalidOperationException("No browser here."));
+                    _ = p.InitializePlayerAsync();
+                })));
+            }
+        }
+        list.Add(("P14-popout-sharp-line-without-button", () => PlayerShot("P14-popout-sharp-line-without-button", width: 480, height: 270,
+            prepare: p => p.HandlePlayerProcessFailedForTests(CoreWebView2ProcessFailedKind.RenderProcessExited))));
 
         // Dialogs, each under all three presets.
         DialogShots("sharp-dark", "D-sharp");

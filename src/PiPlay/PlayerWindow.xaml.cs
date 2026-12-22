@@ -312,7 +312,7 @@ public partial class PlayerWindow : Window
             // Registration awaits above may pump a close or a replacement initialization. Never
             // navigate from work that no longer owns this window's initialization generation.
             if (!IsPlayerInitializationCurrent(initializationGeneration)) return;
-            core.Navigate(_currentUrl);
+            GoToCurrentUrl();
             Log.Info($"Popout Player initialized (asked for {_view.Asked}).");
         }
         catch (Exception ex)
@@ -507,8 +507,15 @@ public partial class PlayerWindow : Window
         _currentUrl = YouTubeUrlHelper.BuildWatchUrl(target, target.StartSeconds);
 
         Log.Info($"Popout retarget: {Log.RedactUrl(_currentUrl)}");
-        Player.CoreWebView2?.Navigate(_currentUrl);
+        GoToCurrentUrl();
         AddressChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>From here on a navigation that still runs says nothing. It ends as failed, and has not failed.</summary>
+    private void GoToCurrentUrl()
+    {
+        _activeNavigationId = null;
+        Player.CoreWebView2?.Navigate(_currentUrl);
     }
 
     /// <summary>
@@ -847,7 +854,7 @@ public partial class PlayerWindow : Window
     {
         try
         {
-            Player.CoreWebView2?.Navigate(_currentUrl);
+            GoToCurrentUrl();
             return true;
         }
         catch (Exception ex)
@@ -1123,9 +1130,9 @@ public partial class PlayerWindow : Window
 
     private async Task CaptureCurrentPlaybackStateAsync()
     {
-        // A dead page has nothing to say, and until the next page comes the browser holds every question
-        // back. The wait for an answer would only hold up the video.
-        if (_page == LoadedPage.Dead || IsPageOverdue) return;
+        // A page that is dead or hangs says nothing, and until the next one comes the browser holds every
+        // question back. The wait for an answer would only hold up the video.
+        if (_page == LoadedPage.Dead || IsPageOverdue || _trouble?.Text == HangsText) return;
         try
         {
             if (Player.CoreWebView2 is not { } core) return;
@@ -1612,6 +1619,8 @@ public partial class PlayerWindow : Window
         {
             _page = LoadedPage.Dead;
             _navCompleted = false;
+            _activeNavigationId = null;   // one that still ran has ended with the page
+            _waitingForPageSince = _unfinishedSince = null;
             _syncTimer.Stop();
             LeavePage();
             // One automatic reload only: a renderer that crashes again on reload must not loop

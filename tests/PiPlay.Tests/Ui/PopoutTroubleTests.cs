@@ -149,13 +149,47 @@ public class PopoutTroubleTests
         p.EndsIn(Focused);
     });
 
-    [Fact]
-    public void Bringing_the_video_back_does_not_wait_for_a_page_that_is_overdue() => Run(p =>
+    [Theory]
+    [InlineData("overdue")]
+    [InlineData("hangs")]
+    public void Bringing_the_video_back_does_not_wait_for_a_page_that_cannot_answer(string page) => Run(p =>
     {
-        p.Browser.Start(Second);
-        p.After(15_000);
+        if (page == "overdue") { p.Browser.Start(Second); p.After(15_000); }
+        else p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive);
+        Assert.NotNull(p.Line);
         ComesBackAtOnce(p);
     });
+
+    [Fact]
+    public void A_first_page_that_makes_way_for_another_has_not_failed() => Run(p =>
+    {
+        p.Browser.Start();
+        p.Window.TryRetargetForNewWindow(Second);
+        p.Browser.Finish(succeeded: false);   // the browser ends the older navigation before it starts the newer one
+        Assert.Null(p.Line);
+        p.Browser.Load();
+        p.EndsIn(Standard);
+        p.Browser.FinishOlder();              // or after
+        p.EndsIn(Standard);
+    }, loaded: false);
+
+    [Fact]
+    public void A_page_that_crashes_while_it_loads_is_told_as_a_crash() => Run(p =>
+    {
+        p.Browser.Start(Second);
+        p.Browser.ShowContent();
+        p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessExited);
+        p.Browser.Finish(succeeded: false);   // of the page that crashed
+        Assert.Equal("The page stopped working. PiPlay loaded it again.", p.Line);
+        Assert.Equal(Second, p.Browser.NotStarted);
+
+        p.Browser.Start();
+        p.Browser.ShowContent();
+        p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessExited);
+        p.After(20_000);
+        Tells(p, "The page stopped working.", "Reload");
+        Assert.DoesNotContain("open", p.Browser.Asked);
+    }, asked: Focused, loaded: false);
 
     [Fact]
     public void YouTube_that_sends_the_first_page_elsewhere() => Run(p =>
