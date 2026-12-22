@@ -609,6 +609,14 @@ internal static class Program
             accentContext: "Editing the profile color for \"Lo-fi mixes\".")));
         list.Add(("S-sharp-stage-opacity-low", () => SettingsShot("S-sharp-stage-opacity-low",
             Settings(active: 0.60, idle: 0.45), tab: "stage")));
+        foreach (var theme in Themes)
+        {
+            list.Add(($"S-{theme}-stage-focused", () => SettingsShot($"S-{theme}-stage-focused",
+                Settings(themeId: theme, focused: true), tab: "stage")));
+        }
+        var barStays = Settings();
+        barStays.Theme.StripAutoHide = false;
+        list.Add(("S-sharp-stage-bar-stays", () => SettingsShot("S-sharp-stage-bar-stays", barStays, tab: "stage")));
         list.Add(("S-softglass-privacy-clear-unavailable", () => SettingsShot("S-softglass-privacy-clear-unavailable",
             Settings(themeId: "soft-glass"), tab: "privacy", browserReady: false)));
         list.Add(("S-sharp-invalid-hex", () => SettingsShot("S-sharp-invalid-hex", after: h =>
@@ -636,6 +644,16 @@ internal static class Program
             settings: Settings(themeId: "soft-glass"))));
         list.Add(("P09-popout-sharp-intensity-0", () => PlayerShot("P09-popout-sharp-intensity-0", settings: Settings(intensity: 0))));
         list.Add(("P10-popout-sharp-intensity-100", () => PlayerShot("P10-popout-sharp-intensity-100", settings: Settings(intensity: 100))));
+        // A long title beside the bar's full, middle and smallest button sets, under each preset.
+        foreach (var theme in Themes)
+        {
+            foreach (var width in new[] { 320, 400, 640 })
+            {
+                var name = $"P11-popout-{theme}-{width}-title";
+                list.Add((name, () => PlayerShot(name, width: width, height: 180, settings: Settings(themeId: theme),
+                    prepare: p => p.SetStageTitle("BEST OF 1990s UK GARAGE: two hours of old school classics"))));
+            }
+        }
 
         // Dialogs, each under all three presets.
         DialogShots("sharp-dark", "D-sharp");

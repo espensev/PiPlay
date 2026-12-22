@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -79,6 +80,18 @@ public partial class SettingsWindow : Window
     /// <summary>How far the accent reaches into the chrome (0–100). Committed by Done.</summary>
     internal int AccentIntensity { get; private set; } = ThemeCatalog.DefaultAccentIntensity;
 
+    /// <summary>What a theme card sets besides the accent. A null override follows the theme.</summary>
+    private sealed record ThemeAdjustments(
+        string CornerStyle, string FadeDelayPreset, bool? StripAutoHide, double? ActiveOpacity, double? IdleOpacity)
+    {
+        public static ThemeAdjustments DefaultsOf(ThemePreset preset) =>
+            new(ThemeCatalog.DefaultCornerStyle, preset.DefaultFadeDelayPreset, null, null, null);
+    }
+
+    // Each theme as it was last left. Arrow keys choose a theme as they pass, so passing one and
+    // coming back must not cost the user their adjustments.
+    private readonly Dictionary<string, ThemeAdjustments> _leftThemes = new();
+
     // True from construction until the ctor has seeded the sliders: Slider coerces Value to its
     // Minimum during InitializeComponent, which fires ValueChanged before our values are in.
     private bool _seedingOpacitySliders = true;
@@ -107,6 +120,8 @@ public partial class SettingsWindow : Window
         _accentFollowsThemePreset = accentFollowsThemePreset;
         InitializeComponent();
         ApplyInitialBounds();
+        foreach (var card in new[] { ThemeSharpDarkPreset, ThemeMinimalPreset, ThemeSoftGlassPreset })
+            AutomationProperties.SetName(card, ((ThemeCardContent)card.Content).Description);
         // The dialog wears the theme/override corner shape itself, and re-applies it on chip
         // clicks — instant feedback for the corner-style row (docs/Theme_Preset_Differences.md).
         SourceInitialized += (_, _) => ApplyOwnCornerMode();
@@ -116,9 +131,12 @@ public partial class SettingsWindow : Window
         AccentPicker.SelectedColor = AccentColor;
         AccentPicker.PreviewColorChanged += AccentPicker_PreviewColorChanged;
         _seedingAccentPicker = false;
-        AccentTargetText.Text = string.IsNullOrWhiteSpace(accentEditContext)
-            ? "Editing the app accent."
-            : accentEditContext;
+        // Only a profile's color needs saying: it is not the color the user would expect to edit.
+        if (!accentFollowsThemePreset && !string.IsNullOrWhiteSpace(accentEditContext))
+        {
+            AccentTargetText.Text = accentEditContext;
+            AccentTargetText.Visibility = Visibility.Visible;
+        }
 
         AccentIntensity = ThemeCatalog.NormalizeAccentIntensity(accentIntensity);
         AccentIntensitySlider.Value = AccentIntensity;
@@ -128,7 +146,7 @@ public partial class SettingsWindow : Window
         CornerStyle = ThemeCatalog.NormalizeCornerStyle(cornerStyle);
         FadeDelayPreset = ThemeCatalog.NormalizeFadeDelayPreset(fadeDelayPreset);
         FocusedPresentation = focusedPresentation;
-        FocusedOverlayToggle.IsChecked = FocusedPresentation;
+        (FocusedPresentation ? FocusedViewCard : StandardViewCard).IsChecked = true;
         StripAutoHideOverride = stripAutoHideOverride;
         StripAutoHideToggle.IsChecked = StripAutoHide;
 
@@ -142,7 +160,7 @@ public partial class SettingsWindow : Window
         _seedingOpacitySliders = false;
         UpdateOpacityValueTexts();
         ApplyAppearanceSelections();
-        UpdateFocusedDependentControls();
+        UpdateTopBarControls();
 
         ResetDescriptionText.Text = PrivacyService.ResetDescription;
         ResetAppStateButton.Content = PrivacyService.ResetActionLabel;
@@ -240,8 +258,10 @@ public partial class SettingsWindow : Window
         var clickedPresetId = ThemeCatalog.NormalizeThemeId(((FrameworkElement)sender).Tag as string);
         // A re-click of the already-selected card must not discard the user's overrides.
         if (string.Equals(clickedPresetId, ThemeId, StringComparison.OrdinalIgnoreCase)) return;
+        _leftThemes[ThemeId] = new(
+            CornerStyle, FadeDelayPreset, StripAutoHideOverride, ActiveOpacityOverride, IdleOpacityOverride);
         ThemeId = clickedPresetId;
-        // An explicit preset selection adopts the preset's defaults (docs/Theme_Preset_Differences.md) — fade
+        // A theme not visited yet starts from its own defaults (docs/Theme_Preset_Differences.md) — fade
         // delay, top-bar auto-hide, opacity levels, and theme-owned corners. The controls below
         // can then fine-tune each one; manual changes after this click are overrides. A GLOBAL accent
         // follows the docs/Theme_Preset_Differences.md switch rule (custom values survive). A profile-owned accent is always
@@ -249,28 +269,27 @@ public partial class SettingsWindow : Window
         var preset = ThemeCatalog.PresetFor(ThemeId);
         if (_accentFollowsThemePreset)
             AccentColor = ThemeCatalog.AccentForThemeSwitch(AccentColor, previousPreset, preset);
-        ApplyPresetDefaultsToControls();
+        ApplyToControls(_leftThemes.GetValueOrDefault(ThemeId) ?? ThemeAdjustments.DefaultsOf(preset));
     }
 
     /// <summary>
-    /// Writes the selected preset's defaults into the appearance controls and clears the stored
-    /// overrides, so behavior returns to "follow the preset" and later manual changes register as
-    /// overrides again. The seeding guards wrap the programmatic control updates so they cannot
-    /// re-create overrides or re-fire the preview events; the explicit preview invoke still shows
-    /// the preset's translucency before close.
+    /// Writes a theme's adjustments into the appearance controls. A null override means "follow the
+    /// preset", so later manual changes register as overrides again. The seeding guards wrap the
+    /// programmatic control updates so they cannot re-create overrides or re-fire the preview events;
+    /// the explicit preview invoke still shows the theme's translucency before close.
     /// </summary>
-    private void ApplyPresetDefaultsToControls()
+    private void ApplyToControls(ThemeAdjustments adjustments)
     {
-        var preset = ThemeCatalog.PresetFor(ThemeId);
-        CornerStyle = ThemeCatalog.DefaultCornerStyle;
-        FadeDelayPreset = preset.DefaultFadeDelayPreset;
-        StripAutoHideOverride = null;
-        ActiveOpacityOverride = null;
-        IdleOpacityOverride = null;
+        CornerStyle = adjustments.CornerStyle;
+        FadeDelayPreset = adjustments.FadeDelayPreset;
+        StripAutoHideOverride = adjustments.StripAutoHide;
+        ActiveOpacityOverride = adjustments.ActiveOpacity;
+        IdleOpacityOverride = adjustments.IdleOpacity;
         _seedingAccentPicker = true;
         AccentPicker.SelectedColor = AccentColor;
         _seedingAccentPicker = false;
         SeedToggleChecked(StripAutoHideToggle, StripAutoHide);
+        UpdateTopBarControls();
         _seedingOpacitySliders = true;
         ActiveOpacitySlider.Value = DisplayPercent(EffectiveActiveOpacity);
         IdleOpacitySlider.Value = DisplayPercent(IdleWindowOpacity);
@@ -319,6 +338,8 @@ public partial class SettingsWindow : Window
         AppearanceSectionPanel.Visibility = tab == "appearance" ? Visibility.Visible : Visibility.Collapsed;
         AdvancedSectionPanel.Visibility = tab == "stage" ? Visibility.Visible : Visibility.Collapsed;
         PrivacySectionPanel.Visibility = tab == "privacy" ? Visibility.Visible : Visibility.Collapsed;
+        // On Privacy it would sit next to "Reset app state", which is something else entirely.
+        ResetPresetDefaultsButton.Visibility = tab == "privacy" ? Visibility.Collapsed : Visibility.Visible;
         SettingsScroll.ScrollToTop();
     }
 
@@ -332,26 +353,28 @@ public partial class SettingsWindow : Window
         AccentIntensitySlider.Value = AccentIntensity;
         _seedingAccentIntensity = false;
         UpdateAccentIntensityValueText();
-        ApplyPresetDefaultsToControls();
+        ApplyToControls(ThemeAdjustments.DefaultsOf(preset));
     }
 
-    private void FocusedOverlayToggle_CheckedChanged(object sender, RoutedEventArgs e)
+    private void PopoutView_Checked(object sender, RoutedEventArgs e)
     {
         if (_seedingToggles) return;
-        FocusedPresentation = FocusedOverlayToggle.IsChecked == true;
+        FocusedPresentation = ReferenceEquals(sender, FocusedViewCard);
         AppearanceChanged = true;
-        UpdateFocusedDependentControls();
+        UpdateTopBarControls();
     }
 
-    /// <summary>Focused popouts show overlay controls instead of a top bar, so the strip
-    /// controls (hide delay, top-bar auto-hide) cannot act while Focused is the default.</summary>
-    private void UpdateFocusedDependentControls()
+    /// <summary>Focused has no top bar, so there is nothing to switch. The hide delay stays: it also
+    /// times the Focused view's buttons.</summary>
+    private void UpdateTopBarControls()
     {
-        FadeDelayShortPreset.IsEnabled = !FocusedPresentation;
-        FadeDelayNormalPreset.IsEnabled = !FocusedPresentation;
-        FadeDelayLongPreset.IsEnabled = !FocusedPresentation;
         StripAutoHideToggle.IsEnabled = !FocusedPresentation;
-        FocusedOverlayHintText.Visibility = FocusedPresentation ? Visibility.Visible : Visibility.Collapsed;
+        TopBarHintText.Text = FocusedPresentation
+            ? "Focused has no top bar. Its buttons hide after this long"
+            : StripAutoHide
+                ? "Right after the pointer leaves, or after this long when it rests inside"
+                : "The bar still fades, but keeps its space above the video";
+        AutomationProperties.SetHelpText(StripAutoHideToggle, TopBarHintText.Text);
     }
 
     /// <summary>The dialog's own native corner shape follows the pending theme/override selection.</summary>
@@ -383,6 +406,7 @@ public partial class SettingsWindow : Window
         if (_seedingToggles) return;
         StripAutoHideOverride = StripAutoHideToggle.IsChecked == true;
         AppearanceChanged = true;
+        UpdateTopBarControls();
     }
 
     private static double DisplayPercent(double level) =>

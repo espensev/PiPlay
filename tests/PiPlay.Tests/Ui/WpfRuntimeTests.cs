@@ -235,7 +235,6 @@ public class WpfRuntimeTests : IDisposable
         Assert.Equal(density.ScrollbarThickness, (double)res["DensityScrollbarThickness"]);
         Assert.Equal(density.ButtonPadding, (Thickness)res["DensityButtonPadding"]);
         Assert.Equal(density.InputPadding, (Thickness)res["DensityInputPadding"]);
-        Assert.Equal(density.PresetChipPadding, (Thickness)res["DensityPresetChipPadding"]);
         Assert.Equal(density.ToolTipPadding, (Thickness)res["DensityToolTipPadding"]);
         // BorderThicknessDefault resolves as a Thickness struct (a double/string would crash the
         // .NET 10 DynamicResource BorderThickness consumer).
@@ -1477,15 +1476,15 @@ public class WpfRuntimeTests : IDisposable
     {
         var on = new SettingsWindow(isBrowserReady: true, focusedPresentation: true);
         Assert.True(on.FocusedPresentation);
-        Assert.True(((ToggleButton)on.FindName("FocusedOverlayToggle")!).IsChecked);
+        Assert.True(((ToggleButton)on.FindName("FocusedViewCard")!).IsChecked);
         Assert.False(on.AppearanceChanged, "Seeding Focused presentation must not mark settings dirty.");
 
         var standard = new SettingsWindow(isBrowserReady: true);
         Assert.False(standard.FocusedPresentation);
-        var toggle = (ToggleButton)standard.FindName("FocusedOverlayToggle")!;
-        Assert.False(toggle.IsChecked);
+        var card = (ToggleButton)standard.FindName("FocusedViewCard")!;
+        Assert.False(card.IsChecked);
 
-        toggle.IsChecked = true;
+        card.IsChecked = true;
 
         Assert.True(standard.FocusedPresentation);
         Assert.True(standard.AppearanceChanged);
@@ -1854,9 +1853,6 @@ public class WpfRuntimeTests : IDisposable
 
     // --- Expand / restore affordance ---
 
-    private const string GlyphMaximize = "";
-    private const string GlyphRestore = "";
-
     private static void ClickExpand(PlayerWindow w) =>
         ((Button)w.FindName("ExpandButton")!).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
 
@@ -1866,17 +1862,17 @@ public class WpfRuntimeTests : IDisposable
         {
             // Normal mode deliberately: the native button must serve BOTH presentations.
             var w = NewPlayer();
-            Assert.Equal(GlyphMaximize, w.ExpandGlyphForTests);
+            Assert.Same(w.FindResource("IconExpand"), w.ExpandIconForTests);
             Assert.Equal("Expand popout", w.ExpandToolTipForTests);
 
             ClickExpand(w);
             Assert.Equal(WindowState.Maximized, w.WindowState);
-            Assert.Equal(GlyphRestore, w.ExpandGlyphForTests);
+            Assert.Same(w.FindResource("IconRestore"), w.ExpandIconForTests);
             Assert.Equal("Restore popout", w.ExpandToolTipForTests);
 
             ClickExpand(w);
             Assert.Equal(WindowState.Normal, w.WindowState);
-            Assert.Equal(GlyphMaximize, w.ExpandGlyphForTests);
+            Assert.Same(w.FindResource("IconExpand"), w.ExpandIconForTests);
             Assert.Equal("Expand popout", w.ExpandToolTipForTests);
         });
 
@@ -1906,7 +1902,7 @@ public class WpfRuntimeTests : IDisposable
         ClickExpand(w);
         Assert.True(w.HandleEscapeForTests());
         Assert.Equal(WindowState.Normal, w.WindowState);
-        Assert.Equal(GlyphMaximize, w.ExpandGlyphForTests);
+        Assert.Same(w.FindResource("IconExpand"), w.ExpandIconForTests);
     });
 
     [Fact]

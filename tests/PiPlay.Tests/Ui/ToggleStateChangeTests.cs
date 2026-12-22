@@ -281,18 +281,22 @@ public class ToggleStateChangeTests : IDisposable
     });
 
     [Fact]
-    public void Settings_focused_overlay_toggle_acts_on_IsChecked_changes() => StaTestThread.Invoke(() =>
+    public void Settings_view_cards_act_on_IsChecked_changes() => StaTestThread.Invoke(() =>
     {
-        var w = new SettingsWindow(isBrowserReady: true);
-        var focused = (ToggleButton)w.FindName("FocusedOverlayToggle")!;
+        var w = new SettingsWindow(isBrowserReady: true, focusedPresentation: true);
+        var standard = (ToggleButton)w.FindName("StandardViewCard")!;
+        var focused = (ToggleButton)w.FindName("FocusedViewCard")!;
+        Assert.True(focused.IsChecked);
+        Assert.False(w.AppearanceChanged);   // ctor seeding must not count as a change
+
+        standard.IsChecked = true;
         Assert.False(w.FocusedPresentation);
+        Assert.False(focused.IsChecked);
+        Assert.True(w.AppearanceChanged);
 
         focused.IsChecked = true;
         Assert.True(w.FocusedPresentation);
-
-        focused.IsChecked = false;
-        Assert.False(w.FocusedPresentation);
-        Assert.True(w.AppearanceChanged);
+        Assert.False(standard.IsChecked);
     });
 
     [Fact]

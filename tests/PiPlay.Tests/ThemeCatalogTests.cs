@@ -405,8 +405,7 @@ public class ThemeCatalogTests
 
     private static void AssertDensityMatchesSpec(
         string id, double controlHeight, double iconButtonSize, double scrollbarThickness,
-        Thickness buttonPadding, Thickness inputPadding,
-        Thickness presetChipPadding, Thickness toolTipPadding, Thickness borderThicknessDefault)
+        Thickness buttonPadding, Thickness inputPadding, Thickness toolTipPadding, Thickness borderThicknessDefault)
     {
         var d = ThemeCatalog.PresetFor(id).Density;
         Assert.Equal(controlHeight, d.ControlHeight);
@@ -414,7 +413,6 @@ public class ThemeCatalogTests
         Assert.Equal(scrollbarThickness, d.ScrollbarThickness);
         Assert.Equal(buttonPadding, d.ButtonPadding);
         Assert.Equal(inputPadding, d.InputPadding);
-        Assert.Equal(presetChipPadding, d.PresetChipPadding);
         Assert.Equal(toolTipPadding, d.ToolTipPadding);
         Assert.Equal(borderThicknessDefault, d.BorderThicknessDefault);
     }
@@ -423,21 +421,18 @@ public class ThemeCatalogTests
     public void Sharp_dark_density_matches_the_v2_spec_literals() => AssertDensityMatchesSpec(
         "sharp-dark", controlHeight: 30, iconButtonSize: 30, scrollbarThickness: 8,
         buttonPadding: new Thickness(10, 5, 10, 5), inputPadding: new Thickness(8, 0, 8, 0),
-        presetChipPadding: new Thickness(8, 0, 8, 0),
         toolTipPadding: new Thickness(7, 4, 7, 4), borderThicknessDefault: new Thickness(1));
 
     [Fact]
     public void Minimal_density_matches_the_v2_spec_literals() => AssertDensityMatchesSpec(
         "minimal", controlHeight: 34, iconButtonSize: 32, scrollbarThickness: 10,
         buttonPadding: new Thickness(12, 6, 12, 6), inputPadding: new Thickness(10, 0, 10, 0),
-        presetChipPadding: new Thickness(10, 0, 10, 0),
         toolTipPadding: new Thickness(8, 5, 8, 5), borderThicknessDefault: new Thickness(1));
 
     [Fact]
     public void Soft_glass_density_matches_the_v2_spec_literals() => AssertDensityMatchesSpec(
         "soft-glass", controlHeight: 38, iconButtonSize: 36, scrollbarThickness: 10,
         buttonPadding: new Thickness(16, 9, 16, 9), inputPadding: new Thickness(14, 2, 14, 2),
-        presetChipPadding: new Thickness(14, 0, 14, 0),
         toolTipPadding: new Thickness(10, 7, 10, 7), borderThicknessDefault: new Thickness(1));
 
     [Fact]

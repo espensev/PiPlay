@@ -127,20 +127,21 @@ public class XamlInvariantTests
         }},
         new object[] { "PlayerWindow.xaml", new[]
         {
-            "ChromeStrip", "PopoutTitleText", "PresentationToggle", "FadeToggle", "PinToggle", "ExpandButton", "CloseButton", "Player",
+            "ChromeStrip", "PopoutTitleText", "SaveProfileButton", "SettingsButton", "PresentationToggle", "FadeToggle",
+            "PinToggle", "ExpandButton", "CloseButton", "Player",
         }},
         new object[] { "SettingsWindow.xaml", new[]
         {
             "SettingsScroll",
             "AppearanceTabButton", "StageTabButton", "PrivacyTabButton", "ResetPresetDefaultsButton",
-            "FocusedOverlayHintText",
+            "TopBarHintText", "CancelButton",
             "ResetAppStateButton", "ResetDescriptionText",
             "ClearBrowserDataButton", "ClearDescriptionText", "CloseButton",
             "ThemeSharpDarkPreset", "ThemeMinimalPreset", "ThemeSoftGlassPreset",
             "AccentPicker",
             "CornerStyleThemeChip", "CornerStyleSquareChip",
             "CornerStyleRoundChip",
-            "FocusedOverlayToggle",
+            "StandardViewCard", "FocusedViewCard",
             "FadeDelayShortPreset", "FadeDelayNormalPreset", "FadeDelayLongPreset",
             "ActiveOpacitySlider", "IdleOpacitySlider",
             "StripAutoHideToggle",
@@ -207,25 +208,6 @@ public class XamlInvariantTests
         var done = doc.Descendants(XamlTestFiles.Pres + "Button")
             .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "DoneButton");
         Assert.Equal("{StaticResource AccentButton}", done.Attribute("Style")?.Value);
-    }
-
-    [Fact]
-    public void Settings_theme_hint_matches_the_actual_preview_contract()
-    {
-        var hint = XamlTestFiles.Load("SettingsWindow.xaml").Descendants()
-            .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "ThemeHintText")
-            .Attribute("Text")?.Value;
-
-        Assert.Contains("Changes preview live", hint);
-        Assert.Contains("Done keeps them", hint);
-        Assert.Contains("closing Settings undoes them", hint);
-
-        // The hint is worded for the whole dialog and sits with the tab strip, outside the scroll
-        // (it lived under the "Theme" label where only Appearance readers saw it).
-        var scroll = XamlTestFiles.Load("SettingsWindow.xaml").Descendants(XamlTestFiles.Pres + "ScrollViewer")
-            .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "SettingsScroll");
-        Assert.DoesNotContain(scroll.Descendants(),
-            e => e.Attribute(XamlTestFiles.X + "Name")?.Value == "ThemeHintText");
     }
 
     [Fact]
@@ -452,7 +434,6 @@ public class XamlInvariantTests
 
     [Theory]
     [InlineData("MainWindow.xaml")]
-    [InlineData("PlayerWindow.xaml")]
     [InlineData("SettingsWindow.xaml")]
     public void Glyph_controls_use_the_icon_font(string file)
     {
@@ -554,39 +535,6 @@ public class XamlInvariantTests
         Assert.Equal("Idle whole popout opacity", idle.Attribute("AutomationProperties.Name")?.Value);
         Assert.Contains("Source top bar", active.Attribute("ToolTip")?.Value);
         Assert.Contains("whole popout", idle.Attribute("ToolTip")?.Value, StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>
-    /// The cards advertise each preset's opacity and default accent to the user. The expected label
-    /// and swatch color are derived from ThemeCatalog and asserted on the specific named card so
-    /// neither can drift from the preset it describes or match an unrelated element in the window.
-    /// </summary>
-    [Theory]
-    [InlineData("ThemeSharpDarkPreset", "sharp-dark", "Crisp")]
-    [InlineData("ThemeMinimalPreset", "minimal", "Quiet")]
-    [InlineData("ThemeSoftGlassPreset", "soft-glass", "Glass")]
-    public void Theme_preset_cards_advertise_the_opacity_and_swatch_the_preset_actually_applies(
-        string cardName, string presetId, string role)
-    {
-        var preset = ThemeCatalog.PresetFor(presetId);
-        // Review §7: the cue drops the percentage — it showed the active level while the Popout
-        // rests at the idle one.
-        var expectedLabel = role;
-
-        var card = XamlTestFiles.Load("SettingsWindow.xaml")
-            .Descendants(XamlTestFiles.Pres + "ToggleButton")
-            .Single(e => e.Attribute(XamlTestFiles.X + "Name")?.Value == cardName);
-
-        Assert.Equal(presetId, card.Attribute("Tag")?.Value);
-
-        var texts = card.Descendants(XamlTestFiles.Pres + "TextBlock")
-            .Select(e => e.Attribute("Text")?.Value)
-            .Where(v => v is not null)
-            .ToHashSet();
-        Assert.Contains(expectedLabel, texts);
-
-        var swatch = card.Descendants(XamlTestFiles.Pres + "Border").Single();
-        Assert.Equal(preset.DefaultAccentColor, swatch.Attribute("Background")?.Value, ignoreCase: true);
     }
 
     [Fact]
@@ -772,7 +720,6 @@ public class XamlInvariantTests
             .ToDictionary(e => e.Attribute(XamlTestFiles.X + "Key")!.Value, e => e.Value.Trim());
         Assert.Equal(Hv(density.ButtonPadding), thicknesses["DensityButtonPadding"]);
         Assert.Equal(Hv(density.InputPadding), thicknesses["DensityInputPadding"]);
-        Assert.Equal(Hv(density.PresetChipPadding), thicknesses["DensityPresetChipPadding"]);
         Assert.Equal(Hv(density.ToolTipPadding), thicknesses["DensityToolTipPadding"]);
         Assert.Equal(new Thickness(1), density.BorderThicknessDefault);   // catalog stays uniform 1...
         Assert.Equal("1", thicknesses["BorderThicknessDefault"]);          // ...and seeds as the "1" shorthand
@@ -826,7 +773,6 @@ public class XamlInvariantTests
         // would silently oversize the Sharp scrollbar; lock it too (review feas08-misses-scrollbar-minwidth).
         AssertSetter(controls, "ScrollBar", "MinWidth", "DensityScrollbarThickness");
         AssertSetter(controls, "ToolTip", "BorderThickness", "BorderThicknessDefault");
-        AssertSetter(settings, "PresetToggle", "Height", "DensityControlHeight");
     }
 
     // --- Theme contrast (WCAG) computed from the actual Colors.xaml tokens ---
@@ -882,14 +828,6 @@ public class XamlInvariantTests
     {
         // Review 2026-11-29 M-11: AccentPrimary as small text lands below 4.5:1 on the surfaces it
         // is painted on. Every small-text consumer must ride the derived AccentText token instead.
-        var chipChecked = XamlTestFiles.Load("SettingsWindow.xaml").Descendants()
-            .Where(e => e.Name.LocalName == "Trigger" && (string?)e.Attribute("Property") == "IsChecked")
-            .SelectMany(t => t.Elements(XamlTestFiles.Pres + "Setter"))
-            .Where(s => s.Attribute("Property")?.Value == "Foreground")
-            .ToList();
-        Assert.All(chipChecked, s =>
-            Assert.Equal("{DynamicResource AccentText}", s.Attribute("Value")?.Value));
-
         var main = XamlTestFiles.Load("MainWindow.xaml").Descendants()
             .Where(e => e.Attribute(XamlTestFiles.X + "Name")?.Value is "PinnedHint" or "PlaceholderBadgeText")
             .ToList();
@@ -921,29 +859,29 @@ public class XamlInvariantTests
     }
 
     [Fact]
-    public void Checked_settings_chips_show_a_focus_ring_that_differs_from_the_checked_border()
+    public void Settings_tabs_and_cards_show_keyboard_focus_apart_from_selection()
     {
-        // Review 2026-11-29 §4 row A4: on a checked chip the keyboard-focus ring painted the same
-        // AccentBorder as the checked border, so keyboard focus was invisible. The focus trigger's
-        // BorderBrush must be a different token.
-        var style = XamlTestFiles.Load("SettingsWindow.xaml").Descendants(XamlTestFiles.Pres + "Style")
-            .Where(e => e.Attribute(XamlTestFiles.X + "Key")?.Value is "PresetToggle" or "ThemeCardToggle");
-        Assert.Equal(2, style.Count());
+        // Review 2026-11-29 §4 row A4: a focus ring painted like the selection is invisible on the selection.
+        var styles = XamlTestFiles.Load("SettingsWindow.xaml").Descendants(XamlTestFiles.Pres + "Style")
+            .Where(e => e.Attribute(XamlTestFiles.X + "Key")?.Value is "SettingsTab" or "PictureCard")
+            .ToList();
+        Assert.Equal(2, styles.Count);
 
-        foreach (var chip in style)
+        foreach (var style in styles)
         {
-            string? BorderBrushOf(string triggerProperty) => chip.Descendants()
-                .Where(e => e.Name.LocalName == "Trigger" && (string?)e.Attribute("Property") == triggerProperty)
-                .SelectMany(t => t.Elements(XamlTestFiles.Pres + "Setter"))
-                .SingleOrDefault(s => s.Attribute("Property")?.Value == "BorderBrush")
-                ?.Attribute("Value")?.Value;
+            (string? Target, string? Brush) BorderOf(string triggerProperty)
+            {
+                var setter = style.Descendants()
+                    .Where(e => e.Name.LocalName == "Trigger" && (string?)e.Attribute("Property") == triggerProperty)
+                    .SelectMany(t => t.Elements(XamlTestFiles.Pres + "Setter"))
+                    .Single(s => s.Attribute("Property")?.Value == "BorderBrush");
+                return (setter.Attribute("TargetName")?.Value, setter.Attribute("Value")?.Value);
+            }
 
-            var checkedBorder = BorderBrushOf("IsChecked");
-            var focusBorder = BorderBrushOf("IsKeyboardFocused");
-            Assert.Equal("{DynamicResource AccentBorder}", checkedBorder);
-            Assert.False(string.IsNullOrEmpty(focusBorder),
-                "the chip style must paint a keyboard-focus border");
-            Assert.NotEqual(checkedBorder, focusBorder);
+            var selected = BorderOf("IsChecked");
+            var focused = BorderOf("IsKeyboardFocused");
+            Assert.NotEqual(selected.Brush, focused.Brush);
+            Assert.Equal("{DynamicResource TextPrimary}", focused.Brush);
         }
     }
 
@@ -988,11 +926,10 @@ public class XamlInvariantTests
 
         foreach (var name in new[]
         {
-            "ThemeSharpDarkPreset", "ThemeMinimalPreset", "ThemeSoftGlassPreset",
             "AccentPicker",
             "CornerStyleThemeChip", "CornerStyleSquareChip",
             "CornerStyleRoundChip",
-            "FocusedOverlayToggle",
+            "StandardViewCard", "FocusedViewCard",
             "FadeDelayShortPreset", "FadeDelayNormalPreset", "FadeDelayLongPreset",
             "ActiveOpacitySlider", "IdleOpacitySlider",
             "StripAutoHideToggle",
