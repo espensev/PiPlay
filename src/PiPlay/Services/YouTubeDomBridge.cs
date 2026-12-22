@@ -66,14 +66,16 @@ public static class YouTubeDomBridge
         "||document.querySelector('video.html5-main-video')" +
         "||document.querySelector('video'))";
 
+    // YouTube starts a video by moving it to its first second itself. Until something has played, the
+    // element may still tell zero, and a time set from outside is undone or hangs the video.
     private const string AskPlayer =
         "const player = v.closest('#movie_player,.html5-video-player');" +
-        "const adShowing = !!player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));";
+        "const adShowing = !!player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));" +
+        "const started = v.readyState > 0 && (v.paused || v.played.length > 0);";
 
     // Moving or speeding up playback can skip an ad. Scripts that write either first ask the video's
-    // player; with an ad showing, or no player to ask, they leave time and speed alone. So they do
-    // while nothing is loaded, as between an ad and the video: YouTube's own start would undo it.
-    private const string MayRetime = AskPlayer + "const mayRetime = !!player && !adShowing && v.readyState > 0;";
+    // player; with an ad showing, or no player to ask, they leave time and speed alone.
+    private const string MayRetime = AskPlayer + "const mayRetime = !!player && !adShowing && started;";
 
     internal static readonly string ReadStateScript = $@"
 (() => {{
@@ -82,8 +84,7 @@ public static class YouTubeDomBridge
   {AskPlayer}
   const ask = question => {{ try {{ return question(); }} catch (e) {{ return null; }} }};
   // An ad plays in the same element, on its own clock. The player still knows the video's.
-  // Before anything has loaded, zero is no position: the video may start elsewhere.
-  const time = adShowing ? ask(() => player.getCurrentTime()) : v.currentTime || (v.readyState > 0 ? 0 : null);
+  const time = adShowing ? ask(() => player.getCurrentTime()) : started ? v.currentTime : null;
   return {{
     documentUrl: location.href,
     videoId: ask(() => player.getVideoData().video_id),
