@@ -81,6 +81,90 @@ public static class ProfilePage
             .FirstOrDefault();
     }
 
+    /// <summary>
+    /// A short name from a page title: what stands before its first separator, without a trailing
+    /// "(...)" or "[...]". A " - " stays, because song titles use it for "Artist - Song".
+    /// </summary>
+    public static string SuggestName(string? title)
+    {
+        const int longest = 40;
+        var name = (title ?? string.Empty).Trim();
+
+        // A separator inside a remark parts the remark, not the title: "[4K | 60FPS] Walking".
+        var remarks = Remarks(name, out _);
+        for (var at = 3; at < name.Length - 2; at++)
+        {
+            if (name[at] != ' ' || name[at + 2] != ' ' || !"\u2014\u2013|\u2022\u00B7".Contains(name[at + 1])) continue;
+            if (remarks.Any(remark => remark.Start < at && at < remark.End)) continue;
+            name = name[..at].TrimEnd();
+            break;
+        }
+
+        // Drop a trailing remark, whole: "Song (Live (2020))" leaves "Song".
+        if (name.Length > 0 && name[^1] is ')' or ']')
+        {
+            var close = name[^1];
+            var opening = close == ')' ? '(' : '[';
+            var depth = 0;
+            for (var at = name.Length - 1; at > 0; at--)
+            {
+                if (name[at] == close) depth++;
+                else if (name[at] == opening && --depth == 0)
+                {
+                    name = name[..at].TrimEnd();
+                    break;
+                }
+            }
+        }
+
+        if (name.Length > longest)
+        {
+            var space = name.LastIndexOf(' ', longest);
+            var end = space > 0 ? space : longest;
+            if (char.IsHighSurrogate(name[end - 1])) end--;   // half an emoji cannot be stored
+            name = name[..end].TrimEnd();
+        }
+
+        // A cut can leave a remark open. Half of one is worse than none of it, unless it is all there is.
+        Remarks(name, out var unclosed);
+        return unclosed switch
+        {
+            < 0 => name,
+            0 => name[1..].TrimStart(),
+            _ => name[..unclosed].TrimEnd(),
+        };
+    }
+
+    /// <summary>The closed "(...)" and "[...]" in a text, and where the first one left open starts, or -1.</summary>
+    private static List<(int Start, int End)> Remarks(string text, out int unclosed)
+    {
+        var open = new List<int>();
+        var closed = new List<(int, int)>();
+        for (var at = 0; at < text.Length; at++)
+        {
+            if (text[at] is not ('(' or '[' or ')' or ']') || IsMouth(text, at)) continue;
+            if (text[at] is '(' or '[')
+            {
+                open.Add(at);
+            }
+            else if (open.Count > 0)
+            {
+                closed.Add((open[^1], at));
+                open.RemoveAt(open.Count - 1);
+            }
+        }
+        unclosed = open.Count > 0 ? open[0] : -1;
+        return closed;
+    }
+
+    // The bracket of a ":(" or ":-)" that stands as a word of its own.
+    private static bool IsMouth(string text, int at)
+    {
+        var eyes = at - 1;
+        if (eyes > 0 && text[eyes] == '-') eyes--;
+        return eyes >= 0 && text[eyes] is (':' or ';' or '=') && (eyes == 0 || char.IsWhiteSpace(text[eyes - 1]));
+    }
+
     public static string Label(ProfilePageKind? kind) => kind switch
     {
         ProfilePageKind.Video => "Video",

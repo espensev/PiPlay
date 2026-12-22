@@ -85,8 +85,6 @@ public class AccentColorPickerTests
         Assert.False(picker.IsSelectedReadable);
         Assert.False(readable);
         Assert.Equal("#A78BFA", picker.SelectedColor);
-        Assert.False(Prompt.CanSaveProfileAccent(useProfileAccent: true, picker));
-        Assert.True(Prompt.CanSaveProfileAccent(useProfileAccent: false, picker));
     });
 
     [Fact]

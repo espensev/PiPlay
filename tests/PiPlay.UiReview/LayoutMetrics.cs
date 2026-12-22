@@ -84,11 +84,11 @@ internal static class LayoutMetrics
                     var title = (TextBlock)h.Source.FindName("TitleText")!;
                     var popText = (FrameworkElement)h.Source.FindName("PopOutButtonText")!;
                     var popButton = (FrameworkElement)h.Source.FindName("PopOutButton")!;
-                    var combo = (FrameworkElement)h.Source.FindName("ProfilesCombo")!;
+                    var profiles = (FrameworkElement)h.Source.FindName("ProfilesButton")!;
                     var toolbar = (FrameworkElement)h.Source.FindName("SourceToolbar")!;
                     var close = (FrameworkElement)h.Source.FindName("CloseButton")!;
                     var closeRight = close.TransformToAncestor(toolbar).Transform(new Point(close.ActualWidth, 0)).X;
-                    Console.WriteLine($"{theme,-10} window={width,4:0} toolbar={toolbar.ActualWidth,5:0} urlBox={url.ActualWidth,5:0} combo={combo.ActualWidth,4:0} popOutBtn={popButton.ActualWidth,4:0} label={(popText.IsVisible ? "shown" : "HIDDEN")} title={(title.IsVisible ? "shown" : "hidden")} titleText=\"{title.Text}\" closeBtnRight={closeRight:0}{(closeRight > toolbar.ActualWidth + 0.5 ? " OVERFLOW " + (closeRight - toolbar.ActualWidth).ToString("0") + " DIP" : "")}");
+                    Console.WriteLine($"{theme,-10} window={width,4:0} toolbar={toolbar.ActualWidth,5:0} urlBox={url.ActualWidth,5:0} profiles={profiles.ActualWidth,4:0} popOutBtn={popButton.ActualWidth,4:0} label={(popText.IsVisible ? "shown" : "HIDDEN")} title={(title.IsVisible ? "shown" : "hidden")} titleText=\"{title.Text}\" closeBtnRight={closeRight:0}{(closeRight > toolbar.ActualWidth + 0.5 ? " OVERFLOW " + (closeRight - toolbar.ActualWidth).ToString("0") + " DIP" : "")}");
                 });
             }
         }

@@ -235,7 +235,6 @@ public class WpfRuntimeTests : IDisposable
         Assert.Equal(density.ScrollbarThickness, (double)res["DensityScrollbarThickness"]);
         Assert.Equal(density.ButtonPadding, (Thickness)res["DensityButtonPadding"]);
         Assert.Equal(density.InputPadding, (Thickness)res["DensityInputPadding"]);
-        Assert.Equal(density.MenuItemPadding, (Thickness)res["DensityMenuItemPadding"]);
         Assert.Equal(density.ToolTipPadding, (Thickness)res["DensityToolTipPadding"]);
         // BorderThicknessDefault resolves as a Thickness struct (a double/string would crash the
         // .NET 10 DynamicResource BorderThickness consumer).
@@ -275,140 +274,6 @@ public class WpfRuntimeTests : IDisposable
         ThemeResourceApplier.Apply(res, new ThemeSettings { ThemeId = "sharp-dark" });
         Assert.Null(res["ElevationPopup"]);
         Assert.Null(res["ElevationPanel"]);
-    });
-
-    [Fact]
-    public void ComboBox_dropdown_consumes_the_inner_elevation_token() => StaTestThread.Invoke(() =>
-    {
-        // Task 7: the ComboBox dropdown surface (DropDownBorder, hosted in a real Popup HWND) carries the
-        // inner elevation via {DynamicResource ElevationPopup} — a frozen DropShadowEffect for Soft Glass /
-        // Minimal, and a null Effect (flat) for Sharp. Replacing the app token restyles the realized
-        // border, the same replace-not-mutate path proven for palette/radius/density.
-        var original = Application.Current.Resources["ElevationPopup"];
-        try
-        {
-            var sentinel = new DropShadowEffect { BlurRadius = 17, ShadowDepth = 2, Opacity = 0.3, Color = Colors.Black };
-            sentinel.Freeze();
-            Application.Current.Resources["ElevationPopup"] = sentinel;
-
-            var combo = new ComboBox { Style = (Style)Application.Current.FindResource("DarkComboBox") };
-            combo.Measure(new Size(200, 32));
-            combo.ApplyTemplate();
-            var dropDownBorder = (Border)combo.Template.FindName("DropDownBorder", combo)!;
-            Assert.Same(sentinel, dropDownBorder.Effect);
-
-            // Sharp Dark resolves ElevationPopup to null → the dropdown is flat (no inner shadow).
-            Application.Current.Resources["ElevationPopup"] = null;
-            var sharpCombo = new ComboBox { Style = (Style)Application.Current.FindResource("DarkComboBox") };
-            sharpCombo.Measure(new Size(200, 32));
-            sharpCombo.ApplyTemplate();
-            var sharpBorder = (Border)sharpCombo.Template.FindName("DropDownBorder", sharpCombo)!;
-            Assert.Null(sharpBorder.Effect);
-        }
-        finally
-        {
-            Application.Current.Resources["ElevationPopup"] = original;   // never pollute the shared app
-        }
-    });
-
-    [Fact]
-    public void Profile_combo_keeps_a_neutral_outer_frame() => StaTestThread.Invoke(() =>
-    {
-        var combo = new ComboBox
-        {
-            Style = (Style)Application.Current.FindResource("DarkComboBox"),
-            ItemsSource = new[]
-            {
-                new Profile
-                {
-                    Name = "Violet",
-                    Url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-                    AccentColor = "#A78BFA",
-                },
-            },
-            SelectedIndex = 0,
-        };
-
-        combo.Measure(new Size(200, 32));
-        combo.Arrange(new Rect(0, 0, 200, 32));
-        combo.ApplyTemplate();
-        var toggle = (ToggleButton)combo.Template.FindName("ToggleButton", combo)!;
-        toggle.ApplyTemplate();
-        var frame = (Border)toggle.Template.FindName("bd", toggle)!;
-
-        var brush = Assert.IsType<SolidColorBrush>(frame.BorderBrush);
-        Assert.Equal(Colors.Transparent, brush.Color);
-    });
-
-    [Fact]
-    public void Profile_identity_marker_keeps_valid_dark_color_visible() => StaTestThread.Invoke(() =>
-    {
-        var originalSurface = Application.Current.Resources["SurfaceHover"];
-        var preset = ThemeCatalog.PresetFor("sharp-dark");
-        try
-        {
-            var initialSurface = new SolidColorBrush(ThemeColors.ParseColor(preset.Palette.SurfaceHover));
-            initialSurface.Freeze();
-            Application.Current.Resources["SurfaceHover"] = initialSurface;
-
-            var window = new MainWindow();
-            var combo = (ComboBox)window.FindName("ProfilesCombo")!;
-            combo.ItemsSource = new[]
-            {
-                new Profile
-                {
-                    Name = "Dark identity",
-                    Url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-                    AccentColor = preset.Palette.SurfaceRaised,
-                },
-            };
-            combo.SelectedIndex = 0;
-            combo.Measure(new Size(150, 32));
-            combo.Arrange(new Rect(0, 0, 150, 32));
-            combo.ApplyTemplate();
-            combo.UpdateLayout();
-
-            var content = (ContentPresenter)combo.Template.FindName("ContentSite", combo)!;
-            content.ApplyTemplate();
-            var row = Assert.IsType<Grid>(FindVisualChild(content, "ProfileIdentityRow"));
-            var rail = Assert.IsType<Border>(FindVisualChild(row, "ProfileIdentityColorRail"));
-            rail.GetBindingExpression(Border.BackgroundProperty)?.UpdateTarget();
-            Assert.Null(row.Background);
-            Assert.Equal(Visibility.Visible, rail.Visibility);
-            Assert.Equal(new Thickness(0, 2, 8, 2), rail.Margin);
-            var first = Assert.IsType<SolidColorBrush>(rail.Background).Color;
-            var ratio = ThemeColors.ContrastRatio(first, initialSurface.Color);
-            Assert.True(ratio >= 3.0, $"Profile identity rail contrast is only {ratio:F2}:1.");
-
-            // The rail carries SurfaceHover through a DynamicResource-backed Tag into its
-            // MultiBinding, so an already-realized marker must reconvert on a live theme surface swap.
-            var replacementSurface = new SolidColorBrush(Color.FromRgb(0x3A, 0x43, 0x50));
-            replacementSurface.Freeze();
-            Application.Current.Resources["SurfaceHover"] = replacementSurface;
-            rail.Dispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
-            var updated = Assert.IsType<SolidColorBrush>(rail.Background).Color;
-            Assert.NotEqual(first, updated);
-            Assert.True(ThemeColors.ContrastRatio(updated, replacementSurface.Color) >= 3.0);
-
-            combo.ItemsSource = new[]
-            {
-                new Profile { Name = "Plain", Url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ" },
-            };
-            combo.SelectedIndex = 0;
-            combo.UpdateLayout();
-            content.ApplyTemplate();
-            row = Assert.IsType<Grid>(FindVisualChild(content, "ProfileIdentityRow"));
-            rail = Assert.IsType<Border>(FindVisualChild(row, "ProfileIdentityColorRail"));
-            rail.GetBindingExpression(Border.BackgroundProperty)?.UpdateTarget();
-            Assert.Null(row.Background);
-            Assert.Equal(Visibility.Collapsed, rail.Visibility);
-            Assert.Equal(new Thickness(0), rail.Margin);
-            Assert.Equal(Colors.Transparent, Assert.IsType<SolidColorBrush>(rail.Background).Color);
-        }
-        finally
-        {
-            Application.Current.Resources["SurfaceHover"] = originalSurface;
-        }
     });
 
     [Fact]
@@ -1143,24 +1008,25 @@ public class WpfRuntimeTests : IDisposable
     {
         var w = new MainWindow();
         var pin = (ToggleButton)w.FindName("PinToggle")!;
-        var profiles = (ComboBox)w.FindName("ProfilesCombo")!;
 
         // Drive a dirty pre-state so the assertions prove the reset TRANSITION, not the
         // already-true fresh-construction defaults. (Setting IsChecked programmatically does not
-        // fire the Click handler; setting ItemsSource leaves SelectedIndex at -1, so no navigation.)
-        pin.IsChecked = true;
-        profiles.ItemsSource = new[]
+        // fire the Click handler; making a profile active opens nothing, so no navigation.)
+        w.ReplaceSettingsForTests(new AppSettings
         {
-            new Profile { Name = "Lo-fi", Url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ" },
-        };
-        Assert.NotEmpty(profiles.Items);
+            ActiveProfileName = "Lo-fi",
+            Profiles = { new Profile { Name = "Lo-fi", Url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ" } },
+        });
+        pin.IsChecked = true;
+        var profiles = (TextBlock)w.FindName("ProfilesButtonText")!;
+        Assert.Equal("Lo-fi", profiles.Text);
         Assert.True(pin.IsChecked);
 
         // CoreWebView2 is null because the window is never shown (Loaded never runs).
         var ex = Record.Exception(() => w.ApplyResetState());
 
         Assert.Null(ex);
-        Assert.Empty(profiles.Items);                               // profiles cleared by reset
+        Assert.Equal("Profiles", profiles.Text);                    // profiles cleared by reset
         Assert.False(pin.IsChecked);                                // pin turned off by reset
         Assert.Null(w.PendingUrlForTests);                          // reset queued no navigation
         Assert.Null(((WebView2)w.FindName("Browser")!).Source);     // browser source untouched
@@ -1229,7 +1095,7 @@ public class WpfRuntimeTests : IDisposable
         var title = (TextBlock)w.FindName("TitleText")!;
         var tag = (TextBlock)w.FindName("ChannelTag")!;
         var brand = (FrameworkElement)w.FindName("SourceBrandGroup")!;
-        var combo = (ComboBox)w.FindName("ProfilesCombo")!;
+        var profiles = (Button)w.FindName("ProfilesButton")!;
 
         w.ApplyChannelTitleForTests(PiPlayChannel.Stable);
 
@@ -1238,7 +1104,7 @@ public class WpfRuntimeTests : IDisposable
         Assert.Equal(Visibility.Visible, title.Visibility);
         Assert.Equal(Visibility.Visible, tag.Visibility);   // "Stable" tag rides along in Full
         Assert.Equal(Visibility.Visible, brand.Visibility);
-        Assert.Equal(168, combo.Width);
+        Assert.Equal(204, profiles.Width);
         Assert.Equal(new Thickness(0, 0, 8, 0), icon.Margin);
 
         w.ApplySourceToolbarTier(SourceToolbarTier.Compact);
@@ -1246,17 +1112,17 @@ public class WpfRuntimeTests : IDisposable
         Assert.Equal(Visibility.Visible, title.Visibility);
         Assert.Equal(Visibility.Visible, tag.Visibility);
         Assert.Equal(new Thickness(0), icon.Margin);
-        Assert.Equal(128, combo.Width);
+        Assert.Equal(164, profiles.Width);
 
         w.ApplySourceToolbarTier(SourceToolbarTier.Narrow);
         Assert.Equal(Visibility.Collapsed, title.Visibility);
         Assert.Equal(Visibility.Collapsed, tag.Visibility);   // the tag must fold with the title
         Assert.Equal(Visibility.Visible, brand.Visibility);
-        Assert.Equal(128, combo.Width);
+        Assert.Equal(164, profiles.Width);
 
         w.ApplySourceToolbarTier(SourceToolbarTier.Tight);
         Assert.Equal(Visibility.Collapsed, brand.Visibility);
-        Assert.Equal(96, combo.Width);
+        Assert.Equal(132, profiles.Width);
 
         w.ApplyChannelTitleForTests(PiPlayChannel.Default);
         w.ApplySourceToolbarTier(SourceToolbarTier.Full);
@@ -1344,7 +1210,7 @@ public class WpfRuntimeTests : IDisposable
         w.ApplyChannelTitleForTests(PiPlayChannel.Stable);   // the widest brand: title plus "Stable" tag
         var brand = (FrameworkElement)w.FindName("SourceBrandGroup")!;
         var hint = (TextBlock)w.FindName("PinnedHint")!;
-        var combo = (ComboBox)w.FindName("ProfilesCombo")!;
+        var profiles = (Button)w.FindName("ProfilesButton")!;
 
         // The narrowest width at which the unpinned header is not tight, found by asking the header itself.
         double? edge = null;
@@ -1364,7 +1230,7 @@ public class WpfRuntimeTests : IDisposable
         Assert.NotEqual(SourceToolbarTier.Tight, w.ToolbarTierForTests);
         Assert.Equal(Visibility.Visible, brand.Visibility);          // the brand icon stays
         Assert.Equal(Visibility.Collapsed, hint.Visibility);         // the hint went first
-        Assert.Equal(128, combo.Width);
+        Assert.Equal(164, profiles.Width);
     });
 
     /// <summary>
@@ -2472,24 +2338,6 @@ public class WpfRuntimeTests : IDisposable
     });
 
     [Fact]
-    public void Profile_presentation_picker_is_separate_and_round_trips_all_tokens() => StaTestThread.Invoke(() =>
-    {
-        Assert.Null(Prompt.BuildPresentationPicker(null).SelectedPresentation());
-        Assert.Null(Prompt.BuildPresentationPicker("bogus").SelectedPresentation());
-        Assert.Equal("standard", Prompt.BuildPresentationPicker("STANDARD").SelectedPresentation());
-        Assert.Equal("focused", Prompt.BuildPresentationPicker(" Focused ").SelectedPresentation());
-
-        var (element, selectedPresentation) = Prompt.BuildPresentationPicker(null);
-        var combo = (ComboBox)element;
-        Assert.Equal(3, combo.Items.Count);
-
-        combo.SelectedIndex = 1;
-        Assert.Equal("standard", selectedPresentation());
-        combo.SelectedIndex = 2;
-        Assert.Equal("focused", selectedPresentation());
-    });
-
-    [Fact]
     public void Focused_presentation_hides_native_chrome_only_after_the_overlay_handshake() =>
         StaTestThread.Invoke(() =>
         {
@@ -2697,18 +2545,6 @@ public class WpfRuntimeTests : IDisposable
         Assert.Equal(Visibility.Collapsed, ((FrameworkElement)w.FindName("ChromeStrip")!).Visibility);
     });
 
-    [Fact]
-    public void Prompt_validation_and_topmost_picker_cover_obsidian_stage_guards() => StaTestThread.Invoke(() =>
-    {
-        Assert.False(Prompt.ValidateRequiredName("   ", out _));
-        Assert.True(Prompt.ValidateRequiredName("  Work Mix  ", out var trimmed));
-        Assert.Equal("Work Mix", trimmed);
-
-        var (panel, getter) = Prompt.BuildTopmostPicker(true);
-        Assert.NotNull(panel);
-        Assert.True(getter());
-    });
-
     // --- Dark theme is actually wired at runtime (rebuts the stale "renders light" reports) ---
 
     [Fact]
@@ -2717,8 +2553,6 @@ public class WpfRuntimeTests : IDisposable
         var w = new MainWindow();
 
         // The chrome controls use the dark styles (not platform-default light ones).
-        Assert.Same(Application.Current.TryFindResource("DarkComboBox"),
-            ((ComboBox)w.FindName("ProfilesCombo")!).Style);
         Assert.Same(Application.Current.TryFindResource("DarkTextBox"),
             ((TextBox)w.FindName("UrlBox")!).Style);
         Assert.IsType<Style>(Application.Current.TryFindResource("DangerButton"));

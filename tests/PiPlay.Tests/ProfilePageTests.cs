@@ -104,4 +104,32 @@ public class ProfilePageTests
         }));
         Assert.Equal("Address not supported", ProfilePage.Describe(new Profile { Url = "https://example.com/" }));
     }
+
+    [Theory]
+    [InlineData("Slowdown 24/7 \u2014 lo-fi beats to relax/study to", "Slowdown 24/7")]
+    [InlineData("Morning set \u2013 part 2 | Studio", "Morning set")]
+    [InlineData("Talk | Conf \u2022 2026", "Talk")]
+    [InlineData("Radio \u00B7 live", "Radio")]
+    [InlineData("Artist - Song (Official Video)", "Artist - Song")]
+    [InlineData("Artist - Song [4K]", "Artist - Song")]
+    [InlineData("(Full album)", "(Full album)")]
+    [InlineData("A | Longer part | tail", "A | Longer part")]
+    [InlineData("one two three four five six seven eight nine ten", "one two three four five six seven eight")]
+    [InlineData("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz", "abcdefghijklmnopqrstuvwxyzabcdefghijklmn")]
+    [InlineData("Song (Live (2020))", "Song")]
+    [InlineData("Song [Live [HD]]", "Song")]
+    [InlineData("Mix (chill | study) radio", "Mix (chill | study) radio")]
+    [InlineData("[4K | 60FPS] Walking in Tokyo | Night", "[4K | 60FPS] Walking in Tokyo")]
+    [InlineData("(1 HOUR \u2013 no ads) Rain sounds", "(1 HOUR \u2013 no ads) Rain sounds")]
+    [InlineData("Radio (live | today", "Radio")]
+    [InlineData("Why does it rain on me :( (Official Video)", "Why does it rain on me :(")]
+    [InlineData("miss you :-( | lofi mix", "miss you :-(")]
+    [InlineData("(happy :) songs | all day) Mix", "(happy :) songs | all day) Mix")]
+    [InlineData("abcdefghijklmnopqrstuvwxyzabcdefghijklm\U0001F3B5xyz", "abcdefghijklmnopqrstuvwxyzabcdefghijklm")]
+    [InlineData("A long enough opening (and then a very long remark)", "A long enough opening")]
+    [InlineData("(Everything inside one very long remark that goes on", "Everything inside one very long remark")]
+    [InlineData("  ", "")]
+    [InlineData(null, "")]
+    public void SuggestName_keeps_the_part_of_a_title_worth_reading(string? title, string expected) =>
+        Assert.Equal(expected, ProfilePage.SuggestName(title));
 }

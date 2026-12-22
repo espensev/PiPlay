@@ -67,6 +67,7 @@ public static class YouTubeUrlHelper
     /// <summary>
     /// Validate and normalize any YouTube URL suitable for saving as a Profile:
     /// a concrete video, playlist, mix/radio, channel, search, playlists library, or YouTube Music page.
+    /// Home passes here too; <see cref="ProfilePage.IsSavable"/> is what refuses to save it.
     /// </summary>
     public static bool IsSupportedProfileUrl(string? input, out string normalizedUrl)
     {

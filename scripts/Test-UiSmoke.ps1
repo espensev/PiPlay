@@ -96,7 +96,7 @@ try {
     Assert-Element 'PopOutButton'  'Pop out video button'
     Assert-Element 'UrlBox'        'URL / address box'
     Assert-Element 'CloseButton'   'Close caption button'
-    Assert-Element 'ProfilesCombo' 'Profiles dropdown'
+    Assert-Element 'ProfilesButton' 'Profiles button'
     Assert-Element 'SettingsButton' 'Settings gear button'
 
     $windowHandle = [IntPtr]$root.Current.NativeWindowHandle

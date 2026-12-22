@@ -531,7 +531,7 @@ public class ThemeColorsTests
 
     /// <summary>
     /// Accent-as-small-text token: the placeholder badge (subtle over SurfaceBase), the checked
-    /// Settings chip (subtle over the window background), the selected combo item (SurfaceRaised)
+    /// Settings chip (subtle over the window background), a raised surface (SurfaceRaised)
     /// and the "• Pinned" hint (the title tint) all need 4.5:1 from ONE derived token, at the
     /// default intensity and at full reach where the tint is deepest.
     /// </summary>
@@ -556,7 +556,7 @@ public class ThemeColorsTests
                     ("the title tint", set.ShellTint),
                     ("the placeholder badge", ThemeColors.CompositeOver(set.Subtle, surfaceBase)),
                     ("the checked chip", ThemeColors.CompositeOver(set.Subtle, appBackground)),
-                    ("the selected combo item", surfaceRaised),
+                    ("a raised surface", surfaceRaised),
                 };
                 foreach (var (name, surface) in surfaces)
                 {
