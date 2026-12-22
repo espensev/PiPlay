@@ -36,6 +36,11 @@ public class YouTubeDomBehaviorTests
     public void Popout_titles_drop_the_notification_count_and_the_site_name(string pageTitle, string shown) =>
         Assert.Equal(shown, PlayerWindow.CleanStageTitle(pageTitle));
 
+    private static readonly PlayerState Seen = new(12, false, 120, 1, false, 1)
+    {
+        DocumentUrl = "https://www.youtube.com/watch?v=AAAAAAAAAAA", InPlayer = "AAAAAAAAAAA",
+    };
+
     [Fact]
     public async Task Generated_surface_scripts_enforce_executable_dom_compliance_Q3_Q5_Q8()
     {
@@ -71,13 +76,12 @@ public class YouTubeDomBehaviorTests
             titleCases = TitleCases.Select(row => new[] { (string)((object[])row)[0], (string)((object[])row)[1] }),
             suppressScript = YouTubeDomBridge.SuppressPlaybackScript,
             readStateScript = YouTubeDomBridge.ReadStateScript,
+            waitingLookScript = YouTubeDomBridge.BuildWaitingLookScript("wait-1"),
             returnScripts = new
             {
-                retime = YouTubeDomBridge.BuildRetimeScript(95, 1.5),
-                retimeSpeedOnly = YouTubeDomBridge.BuildRetimeScript(null, 1.5),
-                seekAndPause = YouTubeDomBridge.BuildSeekAndPauseScript(95),
-                seekAndPlay = YouTubeDomBridge.BuildSeekAndPlayScript(95),
-                settings = YouTubeDomBridge.BuildApplyPlaybackSettingsScript(0.4, true, 1.5),
+                retime = YouTubeDomBridge.BuildRetimeScript("wait-1", Seen, 95, 1.5),
+                retimeSpeedOnly = YouTubeDomBridge.BuildRetimeScript("wait-1", Seen, null, 1.5),
+                sound = YouTubeDomBridge.BuildApplySoundScript(0.4, true),
             },
         });
 
@@ -192,30 +196,35 @@ public class YouTubeDomBehaviorTests
         Assert.Null(YouTubeDomBridge.ParsePlayerState(raw));
 
     [Fact]
-    public void Returning_video_reaches_the_page_only_through_the_guarded_seek_scripts()
+    public void Time_and_speed_are_written_in_one_script_after_all_its_questions()
     {
-        var bridge = File.ReadAllText(Path.Combine(XamlTestFiles.SrcDir, "Services", "YouTubeDomBridge.cs"));
-        foreach (var (name, takes, passes) in new[]
-        {
-            ("SeekAndPause", "int seconds", "seconds"),
-            ("SeekAndPlay", "int seconds", "seconds"),
-            ("Retime", @"int\? seconds, double\? playbackRate", "seconds, playbackRate"),
-        })
-        {
-            Assert.Matches(
-                $@"public static Task<bool> {name}Async\(CoreWebView2 webView, {takes}\) =>\s+" +
-                $@"ExecuteBoolAsync\(webView, Build{name}Script\({passes}\), ""[a-z-]+""\);",
-                bridge);
-        }
-
-        // One write of the time in the whole app, and the ad guard surrounds it.
+        // What the script does is tested in the harness. This holds that no other one appears beside it.
         var writes = Directory.EnumerateFiles(XamlTestFiles.SrcDir, "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"))
             .SelectMany(path => File.ReadLines(path))
-            .Where(line => Regex.IsMatch(line, @"\.currentTime\s*=(?!=)"))
-            .Select(line => line.Trim())
+            .Where(line => Regex.IsMatch(line, @"\.(currentTime|playbackRate)\s*=(?!=)"))
             .ToArray();
-        Assert.Contains("if (mayRetime)", Assert.Single(writes));
+        Assert.Equal(2, writes.Length);
+
+        var script = YouTubeDomBridge.BuildRetimeScript("wait-1", Seen, 95, 1.5);
+        Assert.All(writes, line => Assert.True(script.IndexOf(line.Trim(), StringComparison.Ordinal) > script.LastIndexOf("refuse(", StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData("""{"refused":"an ad is showing"}""", false, false)]
+    [InlineData("""{"error":"TypeError","aim":95,"time":12,"wanted":1.5,"rate":1}""", true, false)]
+    [InlineData("""{"error":null,"aim":95,"time":12,"wanted":1.5,"rate":1.5}""", true, false)]   // nothing thrown, nothing done
+    [InlineData("""{"error":null,"aim":95,"time":95,"wanted":1.5,"rate":1}""", true, false)]
+    [InlineData("""{"error":null,"aim":95,"time":95.4,"wanted":1.5,"rate":1.5}""", true, true)]
+    [InlineData("""{"error":null,"aim":null,"time":12,"wanted":1.5,"rate":1.5}""", true, true)]
+    [InlineData("""{"error":null,"aim":95,"time":95,"wanted":null,"rate":1}""", true, true)]
+    [InlineData("true", false, false)]
+    [InlineData(null, false, false)]
+    public void The_answer_to_a_write_keeps_allowed_done_and_true_apart(string? raw, bool couldWrite, bool holds)
+    {
+        var result = YouTubeDomBridge.ParseRetimeResult(raw);
+
+        Assert.Equal((couldWrite, holds), (result.Refused is null, result.Holds));
     }
 
     [Fact]

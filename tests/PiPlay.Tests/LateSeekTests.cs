@@ -17,6 +17,8 @@ public class LateSeekTests
         public int? At = 0;
         public bool Readable = true;
         public bool TakesTime = true;
+        public string? Throws;
+        public bool TimePicked, SpeedPicked, NewDocument;
         public long Now;
         public LateSeek Late;
         public List<(int? Seconds, double? Rate)> Asked { get; } = [];
@@ -27,6 +29,9 @@ public class LateSeekTests
         {
             DocumentUrl = Address,
             VideoId = InPlayer,
+            TimePicked = TimePicked,
+            SpeedPicked = SpeedPicked,
+            NewDocument = NewDocument,
         };
 
         /// <summary>PiPlay looks four times a second.</summary>
@@ -36,10 +41,20 @@ public class LateSeekTests
             return Late.TryFinishAsync(Address, () => Task.FromResult(State), Retime);
         }
 
-        private Task<bool> Retime(int? seconds, double? rate)
+        private Task<RetimeResult> Retime(PlayerState seen, int? seconds, double? rate)
         {
+            Assert.Equal(State, seen);
             Asked.Add((seconds, rate));
-            return Task.FromResult(TakesTime);
+            if (!TakesTime) return Task.FromResult(new RetimeResult("an ad is showing", null, null, null, null, null));
+            if (Throws is null) At = seconds ?? At;
+            return Task.FromResult(new RetimeResult(null, Throws, seconds, At, rate, rate));
+        }
+
+        /// <summary>Until it is done: the look after a write makes sure that it stayed.</summary>
+        public async Task Finish()
+        {
+            for (var looks = 0; looks < 3; looks++, NewDocument = false) if (await Look()) return;
+            Assert.Fail("It still waits.");
         }
     }
 
@@ -51,7 +66,7 @@ public class LateSeekTests
         Assert.False(await page.Look());
 
         page.TakesTime = true;
-        Assert.True(await page.Look());
+        await page.Finish();
 
         Assert.Equal((200, 1.5), page.Asked[^1]);
     }
@@ -79,7 +94,7 @@ public class LateSeekTests
         Assert.Empty(page.Asked);
 
         (page.InPlayer, page.At) = (A, 0);
-        Assert.True(await page.Look());
+        await page.Finish();
         Assert.Equal((200, 1.5), Assert.Single(page.Asked));   // where B stood says nothing about A
     }
 
@@ -103,7 +118,7 @@ public class LateSeekTests
     {
         var page = new Page { At = at };
 
-        Assert.True(await page.Look());
+        await page.Finish();
 
         Assert.Equal((seeksTo, 1.5), Assert.Single(page.Asked));
     }
@@ -120,7 +135,7 @@ public class LateSeekTests
         page.At = picked;
         Assert.False(await page.Look());
         page.TakesTime = true;
-        Assert.True(await page.Look());
+        await page.Finish();
 
         Assert.Equal((null, 1.5), page.Asked[^1]);   // the speed still belongs to the video
     }
@@ -146,7 +161,7 @@ public class LateSeekTests
         Assert.False(await page.Look());
 
         (page.At, page.TakesTime) = (at, true);
-        Assert.True(await page.Look(afterMs));
+        Assert.False(await page.Look(afterMs));
 
         Assert.Equal((200, 1.5), page.Asked[^1]);
     }
@@ -154,7 +169,7 @@ public class LateSeekTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task A_reload_is_no_choice(bool hasPlayer)
+    public async Task A_page_without_a_place_in_between_is_no_choice(bool hasPlayer)
     {
         var page = new Page { At = 60, TakesTime = false };
         Assert.False(await page.Look());
@@ -162,7 +177,7 @@ public class LateSeekTests
         (page.Readable, page.At) = (hasPlayer, null);   // no player yet, or one that has loaded nothing
         Assert.False(await page.Look());
         (page.Readable, page.At, page.TakesTime) = (true, 0, true);
-        Assert.True(await page.Look());
+        await page.Finish();
 
         Assert.Equal((200, 1.5), page.Asked[^1]);
     }
@@ -180,9 +195,77 @@ public class LateSeekTests
         (page.Address, page.Readable) = (watch + after, false);
         Assert.False(await page.Look());
         (page.Readable, page.At, page.TakesTime) = (true, 900, true);
-        Assert.True(await page.Look());
+        await page.Finish();
 
         Assert.Equal((seeksTo, 1.5), page.Asked[^1]);
+    }
+
+    [Fact]
+    public async Task It_does_not_wait_for_ever()
+    {
+        var page = new Page { TakesTime = false };
+        Assert.False(await page.Look());
+        Assert.False(await page.Look(afterMs: (int)LateSeek.Patience.TotalMilliseconds - 1));
+        Assert.Null(page.Late.Missed);
+
+        page.TakesTime = true;
+        Assert.True(await page.Look(afterMs: 1));
+
+        Assert.Equal(2, page.Asked.Count);
+        Assert.Equal(200, page.Late.Missed);
+    }
+
+    [Fact]
+    public async Task A_write_that_fails_three_times_is_given_up()
+    {
+        var page = new Page { Throws = "TypeError" };
+        Assert.False(await page.Look());
+        Assert.False(await page.Look());
+        Assert.True(await page.Look());
+
+        Assert.Equal(200, page.Late.Missed);
+    }
+
+    [Theory]
+    [InlineData(true, 200)]
+    [InlineData(false, null)]
+    public async Task A_reload_is_no_choice_even_if_PiPlay_never_saw_the_page_empty(bool newDocument, int? seeksTo)
+    {
+        var page = new Page { At = 60, TakesTime = false };
+        Assert.False(await page.Look());
+
+        (page.At, page.NewDocument, page.TakesTime) = (0, newDocument, true);
+        await page.Finish();
+
+        Assert.Equal((seeksTo, 1.5), page.Asked[^1]);
+    }
+
+    [Fact]
+    public async Task What_someone_picks_replaces_what_waits()
+    {
+        var page = new Page { TakesTime = false };
+        Assert.False(await page.Look());
+
+        page.SpeedPicked = true;
+        Assert.False(await page.Look());
+        Assert.Equal((200, null), page.Asked[^1]);
+
+        page.TimePicked = true;
+        Assert.True(await page.Look());   // nothing is left
+        Assert.Equal(2, page.Asked.Count);
+        Assert.Null(page.Late.Missed);
+    }
+
+    [Fact]
+    public async Task A_time_picked_right_after_the_write_counts()
+    {
+        var page = new Page();
+        Assert.False(await page.Look());
+
+        (page.At, page.TimePicked) = (30, true);
+        Assert.True(await page.Look());
+
+        Assert.Single(page.Asked);
     }
 
     [Fact]

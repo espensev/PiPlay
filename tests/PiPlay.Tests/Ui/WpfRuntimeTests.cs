@@ -2169,9 +2169,7 @@ public class WpfRuntimeTests : IDisposable
             .GetAwaiter().GetResult();
 
         Assert.Equal(ReturnAction.SeekAndPlay, w.LastReturnActionForTests);
-        Assert.NotNull(w.LastSeekScriptForTests);
-        Assert.Contains("v.currentTime = 95;", w.LastSeekScriptForTests);
-        Assert.Contains("v.play()", w.LastSeekScriptForTests);
+        Assert.Equal((95, true), w.LastRestoreForTests);
         Assert.Null(w.PendingUrlForTests);               // the seek path scripts a live core instead
         Assert.Equal("AAAAAAAAAAA", w.AutoLastHandledVideoIdForTests);
         Assert.Equal(AutoPopDecision.Skip, AutoPopoutPolicy.Decide(

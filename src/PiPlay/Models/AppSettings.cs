@@ -16,11 +16,15 @@ public sealed class AppSettings
     public const int CurrentSchemaVersion = 5;
 
     /// <summary>
-    /// What settings.json held when PiPlay last read or wrote it, empty when there was none. Whatever
-    /// else it holds by now is not PiPlay's to replace. Null for settings that replace anything. Never
-    /// stored, like the one below: the serializer reads public properties only.
+    /// What settings.json held when PiPlay last read or wrote it. Whatever else it holds by now is not
+    /// PiPlay's to replace. Null for settings that replace anything. Never stored, like the two below:
+    /// the serializer reads public properties only.
     /// </summary>
     internal string? OnDisk { get; set; }
+
+    /// <summary>There was no settings.json. One that turns up is not PiPlay's to replace, not even an
+    /// empty one.</summary>
+    internal bool HadNoFile { get; set; }
 
     /// <summary>
     /// In use while settings.json holds something PiPlay has not read. They would replace the user's own,
