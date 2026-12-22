@@ -80,7 +80,6 @@ internal sealed class PopoutViewState(PopoutPresentation asked)
     /// <summary>YouTube went to another page inside the loaded one. An open Focused view may well survive that.</summary>
     internal void PageMoved(bool videoPage, long now)
     {
-        if (IsPageLoading) return;
         _videoPage = videoPage;
         if (!IsOpen) TryAgain(now);
     }

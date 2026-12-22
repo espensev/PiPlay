@@ -70,6 +70,8 @@ internal sealed class StandInBrowser : StandInPage
     public (bool Saved, bool Pinned) StarAndPin => (_page.Saved, _page.Pinned);
     /// <summary>The scripts it was sent, by what they are for.</summary>
     public List<string> Asked { get; } = [];
+    /// <summary>The scripts that the page has not run yet.</summary>
+    public int Waiting => _toRun.Count;
     public bool IsLoading { get; private set; }
     public bool IsWaitingForPage => _waitsForPage;
 
@@ -104,6 +106,15 @@ internal sealed class StandInBrowser : StandInPage
         });
         if (allowed) (_next, _waitsForPage, IsLoading) = (address, true, true);
         return allowed;
+    }
+
+    /// <summary>The page of the navigation before the last one still comes, and the last one goes on.</summary>
+    public void ShowOlderContent(string address)
+    {
+        var next = _next;
+        (_next, _lastNavigation) = (address, _lastNavigation - 1);
+        ShowContent();
+        (_next, _lastNavigation, _waitsForPage) = (next, _lastNavigation + 1, true);
     }
 
     /// <summary>The page, or the browser's own error page, takes the place of the one before.</summary>

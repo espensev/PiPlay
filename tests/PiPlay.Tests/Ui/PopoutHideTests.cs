@@ -95,10 +95,11 @@ public class PopoutHideTests
     }, autoHide: true);
 
     [Fact]
-    public void A_line_keeps_the_bar_and_the_count_starts_when_it_goes() => Run(p =>
+    public void A_line_brings_the_bar_up_and_keeps_it_until_it_goes() => Run(p =>
     {
         _ = new WindowInteropHelper(p.Window).EnsureHandle();
-        p.Press();
+        GoesAfter(p, 0);
+        p.Browser.Start("mailto:someone@example.com", pressed: true);
         Assert.NotNull(p.Line);
         for (var second = 0; second < 9; second++)
         {
@@ -112,7 +113,9 @@ public class PopoutHideTests
         }
         p.After(1_000);
         Assert.Null(p.Line);
-        Assert.True(p.HasBar);
-        Assert.Equal(1200, GoesAfter(p, 0));
-    }, page: browser => browser.TakesFocused = false, autoHide: true);
+        Assert.True(p.Window.IsIdleTimerRunningForTests);
+        p.Window.TriggerIdleTickForTests();
+        p.Window.CompleteHideFadeForTests();
+        Assert.False(p.HasBar);
+    }, autoHide: true);
 }

@@ -191,12 +191,12 @@ When the Popout cannot do what it was asked, one line under its bar says so in p
 | YouTube sent the first page to an address outside YouTube | YouTube sent this page to your browser. | **Bring video back** |
 | The page crashed. The first time PiPlay loads it again | The page stopped working. PiPlay loaded it again. | none, passes |
 | The page crashed again | The page stopped working. | **Reload** |
-| The page hangs | The page does not respond. | **Reload** |
+| The page hangs | The page does not respond. | **Bring video back** |
 | The Focused view did not open, or went away for good | The Focused view does not work right now. | **Try again**, passes |
 | The Focused view was asked for on a page without a video | This page has no Focused view. | none, passes |
 | Windows cannot open a link that someone pressed | PiPlay cannot open this link. | none, passes |
 
-A line about a page goes when another page loads, and the one about a hang also when the page answers again. One that passes goes after ten seconds. After a reload the video starts where the address says. A navigation that made way for a newer one has not failed. YouTube's own error pages speak for themselves. A browser-process exit closes the Popout, and the Source's recovery panel tells it.
+There is one line at a time, and what is wrong with the page goes before the view. A line about a page goes when another page loads, and the one about a hang also when the page answers again. One that passes goes after ten seconds. After a reload the video starts where the address says. A navigation that made way for a newer one has not failed. YouTube's own error pages speak for themselves. A browser-process exit closes the Popout, and the Source's recovery panel tells it.
 
 An unhandled dispatcher exception is logged and recovered from behind at most one message box at a time; a repeat of the same fault signature (exception type plus throw site) within `10 s` of the last dialog is logged only. Out-of-memory, stack-overflow, access-violation, and SEH faults are logged, get one dialog, and are then left to terminate the process rather than marked handled. A fault raised once shutdown has started is logged without a dialog and does not block the exit. (`DispatcherFaultPolicy`, `App`, `RuntimeFailurePolicyTests`.)
 

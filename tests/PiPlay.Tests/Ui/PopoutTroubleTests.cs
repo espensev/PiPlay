@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using Microsoft.Web.WebView2.Core;
 using PiPlay.Services;
@@ -72,6 +73,7 @@ public class PopoutTroubleTests
             p.After(1_000);
         }
         Tells(p, NoBrowser, "Bring video back");
+        Assert.Equal(!saysSo, p.Window.IsWatchingForTests);   // one that has said no does not come any more
         ComesBackAtOnce(p, byLine: true);
         p.Close();
     });
@@ -144,10 +146,26 @@ public class PopoutTroubleTests
         p.After(1_000);
         Tells(p, IsSlow, "Reload");
 
+        // The page before is still there. When it hangs too, that is the better advice.
+        p.Browser.Hang();
+        Tells(p, "The page does not respond.", "Bring video back");
+        p.Browser.IsBusy = false;
+
         p.Browser.ShowContent();   // and then it comes after all
         Assert.Null(p.Line);
         p.Browser.Finish();
         p.EndsIn(Focused);
+    });
+
+    [Fact]
+    public void YouTube_that_does_not_answer_is_told_although_an_older_page_still_came() => Run(p =>
+    {
+        p.Browser.Start(First);
+        p.Browser.Start(Second);
+        p.Browser.ShowOlderContent(First);
+        p.Browser.FinishOlder();
+        p.After(15_000);
+        Tells(p, IsSlow, "Reload");
     });
 
     [Theory]
@@ -173,12 +191,15 @@ public class PopoutTroubleTests
     [InlineData(false)]
     public void Bringing_the_video_back_asks_a_page_that_is_there_and_does_not_wait_long(bool answers) => Run(p =>
     {
+        Assert.Equal(TimeSpan.FromSeconds(2), p.Window.LastQuestionDeadline);
         p.Window.LastQuestionDeadline = TimeSpan.FromMilliseconds(answers ? 60_000 : 50);
         p.Browser.HoldsAnswers = true;
+        var waited = System.Diagnostics.Stopwatch.StartNew();
         var state = p.Window.CaptureReturnStateNowAsync();
         Assert.False(state.IsCompleted);
         p.Browser.HoldsAnswers = !answers;
         p.Until(() => state.IsCompleted);
+        Assert.InRange(waited.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(3));   // every other question may take five
         p.Browser.HoldsAnswers = false;
     });
 
@@ -313,22 +334,23 @@ public class PopoutTroubleTests
         const string hangs = "The page does not respond.";
         p.Browser.Hang();
         p.After(60_000);   // WebView2 has said it once
-        Tells(p, hangs, "Reload");
+        Tells(p, hangs, "Bring video back");
         p.Browser.IsBusy = false;
         p.Browser.Settle();
         p.EndsIn(Standard);
 
         p.Browser.Hang();
-        p.PressOnLine();
-        Assert.Equal([First, First], p.Browser.Visited);
-        p.Browser.Start();
+        p.Browser.Start(Second);
         Assert.Null(p.Line);   // that was the page before
         p.Browser.Hang();
-        Tells(p, hangs, "Reload");   // and it still does, before the next one comes
+        Tells(p, hangs, "Bring video back");   // and it still does, before the next one comes
         p.Browser.IsBusy = false;
         p.Browser.ShowContent();
         p.Browser.Finish();
         p.EndsIn(Standard);
+
+        p.Browser.Hang();
+        ComesBackAtOnce(p, byLine: true);
     });
 
     [Fact]
@@ -339,10 +361,22 @@ public class PopoutTroubleTests
         p.Browser.IsBusy = false;
         Assert.Equal("The page stopped working. PiPlay loaded it again.", p.Line);
         p.Browser.Hang();   // a page that hangs matters more than what was wrong before
-        Tells(p, "The page does not respond.", "Reload");
+        Tells(p, "The page does not respond.", "Bring video back");
         p.Browser.IsBusy = false;
         p.Browser.Load();
         p.EndsIn(Standard);
+    });
+
+    [Fact]
+    public void The_keyboard_does_not_stay_on_a_button_that_goes() => Run(p =>
+    {
+        p.Window.Show();
+        p.Browser.Hang();
+        Assert.Same(p.LineButton, Keyboard.Focus(p.LineButton));
+        p.Browser.IsBusy = false;
+        p.Browser.Settle();
+        Assert.Null(p.Line);
+        Assert.Same(p.Named<UIElement>("PresentationToggle"), Keyboard.FocusedElement);
     });
 
     [Fact]
@@ -369,12 +403,23 @@ public class PopoutTroubleTests
         // As another program: through Windows' own UI Automation.
         var window = AutomationElement.FromHandle(handle);
         var heard = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        AutomationEventHandler listen = (sender, _) => heard.TrySetResult(((AutomationElement)sender).Current.Name);
+        var times = 0;
+        AutomationEventHandler listen = (sender, _) =>
+        {
+            Interlocked.Increment(ref times);
+            heard.TrySetResult(((AutomationElement)sender).Current.Name);
+        };
         Automation.AddAutomationEventHandler(AutomationElementIdentifiers.LiveRegionChangedEvent, window, TreeScope.Subtree, listen);
         try
         {
-            StaTestThread.Invoke(() => p.Browser.Hang());
-            Assert.Equal("The page does not respond.", await heard.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+            StaTestThread.Invoke(() => { p.Browser.Start(Second); p.After(15_000); });
+            Assert.Equal(IsSlow, await heard.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+            StaTestThread.Invoke(() => p.After(5_000));
+            StaTestThread.Invoke(() => StaTestThread.PumpFor(300));
+            Assert.Equal(1, Volatile.Read(ref times));   // it still is so, and that is no news
+            StaTestThread.Invoke(() => { p.Browser.Hang(); p.Browser.Hang(); });   // nor is a report that WebView2 repeats
+            StaTestThread.Invoke(() => StaTestThread.PumpFor(300));
+            Assert.Equal(2, Volatile.Read(ref times));
         }
         finally
         {

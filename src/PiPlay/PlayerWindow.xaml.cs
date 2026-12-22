@@ -323,7 +323,6 @@ public partial class PlayerWindow : Window
             if (!IsPlayerInitializationCurrent(initializationGeneration)) return;
             Log.Error("Failed to initialize the Popout Player.", ex);
             _waitingForPageSince = null;
-            _view.PageLost();
             Tell(BrowserDidNotStart());
         }
     }
@@ -344,9 +343,8 @@ public partial class PlayerWindow : Window
 
         e.Cancel = true;
         Log.Info($"Player navigation blocked, opening externally: {Log.RedactUrl(e.Uri)}");
-        // YouTube answered with an address elsewhere: this navigation still ends, as failed.
-        if (OpenInBrowser(e.Uri, e.IsUserInitiated) && e.NavigationId == _activeNavigationId)
-            _sentToBrowser = e.NavigationId;
+        // If it was YouTube that answered with this address, the navigation still ends, as failed.
+        if (OpenInBrowser(e.Uri, e.IsUserInitiated)) _sentToBrowser = e.NavigationId;
     }
 
     /// <summary>A link that nobody pressed and Windows cannot open is not worth a word.</summary>
@@ -678,7 +676,7 @@ public partial class PlayerWindow : Window
         var heard = _viewTry;
         Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
         {
-            if (!_closing && heard == _viewTry && _view.IsWanted) HandleWindowAction(action);
+            if (!_closing && heard == _viewTry) HandleWindowAction(action);
         }));
     }
 
@@ -752,7 +750,7 @@ public partial class PlayerWindow : Window
     private void FollowPageForView()
     {
         var page = VideoOfWatchPage(_currentUrl);
-        if (_view.IsPageLoading || page == _viewPage) return;
+        if (page == _viewPage) return;
         _viewPage = page;
         _view.PageMoved(page is not null, Clock());
         ShowView();
@@ -836,7 +834,8 @@ public partial class PlayerWindow : Window
         "This page did not load. Check your connection.", Clock(), "Reload", () => Reload());
     private Notice PageIsSlow() => new("YouTube is taking long to answer.", Clock(), "Reload", () => Reload());
     private Notice PageStopped() => new("The page stopped working.", Clock(), "Reload", () => Reload());
-    private Notice PageHangs() => new("The page does not respond.", Clock(), "Reload", () => Reload());
+    // A page that hangs may also hold up the page that is to replace it, so no Reload here.
+    private Notice PageHangs() => new("The page does not respond.", Clock(), "Bring video back", Close);
 
     /// <summary>What was wrong with one page is no news on the next. What passes by itself may stay that long.</summary>
     private void ForgetPageBefore()
@@ -852,12 +851,12 @@ public partial class PlayerWindow : Window
     /// </summary>
     private async Task TellPageHangsAsync()
     {
-        if (_trouble is { Passing: false } || LiveCore is not { } core) return;
+        if (IsPageHanging || LiveCore is not { } core) return;
         var hang = _pageHangs = PageHangs();
         Tell(hang);
         try { await core.ExecuteScriptAsync("0"); }
         catch { /* the page is gone, and that is told in its own words */ }
-        if (_closing || !ReferenceEquals(_trouble, hang)) return;
+        if (!ReferenceEquals(_trouble, hang)) return;
         _trouble = null;
         ShowView();
     }
@@ -867,7 +866,6 @@ public partial class PlayerWindow : Window
 
     private void Tell(Notice trouble)
     {
-        if (_closing) return;
         _trouble = trouble;
         ShowView();
     }
@@ -896,13 +894,11 @@ public partial class PlayerWindow : Window
         // A button that goes must hand the keyboard on, or it is left on something invisible.
         if (PopoutNoticeButton.IsKeyboardFocused && next?.Button is null) Keyboard.Focus(PresentationToggle);
         PopoutNotice.Visibility = next is null ? Visibility.Collapsed : Visibility.Visible;
-        if (next is not null)
-        {
-            if (next.Button is not null) PopoutNoticeButton.Content = next.Button;
-            PopoutNoticeButton.Visibility = next.Button is null ? Visibility.Collapsed : Visibility.Visible;
-            Prompt.ShowLive(PopoutNoticeText, next.Text);
-        }
-        OnUserActivity();   // the bar comes up with the line, and starts its count when the line goes
+        if (next is null) return;
+        if (next.Button is not null) PopoutNoticeButton.Content = next.Button;
+        PopoutNoticeButton.Visibility = next.Button is null ? Visibility.Collapsed : Visibility.Visible;
+        Prompt.ShowLive(PopoutNoticeText, next.Text);
+        OnUserActivity();   // the bar comes up with the line
     }
 
     private void PopoutNoticeButton_Click(object sender, RoutedEventArgs e) => _shownNotice?.Press?.Invoke();
@@ -945,9 +941,7 @@ public partial class PlayerWindow : Window
     /// </summary>
     private async Task CheckFocusedAsync()
     {
-        if (_playerFirstSurfaceBridge is not { } bridge) return;
-        var asked = _viewTry;
-        if (await bridge.IsShownAsync() is { } shown && asked == _viewTry && shown != _view.IsOpen)
+        if (_playerFirstSurfaceBridge is { } bridge && await bridge.IsShownAsync() is { } shown && shown != _view.IsOpen)
             ReportFocused(shown);
     }
 
@@ -1768,6 +1762,7 @@ public partial class PlayerWindow : Window
         HandleNativeMoveSizeStateChanged(active);
     internal PopoutPresentation AskedViewForTests => _view.Asked;
     internal bool IsFocusedSurfaceActiveForTests => _focusedSurfaceActive;
+    internal bool IsWatchingForTests => _watchTimer.IsEnabled;
     internal void ApplyFocusedSurfaceActiveForTests(bool active) => ReportFocused(active);
 
     /// <summary>Live re-apply seam for both the DWM fallback and the large Popout frame radius.</summary>

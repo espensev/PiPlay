@@ -83,13 +83,13 @@ internal sealed class StandInPopout
     /// <summary>Time passes, and nothing in the window looks at it.</summary>
     public void Pass(int milliseconds) => Now += milliseconds;
 
-    /// <summary>Time passes, as the window's own second hand sees it.</summary>
+    /// <summary>Time passes, as the window's own second hand sees it while that runs.</summary>
     public void After(int milliseconds)
     {
         for (var end = Now + milliseconds; Now < end;)
         {
             Now = Math.Min(Now + 1_000, end);
-            Window.Watch();
+            if (Window.IsWatchingForTests) Window.Watch();
             Browser.Settle();
         }
     }

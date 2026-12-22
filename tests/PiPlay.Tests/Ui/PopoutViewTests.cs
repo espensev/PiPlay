@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
 using PiPlay.Models;
 using PiPlay.Services;
 using static PiPlay.Tests.StandInPopout;
@@ -32,8 +33,12 @@ public class PopoutViewTests
     public void Pressing_opens_the_Focused_view_and_the_button_in_the_page_leaves_it() => Run(p =>
     {
         p.EndsIn(Standard);
+        var button = p.Named<ToggleButton>("PresentationToggle");
+        p.Window.Show();
+        Assert.Same(button, Keyboard.Focus(button));
         p.Press();
         p.EndsIn(Focused);
+        Assert.False(button.IsKeyboardFocused);   // it has gone with the bar
         LeaveInPage(p);
         p.EndsIn(Standard);
         p.Press();
@@ -210,6 +215,136 @@ public class PopoutViewTests
         finally { p.Close(); }
     });
 
+    /// <summary>The window looks at the page's word a moment after it came. What happened in between makes it an old one.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void What_the_page_said_just_before_does_not_count(bool leavesPage) => Run(p =>
+    {
+        p.Browser.HoldsMessages = true;
+        p.Press();
+        p.Browser.HoldsMessages = false;
+        p.Browser.Deliver();       // the buttons are there
+        if (leavesPage) p.Browser.Start(Second);
+        else p.Window.HandleFocusedActionForTests(PlayerFirstSurfaceProtocol.ActionTogglePresentation);
+        p.Browser.Settle();
+        p.Says(Standard);          // and the bar still is
+        if (!leavesPage)
+        {
+            p.EndsIn(Standard);
+            return;
+        }
+        p.Browser.ShowContent();
+        p.Browser.Finish();
+        p.EndsIn(Focused);
+
+        // The star was for the page before. This one would get into the profiles instead.
+        var saves = 0;
+        p.Window.SaveProfileRequested += (_, _) => saves++;
+        p.Browser.PostPress(PlayerFirstSurfaceProtocol.ActionSaveProfile);
+        p.Browser.Deliver();
+        p.Browser.Start(First);
+        p.Browser.Settle();
+        Assert.Equal(0, saves);
+    });
+
+    [Fact]
+    public void A_busy_page_is_asked_one_question_at_a_time() => Run(p =>
+    {
+        p.Press();
+        p.Browser.IsBusy = true;
+        p.After(4_000);
+        Assert.Equal(1, p.Browser.Waiting);
+        p.Browser.IsBusy = false;
+        p.Browser.Settle();
+        p.EndsIn(Focused);
+    });
+
+    [Fact]
+    public void Only_pages_of_YouTube_get_the_scripts() => Run(p =>
+    {
+        var core = p.Named<WebView2>("Player").CoreWebView2;
+        var drag = PlayerSurfaceDragBridge.CreateAsync(core, 4, 4);
+        var focused = PlayerFirstSurfaceBridge.CreateAsync(core, p.Window.FocusedSurfaceAppearance);
+        p.Browser.Settle();
+        using var dragging = drag.Result;
+        using var opening = focused.Result;
+        p.Browser.Asked.Clear();
+        foreach (var leaves in new[] { "before it is asked", "before it has answered" })
+        {
+            p.Browser.HoldsAnswers = true;
+            p.Browser.Address = leaves.Contains("asked") ? "https://example.com/watch?v=trackAAAA01" : First;
+            var answers = new[] { dragging.AuthorizeAsync(), opening.OpenAsync(p.Window.FocusedSurfaceAppearance) };
+            p.Browser.RunScripts();
+            Assert.Equal(leaves.Contains("asked") ? [] : ["drag", "open"], p.Browser.Asked);
+            p.Browser.Address = "https://example.com/watch?v=trackAAAA01";
+            p.Browser.HoldsAnswers = false;
+            p.Browser.Settle();
+            Assert.Equal([false, false], Task.WhenAll(answers).Result);
+        }
+        p.Browser.Address = First;
+    });
+
+    /// <summary>A timer that runs for nothing costs power, and one that is not there leaves the window in the dark.</summary>
+    [Fact]
+    public void The_window_looks_every_second_while_something_can_change_by_itself() => Run(p =>
+    {
+        void Looks(bool looks) => Assert.Equal(looks, p.Window.IsWatchingForTests);
+        Looks(false);
+        p.Browser.Start(Second);
+        Looks(true);
+        p.Browser.ShowContent();
+        Looks(true);
+        p.Browser.Finish();
+        Looks(false);
+        p.Press();
+        Looks(true);
+        LeaveInPage(p);
+        Looks(false);
+        p.Browser.MoveTo(Channel);
+        p.Press();
+        Looks(true);
+        p.After(10_000);
+        Looks(false);
+
+        // Once the video goes back to the main window that is over, and nothing starts it again.
+        p.Browser.MoveTo(First);
+        p.Press();
+        Looks(true);
+        p.Browser.HoldsAnswers = true;
+        var state = p.Window.CaptureReturnStateNowAsync();
+        Looks(false);
+        LeaveInPage(p);
+        p.Press();
+        Looks(false);
+        p.Browser.HoldsAnswers = false;
+        p.Browser.Settle();
+        Assert.True(state.IsCompleted);
+    });
+
+    /// <summary>The bridge by itself. The window waits for the drag script in between, so there it cannot come up.</summary>
+    [Fact]
+    public void A_late_no_to_an_older_opening_does_not_end_the_newer_one() => Run(p =>
+    {
+        var (browser, appearance) = (p.Browser, p.Window.FocusedSurfaceAppearance);
+        var made = PlayerFirstSurfaceBridge.CreateAsync(p.Named<WebView2>("Player").CoreWebView2, appearance);
+        browser.Settle();
+        using var bridge = made.Result;
+
+        (browser.HoldsAnswers, browser.TakesFocused) = (true, false);
+        var older = bridge.OpenAsync(appearance);
+        browser.RunScripts();
+        browser.TakesFocused = true;
+        var newer = bridge.OpenAsync(appearance);
+        browser.HoldsAnswers = false;
+        browser.Settle();
+        Assert.Equal((false, true), (older.Result, newer.Result));
+
+        var shown = bridge.IsShownAsync();
+        browser.Settle();
+        Assert.True(shown.Result);
+    });
+
     /// <summary>
     /// Anything that can happen, in any order, with everything that can be late being late. At every moment all
     /// parts of the window agree, and once things have come to rest there are only two ends.
@@ -266,6 +401,7 @@ public class PopoutViewTests
                     happened.Add(name);
                     act();
                     p.Says(p.Window.Presentation, p.Line, barStandsIn: p.HasBar);
+                    Assert.True(p.HasBar || !b.IsWaitingForPage, "The page takes its buttons with it.");
                     Assert.False(p.Window.Presentation == Focused && p.Line is DoesNotWork or NotOnThisPage, "A line about the other view.");
                 }
 
@@ -353,6 +489,7 @@ public class PopoutViewTests
         p.Browser.Finish();
         p.EndsIn(Focused);
         Assert.Equal([Focused], p.Told);
+        Assert.Single(p.Browser.Asked, "open");   // it was there already
     });
 
     [Fact]
@@ -387,6 +524,22 @@ public class PopoutViewTests
         p.Browser.Settle();
         p.EndsIn(Focused);
         Assert.Empty(p.Told);
+    });
+
+    [Fact]
+    public void From_video_to_video_inside_YouTube_nothing_changes_at_all() => Run(p =>
+    {
+        p.Press();
+        p.Told.Clear();
+        p.Browser.Asked.Clear();
+        p.Browser.IsBusy = true;       // whatever the window asks of the page now stays open
+        p.Browser.MoveTo(Second);
+        p.Says(Focused);
+        p.Browser.IsBusy = false;
+        p.Browser.Settle();
+        p.EndsIn(Focused);
+        Assert.Empty(p.Told);
+        Assert.Empty(p.Browser.Asked);
     });
 
     [Fact]
@@ -503,6 +656,8 @@ public class PopoutViewTests
             p.Says(Standard);
             p.After(PopoutViewState.PatienceMs);
             p.Says(Standard, DoesNotWork);
+            p.Browser.Hang();
+            p.Says(Standard, "The page does not respond.");   // the browser has noticed as well, and that says more
 
             p.Browser.IsBusy = false;
             p.After(1_000);
@@ -538,6 +693,16 @@ public class PopoutViewTests
         p.Browser.Load();
         p.EndsIn(Focused);
         Assert.Equal([Standard, Focused], p.Told);
+    });
+
+    [Fact]
+    public void A_profile_that_wants_Focused_tells_nothing_about_the_page_it_leaves() => Run(p =>
+    {
+        p.Browser.MoveTo(Channel);
+        p.Window.RetargetInPlace(SecondTarget, topmost: false, bounds: null, Focused);
+        p.EndsIn(Standard);
+        p.Browser.Load();
+        p.EndsIn(Focused);
     });
 
     [Fact]
@@ -601,7 +766,11 @@ public class PopoutViewTests
         p.Browser.FirstOfPlaylist = Second + list;
         Assert.True(YouTubeUrlHelper.TryParse("https://www.youtube.com/playlist?list=PLtest0123456789", out var target));
         p.Window.RetargetInPlace(target, topmost: false, bounds: null, Focused);
-        p.Browser.Load();
+        p.Browser.Start();
+        p.Browser.ShowContent();
+        p.After(20_000);
+        p.EndsIn(Standard);
+        p.Browser.Finish();
         p.Until(() => p.Browser.NotStarted == Second + list);
         p.EndsIn(Standard);                // on the list's own page nothing is tried or told
         p.Browser.Load();
