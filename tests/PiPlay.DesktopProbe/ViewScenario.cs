@@ -19,12 +19,9 @@ internal static partial class Program
     static bool Says(string view) => AutomationProperties.GetName(ViewButton) == $"Switch to {(view == "Standard" ? "Focused" : "Standard")} view" && ViewButton.IsChecked == (view == "Focused") && CardView == view;
     static string View() => $"button \"{AutomationProperties.GetName(ViewButton)}\" {(ViewButton.IsChecked == true ? "pressed" : "up")}, tip \"{ViewButton.ToolTip}\", card {CardView}, bar {(BarShown ? "there" : "hidden")}, line {Line ?? "none"}";
 
-    static async Task PressView()
-    {
-        var page = PageOf(Player!);
-        if (!BarShown) { await Hover(page, 0.5, 0.0); await Hover(page, 0.5, 12 / page.ActualHeight); await Until(() => BarShown, 1_500); }
-        await Click(ViewButton);
-    }
+    /// <summary>The pointer moves at the top edge, so the bar is there, and stays for one hide delay from now.</summary>
+    static async Task ToBar() { var page = PageOf(Player!); await Hover(page, 0.5, 0.0); await Hover(page, 0.5, 12 / page.ActualHeight); await Until(() => BarShown, 1_500); }
+    static async Task PressView() { if (!BarShown) await ToBar(); await Click(ViewButton); }
 
     static async Task<bool> OverlayShows(int ms = 10_000) { var page = PageOf(Player!); return await JsUntil(page, $"(()=>{{const o={Overlay};return !!o&&!o.hidden}})()", ms) && await Until(() => !BarShown, 2_000); }
 
@@ -105,9 +102,9 @@ internal static partial class Program
         var fade = (ToggleButton)p.FindName("FadeToggle");
         foreach (var gap in new[] { 20, 80, 160 })
         {
-            await Hover(page, 0.5, 0.5); await Task.Delay(700); await DoubleClickAt(await PlaceInPage(page, "[data-action=togglePresentation]"), gap); await Task.Delay(1_200);
-            Check($"a double click on Standard view in the page leaves the bar alone ({gap} ms)", Says("Standard") && BarShown && fade.IsChecked == true && !p.Topmost && Player is not null && await Js(page, OverlayGone) == "true", View());
-            var c = ViewButton.PointToScreen(new Point(ViewButton.ActualWidth / 2, ViewButton.ActualHeight / 2)); await DoubleClickAt(new Native.POINT { X = (int)c.X, Y = (int)c.Y }, gap); await Task.Delay(1_200);
+            await Hover(page, 0.5, 0.5); await Task.Delay(700); await DoubleClickAt(await PlaceInPage(page, "[data-action=togglePresentation]"), gap); var bar = await Until(() => BarShown, 700); await Task.Delay(1_000);
+            Check($"a double click on Standard view in the page presses nothing on the bar that comes ({gap} ms)", bar && Says("Standard") && fade.IsChecked == true && !p.Topmost && Player is not null && await Js(page, OverlayGone) == "true", View());
+            await ToBar(); var c = ViewButton.PointToScreen(new Point(ViewButton.ActualWidth / 2, ViewButton.ActualHeight / 2)); await DoubleClickAt(new Native.POINT { X = (int)c.X, Y = (int)c.Y }, gap); await Task.Delay(1_200);
             Check($"a double click on the bar's view button opens the Focused view ({gap} ms)", await OverlayShows(3_000) && Says("Focused") && Dialog() is null, View()); if (Dialog() is { } d) { d.Close(); await Task.Delay(400); }
             if (!Says("Focused")) { await Task.Delay(700); await PressView(); await OverlayShows(); }
         }
@@ -116,7 +113,7 @@ internal static partial class Program
         Check("a page that hangs gets the top bar back", await Until(() => BarShown && Says("Standard"), 8_000), $"after {Ms - pressed} ms: {View()}");
         Check("and the Focused view when it answers again", await OverlayShows(9_000) && await Until(() => Says("Focused") && Line is null, 2_000), $"after {Ms - pressed} ms: {View()}");
         await ClickInPage(page, "[data-action=togglePresentation]"); await Until(() => BarShown, 5_000); await Task.Delay(700);
-        await Hover(page, 0.5, 0.0); await Hover(page, 0.5, 12 / page.ActualHeight); await Block(page, 9_000); pressed = Ms; await Click(ViewButton);
+        await ToBar(); await Block(page, 9_000); pressed = Ms; await Click(ViewButton);
         Check("a page too busy to open it: a line within six seconds", await Until(() => Says("Standard") && Line is not null, 7_000) && Ms - pressed is > 4_500 and < 6_500, $"after {Ms - pressed} ms: {View()}");
         await JsUntil(page, "true", 100); await Task.Delay(1_500);
         Check("and nothing of it in the page when it gets to it", Says("Standard") && BarShown && await Js(page, OverlayGone) == "true", $"after {Ms - pressed} ms: {View()}");
