@@ -68,7 +68,7 @@ internal static partial class Program
             app.Run(); s_afterwards();
             var appLog = Path.Combine(root, "logs", "piplay.log");
             if (File.Exists(appLog)) foreach (var l in ReadShared(appLog).Where(l => l.Contains("ERROR") || l.Contains("WARN"))) Say("     app log: " + l);
-            SayFollows(); Say($"{s_failed} failed, {s_notTested} not tested"); return s_failed;
+            SayFollows(); if (!Offline) SayAds(); Say($"{s_failed} failed, {s_notTested} not tested"); return s_failed;
         }
         catch (Exception ex) { Say("PROBE FAILED " + ex); return 99; }
     }

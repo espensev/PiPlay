@@ -81,8 +81,6 @@ internal static partial class Program
             var all = page.OrderBy(x => x.At).ToList(); var changes = all.Where((x, i) => i == 0 || Flags(x) != Flags(all[i - 1])).ToList();
             Say($"     {page.Key}: {string.Join("; ", changes.Select(x => $"{x.At - all[0].At} ms {(Flags(x) is "" ? "says nothing" : Flags(x))}"))}");
             wrong.AddRange(changes.Where(x => Flags(x) is var f && f.Contains("no-seeking") && !f.Contains("AD") && !f.Contains("unplayed")).Select(x => $"{page.Key} after {x.At - all[0].At} ms"));
-            // Where the player's clock goes on when an ad is over.
-            foreach (var (ad, after) in changes.Zip(changes.Skip(1)).Where(x => Flags(x.First).Contains("AD") && !Flags(x.Second).Contains("AD"))) { Say($"     {page.Key}: an ad of {(after.At - ad.At) / 1000.0:0.0} s is over"); SayRecord(after.At - 300, 14, after.At, after.At + 4000); }
         }
         if (mayGoBack) Check("a stream in which viewers may go back never says otherwise, except during an ad", wrong.Count == 0, string.Join("; ", wrong));
     }

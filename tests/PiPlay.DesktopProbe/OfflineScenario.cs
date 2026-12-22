@@ -61,6 +61,7 @@ internal static partial class Program
     {
         Check("the browser starts", await Until(() => MainPage.CoreWebView2 is not null, 15_000)); await Cdp("Emulation.setFocusEmulationEnabled", new { enabled = true });
         Check("the probe's own page plays", await JsUntil(MainPage, "!!window.sim&&sim.played()", 10_000), MainPage.CoreWebView2.Source);
+        await Js(MainPage, "{const s=new WebSocket('wss://example.com');s.onopen=()=>window.reached=true;s.onerror=()=>window.reached=false}"); Check("the browser reaches no other host", await JsUntil(MainPage, "window.reached===false", 5_000));
         foreach (var (name, part) in new (string, Func<Task>)[] { ("presses", BeforeItPlays), ("jumps", Jumps), ("speeds", Speeds), ("loads", ReturnsThatLoad), ("ads", AdsInTheMainWindow), ("moves", Moves), ("streams", Streams), ("app", PagesThatResist) })
             if (Wanted is "offline" || Wanted == "offline-" + name) await part();
     }

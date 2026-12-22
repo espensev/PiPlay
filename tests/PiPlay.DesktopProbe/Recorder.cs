@@ -14,14 +14,14 @@ internal static partial class Program
     const string Recorder = """
         (() => {
           if (window.top !== window || window.__rec) return; const host = window.chrome.webview;
-          const r1 = x => Number.isFinite(x) ? Math.round(x * 10) / 10 : '-'; let last = '', at = -1, place = null, calm = null;
+          const r1 = x => Number.isFinite(x) ? Math.round(x * 10) / 10 : '-'; let last = '', at = -1, place = null, calm = null, ads = null, before = performance.now(), stood = 0;
           const look = () => {
             FOUND
             const id = ask(() => p.getVideoData().video_id), told = ask(() => p.getCurrentTime()), s = v && v.seekable, ad = !!p && p.matches('.ad-showing,.ad-interrupting');
             const live = ask(() => p.getVideoData().isLive) ? ask(() => p.getProgressState()) || {} : null, stream = live ? ` LIVE${live.allowSeeking ? ' may-seek' : ' no-seeking'}${live.isAtLiveHead ? ' at-head' : ''}` : '';
             const who = `${new URLSearchParams(location.search).get('v') || location.pathname}, player ${id}${stream}${ad ? ' AD' : ''}${v && v.played.length ? '' : ' unplayed'}`;
-            return { key: [who, v && Math.min(v.readyState, 3), v && v.paused].join(), at: v ? v.currentTime : -1, told, plain: !!v && !ad && v.played.length > 0 && told !== null,
-              text: v ? `${who}  ready ${v.readyState}${v.seeking ? ' seeking' : ''}${v.paused ? ' paused' : ''}  t=${r1(v.currentTime)} told=${r1(told)} x${v.playbackRate}  seekable ${s.length ? r1(s.start(0)) + '-' + r1(s.end(s.length - 1)) : 'nothing'}` : who };
+            return { key: [who, v && Math.min(v.readyState, 3), v && v.paused].join(), at: v ? v.currentTime : -1, told, ad, paused: !!v && v.paused && v.played.length > 0, length: v ? v.duration : 0, plain: !!v && !ad && v.played.length > 0 && told !== null,
+              text: v ? `${who}  ready ${v.readyState}${v.seeking ? ' seeking' : ''}${v.paused ? ' paused' : ''}  t=${r1(v.currentTime)} told=${r1(told)}${live ? ` head=${r1(live.seekableEnd)}` : ''} x${v.playbackRate}  seekable ${s.length ? r1(s.start(0)) + '-' + r1(s.end(s.length - 1)) : 'nothing'}` : who };
           };
           const tell = (what, now = look(), of = null) => { host.postMessage(JSON.stringify(['probe', Date.now(), what, now.text, of && [of.paused, of.muted]])); };
           window.__rec = tell; tell('a new document');
@@ -29,6 +29,16 @@ internal static partial class Program
             const now = look(), jump = Math.abs(now.at - at) > 1.5 || Math.abs((now.told ?? -1) - (place ?? -1)) > 1.5;
             if (now.key !== last || jump) tell(now.key !== last ? 'now' : 'jumps', now); else if (now.plain) calm = now;
             last = now.key; at = now.at; place = now.told;
+            // An ad: where the player says that its video stands meanwhile, and where that one goes on.
+            const time = performance.now(), passed = time - before; before = time;
+            if (now.ad) {
+              ads ||= { since: time, low: now.told, high: now.told, held: 0, stood };
+              ads.low = Math.min(ads.low, now.told); ads.high = Math.max(ads.high, now.told); ads.length = now.length; if (now.paused) ads.held += passed;
+            } else if (ads) {
+              const s = ms => r1(ms / 1000) + ' s', a = ads; ads = null;
+              tell(`an ad is over: it showed for ${s(time - a.since)}, the last one is ${r1(a.length)} s long, paused for ${s(a.held)}, the video before it for ${s(a.stood)}; meanwhile the player told ${r1(a.low)}${a.high - a.low > .05 ? ' to ' + r1(a.high) : ' all the time'}, now ${r1(now.told)}`);
+              for (const ms of [250, 500, 1000, 2000]) setTimeout(() => tell(`${ms} ms after the ad`), ms);
+            } else if (now.paused) stood += passed;
           }, 16);
           // The element has moved. When does the player tell the new place, on its own clock?
           document.addEventListener('seeking', () => {
@@ -95,10 +105,21 @@ internal static partial class Program
             Say($"     {g.Key}, moved {g.Count()} times: getCurrentTime() {string.Join(", ", g.GroupBy(x => x.What[17..]).OrderByDescending(x => x.Count()).Select(x => x.Count() == 1 ? x.Key : $"{x.Count()} x {x.Key}"))}");
     }
 
-    /// <summary>The record from a moment on, at most this many of its last lines. Times count from <paramref name="zero"/>.</summary>
-    static void SayRecord(long from, int most = 60, long? zero = null, long to = long.MaxValue)
+    /// <summary>Every ad that ended: where the video stood during it and went on after it, and what PiPlay said then.</summary>
+    static void SayAds()
     {
-        var lines = s_seen.Where(x => x.At >= from && x.At <= to).OrderBy(x => x.At).ToList(); if (lines.Count > most) Say($"          ({lines.Count - most} earlier lines left out)");
+        foreach (var x in s_seen.Where(x => x.What.StartsWith("an ad is over")).OrderBy(x => x.At).ToList())
+        {
+            Say($"     {x.Page}, {(x.State.Contains(" LIVE") ? "a live stream" : "a video")}: {x.What}");
+            foreach (var y in s_seen.Where(y => y.At > x.At - 100 && y.At <= x.At + 2100 && (y.Page == x.Page && y != x || x.Page.StartsWith("Source") && y.Page == "-")).OrderBy(y => y.At).Take(24)) Say($"     {y.At - x.At,6} ms  {y.What,-34} {y.State}");
+            foreach (var l in ReadShared(PiPlay.Services.AppPaths.LogFile)) if (l.Length > 23 && DateTime.TryParse(l[..23], System.Globalization.CultureInfo.InvariantCulture, out var at) && new DateTimeOffset(at).ToUnixTimeMilliseconds() - x.At is >= -100 and <= 2100 and var ms) Say($"     {ms,6} ms  PiPlay's log: {l[24..]}");
+        }
+    }
+
+    /// <summary>The record from a moment on, at most this many of its last lines. Times count from <paramref name="zero"/>.</summary>
+    static void SayRecord(long from, int most = 60, long? zero = null)
+    {
+        var lines = s_seen.Where(x => x.At >= from).OrderBy(x => x.At).ToList(); if (lines.Count > most) Say($"          ({lines.Count - most} earlier lines left out)");
         foreach (var x in lines.TakeLast(most)) Say($"     {x.At - (zero ?? from),6} ms  {x.Page,-9} {x.What,-34} {x.State}{(x.Of is { } of && x.What is "volumechange" or "play" or "playing" or "pause" ? $"  {(x.Of!.Muted ? "muted" : "with sound")}" : "")}");
     }
 }
