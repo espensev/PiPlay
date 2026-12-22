@@ -882,14 +882,16 @@ scenario("Focused and Popout titles follow one rule", () => {
   }
 });
 
-scenario("Return scripts leave time and speed alone during an ad, without a player and before the video has loaded", () => {
+scenario("Return scripts leave time and speed alone during an ad, without a player and until the video has started", () => {
   const postures = [
     { name: "no ad", retime: true },
     { name: "ad-showing", adClass: "ad-showing" },
     { name: "ad-interrupting", adClass: "ad-interrupting" },
     { name: "no player", includePlayer: false },
-    { name: "nothing loaded", readyState: 0 },
-    { name: "just loaded", readyState: 1, retime: true },
+    { name: "nothing loaded", media: { readyState: 0, played: { length: 0 } } },
+    { name: "YouTube's own start", media: { readyState: 1, paused: false, played: { length: 0 } } },
+    { name: "a video that has just begun to play", media: { paused: false }, retime: true },
+    { name: "a video paused before it began", media: { played: { length: 0 } }, retime: true },
   ];
   const expected = {
     retime: { retimed: "currentTime,playbackRate", rest: "", play: 0, pause: 0 },
@@ -909,7 +911,7 @@ scenario("Return scripts leave time and speed alone during an ad, without a play
         environment.document.querySelector = selector => querySelectorWithin(environment.document.documentElement, selector);
       }
       const media = environment.document.media;
-      if (posture.readyState !== undefined) media.readyState = posture.readyState;
+      Object.assign(media, posture.media);
       const taken = execute(environment, input.returnScripts[name]);
       const when = `${name} with ${posture.name}`;
       const retimes = write => write === "currentTime" || write === "playbackRate";
@@ -958,17 +960,17 @@ scenario("The playback read tells whose position it is, and an ad's clock from t
     equal(`${silent.videoId ?? null} ${silent.currentTime}`, "null 12", `${what}: the read still works`);
   }
 
-  // Just after a video was picked, its player has nothing loaded yet.
-  const early = (readyState, currentTime, played) => {
+  // Just after a video was picked, wherever it is going to start.
+  const early = (readyState, currentTime, paused, played) => {
     const environment = createEnvironment();
-    Object.assign(environment.document.media, { readyState, currentTime, played: { length: played } });
+    Object.assign(environment.document.media, { readyState, currentTime, paused, played: { length: played } });
     const state = JSON.parse(JSON.stringify(execute(environment, input.readStateScript)));
     return `${state.currentTime} ${state.hasPlayed}`;
   };
-  equal(early(0, 0, 0), "null false", "nothing loaded: zero is no position");
-  equal(early(0, 90.2, 0), "90 false", "a start time that YouTube has set already counts");
-  equal(early(1, 0, 0), "0 false", "loaded: zero is the beginning");
-  equal(early(4, 0.4, 1), "0 true", "it has played");
+  equal(early(0, 0, true, 0), "null false", "nothing loaded: zero is no position");
+  equal(early(1, 0, false, 0), "null false", "YouTube is still moving it to its start");
+  equal(early(4, 0.4, false, 1), "0 true", "it plays: zero is the beginning");
+  equal(early(4, 60.4, true, 0), "60 false", "it was paused before it played");
 });
 
 scenario("Return scripts say no when the page has no video", () => {
