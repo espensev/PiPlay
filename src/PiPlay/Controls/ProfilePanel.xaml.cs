@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -66,6 +67,9 @@ public partial class ProfilePanel : UserControl
         EmptyState.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         SavePageButton.IsEnabled = saveRefusal is null;
         SavePageButton.ToolTip = saveRefusal;
+        // An empty panel whose button is off has the keyboard itself, so it says that and why.
+        AutomationProperties.SetName(this, empty ? "No saved profiles" : "Profiles");
+        AutomationProperties.SetHelpText(this, empty ? saveRefusal ?? string.Empty : string.Empty);
 
         var rows = profiles.Select(p => ProfileRow(p, ReferenceEquals(p, active))).ToList();
         rows.Add(NoProfileRow(active is null));
@@ -150,7 +154,7 @@ public partial class ProfilePanel : UserControl
         base.OnPreviewKeyDown(e);
         if (e.Handled) return;
         // The Enter or Space that opened the panel may still be held; its repeats are not a choice.
-        if (e.IsRepeat && e.Key is Key.Enter or Key.Space)
+        if (e.Key is Key.Enter or Key.Space && e.IsHeld())
         {
             e.Handled = true;
             return;

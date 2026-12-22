@@ -79,6 +79,9 @@
                       CornerRadius="{DynamicResource RadiusPanel}" Padding="{TemplateBinding Padding}">
                 <ContentPresenter />
               </Border>
+              <!-- Beside the border: the card with the keyboard is always the chosen one. -->
+              <Border x:Name="ring" Margin="-2" BorderThickness="1" BorderBrush="Transparent"
+                      IsHitTestVisible="False" CornerRadius="{DynamicResource RadiusPanel}" />
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
@@ -89,7 +92,7 @@
                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
               </Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
+                <Setter TargetName="ring" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>

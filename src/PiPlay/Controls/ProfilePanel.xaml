@@ -39,7 +39,22 @@
       <Setter Property="ToolTip" Value="{Binding Name}" />
       <Setter Property="Margin" Value="0,0,0,1" />
       <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <!-- WPF draws this frame only after a key. The pointer moves the keyboard from row to row too, and
+           there it would be a second highlight. -->
+      <Setter Property="FocusVisualStyle">
+        <Setter.Value>
+          <Style TargetType="Control">
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="Control">
+                  <Border BorderThickness="1" BorderBrush="{DynamicResource TextPrimary}"
+                          CornerRadius="{DynamicResource RadiusButton}" />
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </Style>
+        </Setter.Value>
+      </Setter>
       <EventSetter Event="RequestBringIntoView" Handler="Row_RequestBringIntoView" />
       <Setter Property="Template">
         <Setter.Value>

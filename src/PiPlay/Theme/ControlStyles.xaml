@@ -630,11 +630,17 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ToggleButton">
-          <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="1"
-                  CornerRadius="{DynamicResource RadiusButton}">
-            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                              Margin="{TemplateBinding Padding}" />
-          </Border>
+          <Grid>
+            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="1"
+                    CornerRadius="{DynamicResource RadiusButton}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                Margin="{TemplateBinding Padding}" />
+            </Border>
+            <!-- Beside the border: that one is taken while the button is on, and another color of it is
+                 hard to tell from the accent. -->
+            <Border x:Name="ring" Margin="-2" BorderThickness="1" BorderBrush="Transparent" IsHitTestVisible="False"
+                    CornerRadius="{DynamicResource RadiusButton}" />
+          </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
               <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceHover}" />
@@ -643,7 +649,7 @@
               <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentPrimary}" />
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
+              <Setter TargetName="ring" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -667,12 +673,17 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="RadioButton">
-          <Border x:Name="bd" Background="{TemplateBinding Background}"
-                  BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
-                  CornerRadius="{DynamicResource RadiusInput}">
-            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                              Margin="{TemplateBinding Padding}" RecognizesAccessKey="True" />
-          </Border>
+          <Grid>
+            <Border x:Name="bd" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{DynamicResource RadiusInput}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                Margin="{TemplateBinding Padding}" RecognizesAccessKey="True" />
+            </Border>
+            <!-- Beside the border: the choice with the keyboard is always the chosen one. -->
+            <Border x:Name="ring" Margin="-2" BorderThickness="1" BorderBrush="Transparent" IsHitTestVisible="False"
+                    CornerRadius="{DynamicResource RadiusInput}" />
+          </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
               <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceHover}" />
@@ -682,7 +693,7 @@
               <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
+              <Setter TargetName="ring" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Opacity" Value="0.5" />
@@ -724,6 +735,8 @@
                       CornerRadius="{DynamicResource RadiusScrollbarThumb}"
                       Background="{DynamicResource TextSecondary}" />
             </Border>
+            <Border x:Name="ring" Grid.Column="1" Width="42" Height="24" Margin="-2" BorderThickness="1"
+                    BorderBrush="Transparent" IsHitTestVisible="False" CornerRadius="{DynamicResource RadiusInput}" />
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
@@ -736,7 +749,7 @@
               <Setter TargetName="knob" Property="HorizontalAlignment" Value="Right" />
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="track" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
+              <Setter TargetName="ring" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Opacity" Value="0.5" />

@@ -35,15 +35,18 @@ public class PressLookTests : IDisposable
         ("RowEditButton", () => new ProfilePanel()),
     ];
 
-    public static TheoryData<string> StyleNames => [.. Styles.Select(s => s.Style)];
+    internal static IEnumerable<string> Names => Styles.Select(s => s.Style);
+    public static TheoryData<string> StyleNames => [.. Names];
 
-    private sealed class Stage : IDisposable
+    internal static Style Find(string style) => (Style)Styles.Single(s => s.Style == style).Home().FindResource(style);
+
+    internal sealed class Stage : IDisposable
     {
         /// <param name="live">In a window with the keyboard, for keys that come from Windows.</param>
         public Stage(string style, string theme = "sharp-dark", bool isChecked = false, bool live = false)
         {
             ThemeResourceApplier.Apply(Application.Current.Resources, new ThemeSettings { ThemeId = theme });
-            var found = (Style)Styles.Single(s => s.Style == style).Home().FindResource(style);
+            var found = Find(style);
             Button = (ButtonBase)Activator.CreateInstance(found.TargetType!)!;
             Button.Style = found;
             Button.Content = style.StartsWith("Strip") ? AppIcons.Star : "Save";
@@ -313,7 +316,7 @@ public class PressLookTests : IDisposable
     });
 
     // An accent change only reaches a window. Here the control's own resources stand in for the app's.
-    private static void ThemeColorsInto(FrameworkElement control, string theme, string accent) =>
+    internal static void ThemeColorsInto(FrameworkElement control, string theme, string accent) =>
         ThemeResourceApplier.ApplyAccentOnly(control.Resources, accent, ThemeCatalog.PresetFor(theme));
 
     /// <summary>The weakest contrast between what is written on the control and what it is written on.</summary>
