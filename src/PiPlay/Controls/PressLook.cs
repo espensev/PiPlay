@@ -56,6 +56,12 @@ public static class PressLook
     private static void OnKeyDown(object sender, KeyEventArgs e)
     {
         if (!ReferenceEquals(sender, e.OriginalSource)) return;
+        // One press is one click. WPF clicks again for as long as Enter is held.
+        if (e.Key is Key.Space or Key.Enter && e.IsHeld())
+        {
+            e.Handled = true;
+            return;
+        }
         var button = (DependencyObject)sender;
         // The button's own rules: a radio button or check box leaves Enter to the dialog, and any other key
         // takes Space back.

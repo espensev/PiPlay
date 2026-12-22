@@ -98,9 +98,6 @@ public partial class SettingsWindow : Window
     private bool _seedingAccentPicker = true;
     private bool _seedingAccentIntensity = true;
     private readonly bool _accentFollowsThemePreset;
-    // Latest owner-reported Clear availability. A cancelled confirmation restores this rather than
-    // re-enabling: the owner can report a transfer or clear that started behind the prompt.
-    private bool _clearBrowserDataAvailable;
 
     public SettingsWindow(
         bool isBrowserReady,
@@ -125,6 +122,8 @@ public partial class SettingsWindow : Window
         // The dialog wears the theme/override corner shape itself, and re-applies it on chip
         // clicks — instant feedback for the corner-style row (docs/Theme_Preset_Differences.md).
         SourceInitialized += (_, _) => ApplyOwnCornerMode();
+        // An arrow key there only changes the tab, so nothing is set by accident.
+        Loaded += (_, _) => AppearanceTabButton.Focus();
 
         ThemeId = ThemeCatalog.NormalizeThemeId(themeId);
         AccentColor = ThemeCatalog.NormalizeAccentColor(accentColor);
@@ -184,7 +183,6 @@ public partial class SettingsWindow : Window
         // Only the Clear action needs a live browser; Reset never does. When it is disabled,
         // explain why (and let the tooltip show on the disabled control).
         var canClearBrowserData = isBrowserReady && string.IsNullOrEmpty(clearBrowserDataUnavailableHint);
-        _clearBrowserDataAvailable = canClearBrowserData;
         ClearBrowserDataButton.IsEnabled = canClearBrowserData;
         if (canClearBrowserData)
         {
@@ -228,6 +226,8 @@ public partial class SettingsWindow : Window
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
+        Prompt.IgnoreHeld(e);
+        if (e.Handled) return;
         if (e.Key == Key.Escape)
         {
             e.Handled = true;
@@ -449,7 +449,6 @@ public partial class SettingsWindow : Window
 
     private void ResetAppStateButton_Click(object sender, RoutedEventArgs e)
     {
-        ResetAppStateButton.IsEnabled = false;
         // Reset deletes every saved profile — it is destructive and must confirm as such.
         if (Prompt.AskConfirm(this, PrivacyService.ResetConfirmTitle, PrivacyService.ResetConfirmBody,
                 PrivacyService.ResetConfirmButton, danger: true))
@@ -457,25 +456,18 @@ public partial class SettingsWindow : Window
             RequestedAction = PrivacyAction.ResetAppState;
             CompleteDialog();
         }
-        else
-        {
-            ResetAppStateButton.IsEnabled = true;
-        }
     }
 
     private void ClearBrowserDataButton_Click(object sender, RoutedEventArgs e)
     {
-        ClearBrowserDataButton.IsEnabled = false;
         if (Prompt.AskConfirm(this, PrivacyService.ClearConfirmTitle, PrivacyService.ClearConfirmBody,
                 PrivacyService.ClearConfirmButton, danger: true))
         {
             RequestedAction = PrivacyAction.ClearBrowserData;
             CompleteDialog();
         }
-        else
-        {
-            ClearBrowserDataButton.IsEnabled = _clearBrowserDataAvailable;
-        }
+        // MainWindow can have switched it off behind the question. Off, it cannot take the keyboard back.
+        else if (!ClearBrowserDataButton.IsEnabled) ResetAppStateButton.Focus();
     }
 
     private void ApplyAppearanceSelections()

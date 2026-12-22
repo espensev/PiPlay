@@ -66,9 +66,10 @@ internal static class LiveWindow
                 LookOut();
                 try
                 {
-                    Assert.True(driven < drive.Length, $"Nobody expected '{dialog.Title}'.");
+                    var turn = driven++;
+                    Assert.True(turn < drive.Length, $"Nobody expected '{dialog.Title}'.");
                     Activate(dialog);
-                    drive[driven++](dialog);
+                    drive[turn](dialog);
                     Settle();
                 }
                 catch (Exception e)

@@ -15,6 +15,8 @@ namespace PiPlay.Tests;
 public class DialogKeyboardTests : IDisposable
 {
     private const string Page = "https://www.youtube.com/watch?v=trackAAAA01";
+    private const string ResetDefaults =
+        "Reset to theme defaults: accent, intensity, corners, hide delay, top-bar auto-hide and opacity";
     private static readonly PlacementData Place = new() { X = 80, Y = 80, Width = 960, Height = 540, DpiScale = 1 };
 
     /// <summary>Every dialog, by name, and what it answers.</summary>
@@ -84,12 +86,13 @@ public class DialogKeyboardTests : IDisposable
     [InlineData("delete?", "Cancel", "Close dialog", "Delete")]
     [InlineData("replace?", "Cancel", "Close dialog", "Replace")]
     [InlineData("message", "OK", "Close dialog")]
-    [InlineData("save", "Profile name", "Sky", "Remember this Popout's window and pin",
+    [InlineData("save", "Profile name", "Custom color", "Remember this Popout's window and pin",
         "Update \u201CLofi\u201D instead", "Save", "Cancel", "Close dialog")]
     [InlineData("edit", "Profile name", "Profile address", "No color", "Custom color wheel", "View: Default (Standard)",
         "Pin: Default (off)", "Window: Default", "Use open Popout", "Delete profile", "Save", "Cancel", "Close dialog")]
-    [InlineData("settings", "Appearance", "Theme", "Swatch", "Wheel", "Hex", "Red", "Green", "Blue", "Accent intensity",
-        "Corners follow theme", "Reset", "Done", "Cancel", "Close settings")]
+    [InlineData("settings", "Appearance", "Sharp Dark, Solid, tight corners", "Accent hue and saturation",
+        "Accent brightness", "Red channel", "Green channel", "Blue channel", "Hex accent color", "Cyan",
+        "Accent intensity", "Corners follow theme", ResetDefaults, "Done", "Cancel", "Close settings")]
     public void A_dialog_starts_on_a_control_and_Tab_goes_down_it_to_the_footer_and_then_to_the_close_button(
         string dialog, params string[] order) => StaTestThread.Invoke(() =>
         Open(dialog, _ => Assert.Equal(order, Walk())));
@@ -125,6 +128,45 @@ public class DialogKeyboardTests : IDisposable
             LiveWindow.Press(Key.Enter);
             Assert.False(opened.IsVisible);
         }, held: true));
+
+    [Theory]
+    [InlineData(Key.Enter)]
+    [InlineData(Key.Space)]
+    public void One_press_is_one_click_however_long_it_is_held(Key key) => StaTestThread.Invoke(() =>
+    {
+        var clicks = 0;
+        var button = new Button { Content = "Opener" };
+        button.Click += (_, _) => clicks++;
+        LiveWindow.Show(new Window { Content = button });
+        button.Focus();
+
+        LiveWindow.Down(key);
+        LiveWindow.Hold(key);
+        LiveWindow.Up(key);
+        Assert.Equal(1, clicks);
+
+        // Held since before the button had the keyboard, as after an Enter that closed a dialog.
+        LiveWindow.Hold(key);
+        LiveWindow.Up(key);
+        Assert.Equal(1, clicks);
+    });
+
+    [Fact]
+    public void A_new_press_counts_when_the_last_one_came_up_in_another_program() => StaTestThread.Invoke(() =>
+    {
+        // WPF calls the second one a repeat, because it never saw the key come up.
+        Assert.IsType<SaveProfileChoice>(Open("save", _ => LiveWindow.Down(Key.Enter), held: true));
+
+        var clicks = 0;
+        var button = new Button { Content = "Opener" };
+        button.Click += (_, _) => clicks++;
+        LiveWindow.Show(new Window { Content = button });
+        button.Focus();
+        LiveWindow.Down(Key.Enter);
+        LiveWindow.Down(Key.Enter);
+        Assert.Equal(2, clicks);
+        LiveWindow.Up(Key.Enter);
+    });
 
     private static Button OnPrivacy(Window settings, string button)
     {

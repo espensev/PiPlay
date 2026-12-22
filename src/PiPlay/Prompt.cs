@@ -23,25 +23,10 @@ internal static class Prompt
 
     /// <summary>
     /// Build a borderless dark dialog shell (matches SettingsWindow): no inner border, a thin
-    /// draggable title bar with a close button, and a content body the caller fills. Internal so a
-    /// WPF test can assert the dark/borderless invariants without showing a modal.
+    /// draggable title bar with a close button, and a content body and a footer the caller fills. Internal
+    /// so a WPF test can assert the dark/borderless invariants without showing a modal.
     /// </summary>
-    internal static Window BuildShell(Window? owner, string title, out StackPanel body)
-        => BuildShellCore(owner, title, out body, footerOut: null);
-
     internal static Window BuildShell(Window? owner, string title, out StackPanel body, out Border footer)
-    {
-        Border? capturedFooter = null;
-        var win = BuildShellCore(owner, title, out body, f => capturedFooter = f);
-        footer = capturedFooter!;
-        return win;
-    }
-
-    private static Window BuildShellCore(
-        Window? owner,
-        string title,
-        out StackPanel body,
-        Action<Border>? footerOut)
     {
         var maxHeight = Math.Max(420, SystemParameters.WorkArea.Height - 48);
         var win = new Window
@@ -73,6 +58,8 @@ internal static class Prompt
             Services.WindowOpacityApplier.SetCornerMode(hwnd, Theme.ThemeResourceApplier.CurrentDwmCorners);
             Services.WindowOpacityApplier.SetBorderColor(hwnd, suppress: true);
         };
+
+        win.PreviewKeyDown += (_, e) => IgnoreHeld(e);
 
         var root = new DockPanel();
 
@@ -107,36 +94,30 @@ internal static class Prompt
         DockPanel.SetDock(bar, Dock.Top);
         root.Children.Add(bar);
 
-        if (footerOut is not null)
-        {
-            var footer = new Border
-            {
-                BorderThickness = new Thickness(0, 1, 0, 0),
-                Padding = new Thickness(20, 12, 20, 12),
-            };
-            footer.SetResourceReference(Border.BackgroundProperty, "SurfaceBase");
-            footer.SetResourceReference(Border.BorderBrushProperty, "BorderSubtle");
-            DockPanel.SetDock(footer, Dock.Bottom);
-            root.Children.Add(footer);
-            footerOut(footer);
-        }
-
         body = new StackPanel { Margin = new Thickness(20) };
-        if (footerOut is not null)
+        var scroll = new ScrollViewer
         {
-            var scroll = new ScrollViewer
-            {
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                Focusable = false,
-                Content = body,
-            };
-            root.Children.Add(scroll);
-        }
-        else
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Focusable = false,
+            Content = body,
+        };
+        footer = new Border
         {
-            root.Children.Add(body);
-        }
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Padding = new Thickness(20, 12, 20, 12),
+        };
+        footer.SetResourceReference(Border.BackgroundProperty, "SurfaceBase");
+        footer.SetResourceReference(Border.BorderBrushProperty, "BorderSubtle");
+
+        // Tab follows the order of the children, so the footer goes in after the body it belongs to.
+        var rows = new Grid();
+        rows.RowDefinitions.Add(new RowDefinition());
+        rows.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(footer, 1);
+        rows.Children.Add(scroll);
+        rows.Children.Add(footer);
+        root.Children.Add(rows);
 
         win.Content = new Border
         {
@@ -146,6 +127,28 @@ internal static class Prompt
             Child = root,
         };
         return win;
+    }
+
+    /// <summary>
+    /// The Enter that opened a dialog must not answer it, nor the Escape that left one leave the next, for
+    /// being held a moment longer.
+    /// </summary>
+    internal static void IgnoreHeld(KeyEventArgs e)
+    {
+        if (e.Key is Key.Enter or Key.Escape && e.IsHeld()) e.Handled = true;
+    }
+
+    /// <summary>A dialog's buttons, side by side at the right end of its footer.</summary>
+    internal static StackPanel Buttons(params Button[] buttons)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        foreach (var button in buttons)
+        {
+            button.MinWidth = 84;
+            if (row.Children.Count > 0) button.Margin = new Thickness(8, 0, 0, 0);
+            row.Children.Add(button);
+        }
+        return row;
     }
 
     /// <summary>A validation line that lives directly under its field: announced
@@ -175,51 +178,37 @@ internal static class Prompt
         UIElementAutomationPeer.CreatePeerForElement(live)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
 
     /// <summary>
-    /// Themed dark Yes/No confirmation. Returns true only if the user confirms. Default focus is
+    /// Themed dark Yes/No confirmation. Returns true only if the user confirms. The keyboard starts on
     /// Cancel so Enter never confirms a destructive action by accident; <paramref name="danger"/>
     /// styles the confirm button as destructive (red). The title-bar close acts as Cancel.
     /// </summary>
     public static bool AskConfirm(Window owner, string title, string message, string confirmText, bool danger = false)
     {
-        var win = BuildShell(owner, title, out var body);
-        body.Children.Add(new TextBlock
-        {
-            Text = message,
-            Foreground = Brush("TextPrimary"),
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 0, 0, 16),
-        });
-
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        var confirm = new Button { Content = confirmText, Style = Style(danger ? "DangerButton" : "AccentButton"), MinWidth = 110, Margin = new Thickness(0, 0, 8, 0) };
-        var cancel = new Button { Content = "Cancel", Style = Style("DarkButton"), MinWidth = 90, IsCancel = true, IsDefault = true };
-        buttons.Children.Add(confirm);
-        buttons.Children.Add(cancel);
-        body.Children.Add(buttons);
-
-        var result = false;
-        confirm.Click += (_, _) => { result = true; win.DialogResult = true; };
-
-        win.ShowDialog();
-        return result;
+        var confirm = new Button { Content = confirmText, Style = Style(danger ? "DangerButton" : "AccentButton") };
+        var cancel = new Button { Content = "Cancel", Style = Style("DarkButton"), IsCancel = true, IsDefault = true };
+        var win = BuildMessage(owner, title, message, startOn: cancel, confirm, cancel);
+        confirm.Click += (_, _) => win.DialogResult = true;
+        return win.ShowDialog() == true;
     }
 
     /// <summary>Themed dark message dialog with a single OK button (done / not-ready / failed notices).</summary>
     public static void ShowInfo(Window owner, string title, string message)
     {
-        var win = BuildShell(owner, title, out var body);
+        var ok = new Button { Content = "OK", Style = Style("AccentButton"), IsDefault = true, IsCancel = true };
+        BuildMessage(owner, title, message, startOn: ok, ok).ShowDialog();
+    }
+
+    private static Window BuildMessage(Window owner, string title, string message, Button startOn, params Button[] buttons)
+    {
+        var win = BuildShell(owner, title, out var body, out var footer);
         body.Children.Add(new TextBlock
         {
             Text = message,
             Foreground = Brush("TextPrimary"),
             TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 0, 0, 16),
         });
-
-        var ok = new Button { Content = "OK", Style = Style("AccentButton"), MinWidth = 90, HorizontalAlignment = HorizontalAlignment.Right, IsDefault = true, IsCancel = true };
-        ok.Click += (_, _) => { win.DialogResult = true; };
-        body.Children.Add(ok);
-
-        win.ShowDialog();
+        footer.Child = Buttons(buttons);
+        startOn.Loaded += (_, _) => startOn.Focus();
+        return win;
     }
 }
