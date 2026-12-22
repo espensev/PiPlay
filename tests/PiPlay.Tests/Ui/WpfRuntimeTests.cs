@@ -913,9 +913,9 @@ public class WpfRuntimeTests : IDisposable
         };
         try
         {
-            Assert.False(Prompt.BuildShell(owner: null, "Not saved", out _).Topmost);
+            Assert.False(Prompt.BuildShell(owner: null, "Not saved", out _, out _).Topmost);
             popout.Show();
-            Assert.True(Prompt.BuildShell(owner: null, "Not saved", out _).Topmost);
+            Assert.True(Prompt.BuildShell(owner: null, "Not saved", out _, out _).Topmost);
         }
         finally
         {
@@ -1057,7 +1057,7 @@ public class WpfRuntimeTests : IDisposable
     {
         // The themed dialogs are built in code (no XAML), so the markup suite can't guard them.
         // Lock the borderless-dark invariants so they can't silently regress to a light chrome.
-        var win = Prompt.BuildShell(owner: null, title: "Test title", out var body);
+        var win = Prompt.BuildShell(owner: null, title: "Test title", out var body, out _);
         Assert.Equal(WindowStyle.None, win.WindowStyle);
         Assert.False(win.AllowsTransparency);
         Assert.False(win.UseLayoutRounding);   // the "rounding = 0" guard also covers code-built dialogs
@@ -1880,7 +1880,7 @@ public class WpfRuntimeTests : IDisposable
         {
             Assert.Equal(DwmCornerMode.Round, ThemeResourceApplier.CurrentDwmCorners);
             WindowOpacityApplier.ResetBorderSuppressionForTests();
-            var shell = Prompt.BuildShell(owner: null, "Test", out _);
+            var shell = Prompt.BuildShell(owner: null, "Test", out _, out _);
             var hwnd = new WindowInteropHelper(shell).EnsureHandle();
             Assert.Equal(DwmCornerMode.Round, WindowOpacityApplier.CornerModeForTests(hwnd));
             Assert.NotNull(WindowOpacityApplier.BorderColorSuppressedForTests(hwnd));
@@ -2422,12 +2422,14 @@ public class WpfRuntimeTests : IDisposable
                 defaultHeight: 540,
                 presentation: PopoutPresentation.Focused);
 
-            Assert.Equal(PopoutPresentation.Focused, focused.PresentationForTests);
+            Assert.Equal(PopoutPresentation.Focused, focused.AskedViewForTests);
+            Assert.Equal(PopoutPresentation.Standard, focused.Presentation);
             Assert.False(focused.IsFocusedSurfaceActiveForTests);
             Assert.False(focused.IsChromeStripCollapsedForTests); // failure-safe until page overlay exists
 
             focused.ApplyFocusedSurfaceActiveForTests(true);
 
+            Assert.Equal(PopoutPresentation.Focused, focused.Presentation);
             Assert.True(focused.IsFocusedSurfaceActiveForTests);
             Assert.True(focused.IsChromeStripCollapsedForTests);
             Assert.False(focused.IsChromeStripHitTestVisibleForTests);
@@ -2440,7 +2442,7 @@ public class WpfRuntimeTests : IDisposable
             Assert.False(focused.IsFocusedSurfaceActiveForTests);
             Assert.False(focused.IsChromeStripCollapsedForTests); // every navigation restores recovery chrome
 
-            Assert.Equal(PopoutPresentation.Standard, NewPlayer().PresentationForTests);
+            Assert.Equal(PopoutPresentation.Standard, NewPlayer().AskedViewForTests);
         });
 
     [Fact]

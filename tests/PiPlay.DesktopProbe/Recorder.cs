@@ -113,6 +113,13 @@ internal static partial class Program
             Say($"     {g.Key}, moved {g.Count()} times: getCurrentTime() {string.Join(", ", g.GroupBy(x => x.What[17..]).OrderByDescending(x => x.Count()).Select(x => x.Count() == 1 ? x.Key : $"{x.Count()} x {x.Key}"))}");
     }
 
+    /// <summary>What the player calls its speed, against the element's. PiPlay sets the element's.</summary>
+    static void SaySpeeds()
+    {
+        var all = s_seen.Select(x => System.Text.RegularExpressions.Regex.Match(x.State, @" x([\d.]+)(?: \(the player says (.+?)\))?  ")).Where(m => m.Success).GroupBy(m => (Element: m.Groups[1].Value, Player: m.Groups[2].Success ? m.Groups[2].Value : m.Groups[1].Value)).Where(g => g.Key is not ("1", "1"));
+        if (all.Any()) Say($"     speeds of the element and, by its own word, of the player: {string.Join(", ", all.OrderByDescending(g => g.Count()).Select(g => $"{g.Key.Element} and {g.Key.Player} ({g.Count()} lines)"))}");
+    }
+
     /// <summary>Every ad that ended: where the video stood during it and went on after it, and what PiPlay said then.</summary>
     static void SayAds()
     {

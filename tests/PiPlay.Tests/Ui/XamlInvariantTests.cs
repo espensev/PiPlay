@@ -225,8 +225,7 @@ public class XamlInvariantTests
         Assert.Contains("BInput", names);
         Assert.Contains("HexInput", names);
         Assert.Contains("PresetRow", names);
-        Assert.Contains("ReadabilityWarning", names);
-        Assert.Contains("UseNearestReadableButton", names);
+        Assert.Contains("NoteText", names);
     }
 
     [Fact]
@@ -341,7 +340,8 @@ public class XamlInvariantTests
         var stops = gradient.Elements(XamlTestFiles.Pres + "GradientStop").ToList();
 
         Assert.Equal("{DynamicResource AccentShellTintColor}", stops[0].Attribute("Color")?.Value);
-        Assert.Equal("{DynamicResource SurfaceBaseColor}", stops[1].Attribute("Color")?.Value);
+        // The far end: SurfaceBase up to intensity 50, washed above it.
+        Assert.Equal("{DynamicResource AccentShellBaseColor}", stops[1].Attribute("Color")?.Value);
         // docs/Theme_Preset_Differences.md: the wash sweeps to 0.80 so it reads as one
         // gradient into the washed background instead of dying mid-bar.
         Assert.Equal("0.80", stops[1].Attribute("Offset")?.Value);
@@ -821,6 +821,14 @@ public class XamlInvariantTests
         Assert.Equal(Hex(set.Letterbox), t["AccentLetterboxColor"]);
         Assert.Equal(Hex(set.BackgroundWash), t["AppBackgroundWashColor"]);
         Assert.Equal(Hex(set.PopoutEdge), t["PopoutAccentEdgeColor"]);
+        Assert.Equal(Hex(set.ShellBase), t["AccentShellBaseColor"]);
+        Assert.Equal(Hex(set.ShellRaised), t["AccentShellRaisedColor"]);
+        Assert.Equal(Hex(set.ShellHover), t["AccentShellHoverColor"]);
+        Assert.Equal(Hex(set.ShellEdge), t["AccentShellEdgeColor"]);
+        Assert.Equal(Hex(set.ShellText), t["AccentShellTextColor"]);
+        Assert.Equal(Hex(set.ShellMark), t["AccentShellMarkColor"]);
+        Assert.Equal(Hex(set.PopoutHudTint), t["PopoutHudTintColor"]);
+        Assert.Equal(Hex(set.PopoutHudBackground), t["PopoutHudBackgroundColor"]);
     }
 
     [Fact]
@@ -883,15 +891,6 @@ public class XamlInvariantTests
             Assert.NotEqual(selected.Brush, focused.Brush);
             Assert.Equal("{DynamicResource TextPrimary}", focused.Brush);
         }
-    }
-
-    [Theory]
-    [InlineData("AccentAmberColor")]
-    public void Customization_accents_are_readable_as_active_glyphs_on_hover_surface(string accent)
-    {
-        var t = ColorTokens();
-        var ratio = Wcag.ContrastRatio(t[accent], t["SurfaceHoverColor"]);
-        Assert.True(ratio >= 3.0, $"{accent} on SurfaceHoverColor = {ratio:F2}:1, below 3:1.");
     }
 
     [Fact]

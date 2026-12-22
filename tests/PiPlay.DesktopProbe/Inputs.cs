@@ -52,7 +52,7 @@ internal static partial class Program
     static async Task<bool> OpenFromList(WebView2 page, string link) => await Js(page, $$"""
         (() => {
           if (document.querySelector('.ad-showing,.ad-interrupting') || [...document.querySelectorAll('video')].some(v => !v.paused)) return false;
-          const a = document.querySelector({{JsonSerializer.Serialize(link)}}); if (a) a.click(); return !!a;
+          const a = [...document.querySelectorAll({{JsonSerializer.Serialize(link)}})].find(a => a.getClientRects().length); if (a) a.click(); return !!a;
         })()
         """) == "true";
 

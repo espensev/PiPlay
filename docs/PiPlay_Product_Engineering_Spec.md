@@ -11,7 +11,7 @@ See [architecture decisions](DECISIONS.md), [theme values](Theme_Preset_Differen
 | Q-3 | Centralize DOM access. Treat missing elements and unexpected result schemas as recoverable. | `YouTubeDomBridge`, `YouTubeDomBehaviorTests` |
 | Q-4 | Use WebView2 Evergreen. | ADR-0003 |
 | Q-5 | Follow the [YouTube usage and page-script policy](YouTube_Compliance.md). | `NavigationPolicy`, `PlayerFirstSurfaceProtocol` |
-| Q-6 | Recover from URL, settings, navigation, network, runtime and script failures without crashes or stuck work. | `RuntimeFailurePolicyTests`, `SettingsServiceTests` |
+| Q-6 | Recover from URL, settings, navigation, network, runtime and script failures without crashes or stuck work. | `RuntimeFailurePolicyTests`, `PopoutTroubleTests`, `SettingsServiceTests` |
 | Q-7 | Keep move, resize, Pin, close/return, monitor restore and DPI behavior native and recoverable. | §16, `WindowPlacementServiceTests` |
 | Q-8 | Keep the visible player interactive at every fade and opacity level. | `WindowOpacityPolicyTests`, `PlayerSurfaceProtocolTests` |
 
@@ -44,13 +44,15 @@ Suspend the independent Source Pin during Popout playback and restore it on retu
 
 Pointer activity, keyboard input, focus, pause and movement recover Popout controls.
 
+The hide delay counts from the pointer's last movement, also over the video. A click on a button of the bar does not keep the bar up, and the keyboard then goes on to the video. The bar stays while someone uses it with the keyboard, while the pointer rests on it, and while it carries a line (§15.4). (`PopoutHideTests`.)
+
 ### 7.2 Chrome auto-hide
 
 With auto-hide enabled, collapse the idle strip so video fills the window. Reveal it at the top edge. Fade off keeps it visible.
 
 ### 7.3 Whole-window opacity
 
-Apply active and idle opacity to the whole Popout. Only the active wash reaches the Source title backdrop. Cap idle at active. ADR-0006 defines the UI and persisted opacity floors.
+Apply active and idle opacity to the whole Popout. Only the active wash reaches the Source title backdrop. Cap idle at active, and say in Settings which value applies then. A slider on the preset's own value stores no override. ADR-0006 defines the UI and persisted opacity floors. (`OpacityChoiceTests`.)
 
 ### 7.4 Click-through
 
@@ -77,6 +79,16 @@ Play the real YouTube watch page. Preserve valid `PL...` and `RD...` list IDs in
 
 Default to Standard. Focused view replaces the strip with one row over the video: the video title and PiPlay's six window buttons. It adds no playback control and never changes playback. The title follows YouTube's document title, and drops out at page widths of `360 px` or less. At page heights of `90 px` or less (large Windows text in a small Popout) the row lies over YouTube's progress bar until it fades, so only Standard view, Pin and Close stay, and part of that bar is free. Selecting it as the default disables only the Settings switch **Hide the top bar**. The hide delay stays available because it also times the Focused view's buttons. (`SettingsWindowAppearanceTests`.) See the [Focused overlay policy](YouTube_Compliance.md#allowed-surface).
 
+The view that was asked for and the view that is shown are two facts, because YouTube's page decides whether the Focused view opens. (`PopoutViewState`, `PopoutViewTests`.)
+
+- **Shown** rules everything that names the view: the button with its tooltip and its name for screen readers, the card in the Source, and whether the bar is there. The button only asks. It turns when the page has opened the view.
+- **Asked** is kept for the next page in this Popout, and only there. The next video tries again by itself. Pressing the button or opening a profile replaces it. It is never saved (§17).
+- A loaded page has five seconds to open the Focused view, or to bring it back after it was lost. The bar is there meanwhile. After that a line says that the view does not work, with **Try again** (§15.4). On a page without a video it says at once that the page has no Focused view. A page whose load does not end counts as loaded after 15 seconds.
+- While a page loads, the names stay as they are, and the bar stands in for the buttons that went with the page before.
+- The page must first take the script that moves the window by its video, because the Focused view has no bar to drag. Without it the Focused view does not open.
+- Opening is one script and withdrawing is one script, and the browser runs them in the order they were sent. So a late answer never leaves buttons in the page beside the bar.
+- What has just come up in place of the button takes no mouse click for `600 ms`. The second click of a double click would otherwise press it. (`PopoutViewTests`, `YouTubeDomBehaviorTests`.)
+
 ## 11. Runtime coordination
 
 One WPF dispatcher owns window state. Guard launch, return, navigation and page calls by generation or single-flight. Stop timers on close/navigation.
@@ -84,6 +96,9 @@ One WPF dispatcher owns window state. Guard launch, return, navigation and page 
 | Operation | Timing |
 |---|---|
 | Popout DOM sync / Source suppression / page script deadline | `250 ms` / `1 s` / `5 s` |
+| Focused view opens or comes back / PiPlay asks the page whether it is there | `5 s` / every `1 s` |
+| Popout's browser or page is overdue / a line that passes by itself | `15 s` / `10 s` |
+| Bring video back asks the Popout's page a last time, for at most | `2 s` |
 | Pipe connect / connected client payload | `2 s` each |
 | UI dispatch / sender acknowledgement | `2.5 s` / `3.5 s`, with at least `0.5 s` margin |
 | Request hand-over / reply hand-back until sender closes | `1 s` each |
@@ -96,7 +111,7 @@ Owns browsing, navigation, profiles, launch/return, placeholder and shared Setti
 
 ### 12.2 PlayerWindow / Popout Player
 
-Owns Popout playback, chrome, Pin, Fade, appearance, placement, state polling and the close report.
+Owns Popout playback, view, chrome, Pin, Fade, appearance, placement, state polling, the line about what does not work and the close report. It alone tells the two page bridges when a page has loaded and when one is left.
 
 ### 12.3 WebViewEnvironmentService
 
@@ -147,7 +162,7 @@ Recheck clear, shutdown and Source-core identity after each launch await and bef
 
 ### 13.5 Failure
 
-Hide the placeholder, restore Source and recover captured playback where possible. Report a concise error and suppress repeated failures. (`ConsecutiveFailureGate`.)
+Hide the placeholder, restore Source and recover captured playback where possible. Report a concise error and suppress repeated failures. (`ConsecutiveFailureGate`.) While the launch runs, the button says **Popping out...**. (`SourcePlaybackTests`.)
 
 ## 14. Return and close
 
@@ -165,7 +180,7 @@ A return that opens another page starts to wait when the page begins, because Yo
 
 What someone does last counts. Drop everything when the page leaves the video, or when someone opens an address that names a time. Otherwise drop only what they have picked. A time: with YouTube's seek bar or keys, with a link that names a time, or by any jump that neither an ad nor playing on explains, such as a line of the transcript. A rate: in YouTube's menu or with its keys, whatever the keyboard writes on them, or by any change after the start that PiPlay did not make. Volume and mute: with YouTube's buttons or keys. Play and pause: with a press on the picture or the play button, with K or Space. Keys count by their place on the keyboard, not by what they write. Keys and buttons that do nothing of the kind where they are pressed leave everything waiting, such as Home outside the player, an arrow in a menu, a right click on the seek bar, or full screen. During an ad only a link that names a time and the sound count. A reload is no choice, and neither is opening the same address again without a time. The page listens for these presses from the pop-out on, and a new page from its first moment, until nothing waits any more. A new Popout opens at the time that waits, unless the page has no player just then; if the Popout does not open, everything goes on waiting. (`LateSeekTests`, `ReturnedPickTests`, `SourcePlaybackTests`, `YouTubeDomBehaviorTests`.)
 
-Restore play state, volume/mute and rate where YouTube permits. Restore Source placement and Pin and arm Auto de-duplication before asynchronous replay. (`ReturnPolicyTests`.)
+Restore play state, volume/mute and rate where YouTube permits. When the time or the rate could not be set, the page did not load, or the return failed in another way, one line above the page says so and names the time (§13.1). (`SourcePlaybackTests`.) Restore Source placement and Pin and arm Auto de-duplication before asynchronous replay. (`ReturnPolicyTests`.)
 
 ## 15. WebView and navigation
 
@@ -175,11 +190,28 @@ Source and Popout allow YouTube plus the supported Google sign-in/account hosts.
 
 ### 15.3 Navigation failure
 
-Failure keeps a safe URL and exposes retry behavior. (`MainWindow.xaml.cs`.)
+Failure keeps a safe URL and exposes retry behavior. (`MainWindow.xaml.cs`.) For the Popout see §15.4.
 
 ### 15.4 Runtime failure
 
-Missing or failed WebView2 exposes install/retry recovery. (`WebViewEnvironmentService`, `RuntimeFailurePolicyTests`.) A WebView2 process failure after startup is routed to the same recovery panel with Retry, and Source commands are disabled until it recovers; only browser- and render-process exits count (the rest recover inside WebView2), and Retry rebuilds the browser after a browser-process exit or reloads after a render-process exit. Retry returns to the page the Source was on when it failed (the live core's address after a render exit, else the last address the Source reported — never the address box, nor a fresh core's `Source`, which is `about:blank`); a Popout reloads its page automatically once per window after a render-process exit, then leaves the crash page to the user. (`MainWindow.xaml.cs`, `BrowserFailurePolicy`, `BrowserFailurePolicyTests`, `BrowserRecoveryTests`.)
+Missing or failed WebView2 exposes install/retry recovery. (`WebViewEnvironmentService`, `RuntimeFailurePolicyTests`.) A failed start says what to do about a folder PiPlay may not write to, browser data in use and a full drive; the exception's own text goes to the log. (`BrowserFailurePolicyTests`.) A WebView2 process failure after startup is routed to the same recovery panel with Retry, and Source commands are disabled until it recovers; only browser- and render-process exits count (the rest recover inside WebView2), and Retry rebuilds the browser after a browser-process exit or reloads after a render-process exit. Retry returns to the page the Source was on when it failed (the live core's address after a render exit, else the last address the Source reported — never the address box, nor a fresh core's `Source`, which is `about:blank`). (`MainWindow.xaml.cs`, `BrowserFailurePolicy`, `BrowserFailurePolicyTests`, `BrowserRecoveryTests`.)
+
+When the Popout cannot do what it was asked, one line under its bar says so in plain words. The bar stays with the line, and screen readers read it out. **Bring video back** works in every case, and waits at most two seconds for a page that does not answer. (`PopoutTroubleTests`, `PopoutViewTests`.)
+
+| What happened | The line | Its button |
+|---|---|---|
+| The browser does not start, or not within 15 seconds | The Popout could not start its browser. Bring the video back and pop it out again. | **Bring video back** |
+| YouTube has not answered for 15 seconds | YouTube is taking long to answer. | **Reload** |
+| The page did not load | This page did not load. Check your connection. | **Reload** |
+| YouTube sent the first page to an address outside YouTube | YouTube sent this page to your browser. | **Bring video back** |
+| The page crashed. The first time PiPlay loads it again | The page stopped working. PiPlay loaded it again. | none, passes |
+| The page crashed again | The page stopped working. | **Reload** |
+| The page hangs | The page does not respond. | **Bring video back** |
+| The Focused view did not open, or went away for good | The Focused view does not work right now. | **Try again**, passes |
+| The Focused view was asked for on a page without a video | This page has no Focused view. | none, passes |
+| Windows cannot open a link that someone pressed | PiPlay cannot open this link. | none, passes |
+
+There is one line at a time: a hang first, then what else is wrong with the page, then the view. A line about a page goes when another page loads, and the one about a hang also when the page answers again. One that passes goes after ten seconds. After a reload the video starts where the address says. A navigation that made way for a newer one has not failed. YouTube's own error pages speak for themselves. A browser-process exit closes the Popout, and the Source's recovery panel tells it.
 
 An unhandled dispatcher exception is logged and recovered from behind at most one message box at a time; a repeat of the same fault signature (exception type plus throw site) within `10 s` of the last dialog is logged only. Out-of-memory, stack-overflow, access-violation, and SEH faults are logged, get one dialog, and are then left to terminate the process rather than marked handled. A fault raised once shutdown has started is logged without a dialog and does not block the exit. (`DispatcherFaultPolicy`, `App`, `RuntimeFailurePolicyTests`.)
 
@@ -215,7 +247,7 @@ Expand the Popout to exactly its monitor, including the taskbar, without a windo
 - The profile button names the active profile and opens a panel: one row per profile, then **No profile**. One highlight follows the arrow keys, Home, End, typed letters and the pointer, and moving it opens nothing. Enter or a click opens the row, also the active one. F2 or the pencil edits without opening. Escape closes. A UI Automation selection opens nothing. (`ProfilePanelTests`, `ProfileHeaderTests`.)
 - The star follows the open page (the Popout's when open) through in-page navigation. A saved page fills it and it edits that profile; another savable page saves; anything else disables it with a reason. The button on the Source card does the same, and so does the Popout's star in its top bar and in Focused view, which stays enabled. A page becoming saved or not never brings up faded Focused controls. (`ProfileHeaderTests`, `PopoutStripTests`, `YouTubeDomBehaviorTests`.)
 - Apply the active profile's accent. Navigate Source to its edited address when no Popout is open. Deselect the profile to restore global settings.
-- **Save as profile** suggests a short name and a distinct curated accent. With an open Popout, **Remember this Popout's window and pin** (checked) stores both; unchecked or without one, a new profile leaves both unset and a replaced one keeps its own. Replacing keeps the old view, and the old color unless one was picked. **Update instead**, offered when the active profile holds another page, changes only its page. (`ProfileDialogsTests`, `ProfileDialogFlowTests`.)
+- **Save as profile** suggests a short name and, of the curated accents other than the app's, the first that the fewest profiles have. With an open Popout, **Remember this Popout's window and pin** (checked) stores both; unchecked or without one, a new profile leaves both unset and a replaced one keeps its own. Replacing keeps the old view, and the old color unless one was picked. No save takes the view from the Popout: only **Edit profile** gives a profile one. (`PopoutViewTests`.) **Update instead**, offered when the active profile holds another page, changes only its page. (`ProfileDialogsTests`, `ProfileDialogFlowTests`.)
 - **Edit profile** holds name, address, color, and what happens on pop out: View, Pin and Window, each naming its global default. A window of its own starts from the stored place, else the open Popout, else the default window. **Delete...** asks first. The accent previews only while editing the active profile.
 - Validate URLs, tolerate broken values and confirm duplicate names before replacing. Any YouTube page except Home can be saved. (`ProfileServiceTests`, `ProfileAccentServiceTests`.)
 
@@ -238,8 +270,15 @@ No telemetry, analytics, crash upload, or credential collection (`PrivacyService
 ## 20. Accessibility and usability
 
 - Give icon-only controls keyboard focus and accessible names. Name Pin and Pop out video for the next action.
+- Mark the control with the keyboard by a frame that changes by 3:1 or more, beside a border that shows a state. A held control gets a little smaller, by mouse, Space and Enter, and its label stays as readable. (`FocusMarkTests`, `PressLookTests`.)
+- Start Settings on its tab, a question on **Cancel**, a message on **OK** and a profile dialog in the name. Tab goes down the body to the footer, then to the close button. (`DialogKeyboardTests`.)
+- After a dialog, or work that switched a button off, the keyboard is back on that button, or on the one beside it when that stays off. (`DialogKeyboardTests`, `KeyboardPlaceTests`.)
+- One press of Enter or Space is one click. A key that is still held does nothing in the dialog it opened, nor behind the one it closed. (`DialogKeyboardTests`.)
+- A typed color takes effect once it is whole. Until then the last one stays in force, and **Done** and **Save** work. One line names a real mistake. A field that is left, and Enter in one that is not finished, shows the color in force again and says that nothing changed. (`AccentEntryTests`, `AccentLeaveTests`.)
 - While Source commands are available, focus the URL with `Ctrl+L` (Control only, excluding `AltGr+L`), `Alt+D` or unmodified `F6`. In `UrlBox`, `Escape` leaves the box and shows the address of the open page again, or nothing on Home.
-- Require 3:1 for toolbar glyphs on the title tint at every intensity. Require 4.5:1 for small accent text and for accent/destructive button labels on their state fills, disabled included.
+- Require 3:1 for glyphs, control edges and focus marks and 4.5:1 for text on every surface the accent tints. This holds for any accent at every intensity, also on hovered and checked controls. Require 4.5:1 for small accent text and for accent/destructive button labels on their state fills, disabled included.
+- Keep the smallest windows free of cut-off or overlapping controls at a display scale of 100 to 250%.
+- Limitation: Windows' text size does not reach the text of PiPlay's own windows, because WPF does not apply it. Only the display scale makes that text larger. YouTube's pages and the Focused view's buttons, which are part of the page, do follow it.
 
 ## 21. Packaging and release
 
@@ -255,7 +294,7 @@ Run the [local gate](../README.md#local-gate). `ReleaseScriptPolicyTests` exerci
 
 Use `scripts/Test-UiSmoke.ps1` on the deployed executable with an interactive desktop and WebView2. It isolates data, foregrounds the HWND, rejects blank/uniform per-monitor-DPI captures and checks `PopOutButton`, `UrlBox`, `CloseButton`, `ProfilesButton` and `SettingsButton`.
 
-Then it pops a video out, switches to Focused and back, and brings the video back. It fails if the Focused view shows no buttons or this run logs `could not authorize the current document`. What earlier runs left in a reused data root does not count. If YouTube itself does not answer, it reports this part as not tested.
+Then it pops a video out, switches to Focused and back, and brings the video back. It fails if the Focused view shows no buttons or this run logs `could not authorize the current document`. What earlier runs left in a reused data root does not count. If YouTube itself does not answer, it reports this part as not tested. The [desktop probe](../tests/PiPlay.DesktopProbe/README.md) tries the Focused view and every failure of the Popout on live YouTube before a release build exists; it is a review aid.
 
 ### 22.3 End-user acceptance
 

@@ -32,7 +32,7 @@ internal static partial class Program
             var outDir = Path.GetFullPath(a[0]); Directory.CreateDirectory(outDir);
             var log = Path.Combine(outDir, "log.txt"); File.Delete(log);
             Environment.SetEnvironmentVariable("PROBE_OUT", outDir); Environment.SetEnvironmentVariable("PROBE_SCENARIO", a.Length > 1 ? a[1] : "profiles");
-            var code = Native.RunOnHiddenDesktop(Environment.ProcessPath!, "", a.Length > 1 && (a[1].StartsWith("live") || a[1] is "offline" or "watch") ? 480_000 : 240_000);
+            var code = Native.RunOnHiddenDesktop(Environment.ProcessPath!, "", a.Length > 1 && (a[1].StartsWith("live") || a[1] is "offline" or "watch" or "view" or "fail" or "hide") ? 480_000 : 240_000);
             if (File.Exists(log)) Console.Write(File.ReadAllText(log));
             Console.WriteLine($"exit {code}");
             return code;
@@ -68,7 +68,9 @@ internal static partial class Program
             app.Run(); s_afterwards();
             var appLog = Path.Combine(root, "logs", "piplay.log");
             if (File.Exists(appLog)) foreach (var l in ReadShared(appLog).Where(l => l.Contains("ERROR") || l.Contains("WARN"))) Say("     app log: " + l);
-            SayFollows(); if (!Offline) SayAds(); Say($"{s_failed} failed, {s_notTested} not tested"); return s_failed;
+            SayFollows(); SaySpeeds(); if (!Offline) SayAds();
+            File.WriteAllLines(Path.Combine(s_out, "record.txt"), s_seen.OrderBy(x => x.At).Select(x => $"{DateTimeOffset.FromUnixTimeMilliseconds(x.At).LocalDateTime:HH:mm:ss.fff}  {x.Page,-9} {x.What,-34} {x.State}"));
+            Say($"{s_failed} failed, {s_notTested} not tested"); return s_failed;
         }
         catch (Exception ex) { Say("PROBE FAILED " + ex); return 99; }
     }
@@ -176,7 +178,7 @@ internal static partial class Program
     static async Task Scenario()
     {
         s_main.Activate();
-        await (Wanted switch { "offline-view" => PopoutScenario(), _ when Offline => OfflineScenario(), "popout" => PopoutScenario(), "shorts" => ShortsScenario(), "settings" => SettingsScenario(), "panel" => PanelScenario(), "window" => WindowScenario(), "watch" => WatchScenario(), "race" => RaceScenario(), "start" => StartScenario(), "position" => PositionScenario(), "ad" => AdScenario(), "real-ad" => RealAdScenario(), "real-ad-60" => RealAdScenario(start: 60), "begin" => BeginScenario(), "picked" => PickedScenario(), "changed" => ChangedScenario(), "live" or "live-locked" or "live-young" => LiveScenario(), "live-back" or "live-back-locked" or "live-back-young" => LiveBackScenario(), "small" => SmallScenario(), "locked-continue" or "locked-retry" or "locked-cancel" => LockedScenario(), _ => ProfileScenario() });
+        await (Wanted switch { "offline-popout" => PopoutScenario(), _ when Offline => OfflineScenario(), "popout" => PopoutScenario(), "shorts" => ShortsScenario(), "settings" => SettingsScenario(), "panel" => PanelScenario(), "window" => WindowScenario(), "watch" => WatchScenario(), "race" => RaceScenario(), "start" => StartScenario(), "position" => PositionScenario(), "ad" => AdScenario(), "real-ad" => RealAdScenario(), "real-ad-60" => RealAdScenario(start: 60), "begin" => BeginScenario(), "picked" => PickedScenario(), "changed" => ChangedScenario(), "live" or "live-locked" or "live-young" => LiveScenario(), "live-back" or "live-back-locked" or "live-back-young" => LiveBackScenario(), "small" => SmallScenario(), "hide" => HideScenario(), "fail" => FailScenario(), "view" => ViewScenario(), "locked-continue" or "locked-retry" or "locked-cancel" => LockedScenario(), _ => ProfileScenario() });
         s_main.Close();
     }
 

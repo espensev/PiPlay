@@ -166,6 +166,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         BorderlessWindowHelper.EnableExpandedResizeZones(this);
+        Controls.KeyboardPlace.KeepIn(this);
 
         _settings = initialSettings ?? _settingsService.Load();
         _saidNotSaved = _settings.IsStandIn;   // the question at start said it
@@ -332,7 +333,7 @@ public partial class MainWindow : Window
             if (_mainWindowClosing) return;
             Log.Error("Failed to initialize the Source browser.", ex);
             ShowRuntimeError(
-                "PiPlay couldn't start the browser component.\n\n" + ex.Message,
+                BrowserFailurePolicy.ExplainStart(ex, AppPaths.WebView2UserDataDir),
                 isMissingRuntime: false);
         }
     }
@@ -443,7 +444,7 @@ public partial class MainWindow : Window
             _pendingReturnReplay = null;
             CompleteReturnTransition();
         }
-        RuntimeErrorTitle.Text = title ?? (isMissingRuntime ? "WebView2 Runtime is required" : "Browser initialization failed");
+        RuntimeErrorTitle.Text = title ?? (isMissingRuntime ? "WebView2 Runtime is required" : "The browser did not start");
         DownloadRuntimeButton.Visibility = isMissingRuntime ? Visibility.Visible : Visibility.Collapsed;
         RuntimeErrorText.Text = message;
         RuntimeErrorPanel.Visibility = Visibility.Visible;
@@ -504,9 +505,11 @@ public partial class MainWindow : Window
         if (_pendingReturnReplay is null) return;
         if (!e.IsSuccess)
         {
+            var missed = _pendingReturnReplay.LastKnownSeconds;
             _pendingReturnReplay = null;
             CompleteReturnTransition();
             Log.Warn("Returned-video navigation failed; the Source Window is available without replaying state.");
+            SayNotAsInThePopout(missed);
             return;
         }
 
@@ -559,6 +562,19 @@ public partial class MainWindow : Window
         SourceNotice.Visibility = Visibility.Visible;
         Prompt.ShowLive(SourceNoticeText, text);
     }
+
+    /// <summary>The video came back, but not as it was.</summary>
+    private void SayNotAsInThePopout(int? seconds, double? rate = null) =>
+        ShowSourceNotice(NotAsInThePopout(seconds, rate));
+
+    internal static string NotAsInThePopout(int? seconds, double? rate) => (seconds, rate) switch
+    {
+        // A live stream counts from its own start, which can be months ago. That says nothing to anyone.
+        ({ } s and < 24 * 3600, _) => $"PiPlay couldn't take the video back to {(s < 3600 ? $"{s / 60}" : $"{s / 3600}:{s / 60 % 60:00}")}:{s % 60:00}, " +
+                      "where it was in the Popout.",
+        (null, { } r) => $"PiPlay couldn't set the speed back to {r:0.##}.",
+        _ => "PiPlay couldn't bring the video back as it was in the Popout.",
+    };
 
     private void HideSourceNotice() => SourceNotice.Visibility = Visibility.Collapsed;
 
@@ -636,11 +652,13 @@ public partial class MainWindow : Window
             // navigation cannot re-fire this replay.
             if (ReferenceEquals(_pendingReturnReplay, state)) _pendingReturnReplay = null;
             Log.Warn("Returned-video playback-state replay timed out waiting for the source video element.");
+            SayNotAsInThePopout(null);   // the time is in the address, and still counts if a video comes
         }
         catch (Exception ex)
         {
             if (ReferenceEquals(_pendingReturnReplay, state)) _pendingReturnReplay = null;
             Log.Error("Returned-video playback-state replay failed.", ex);
+            SayNotAsInThePopout(null);
         }
         finally
         {
@@ -756,12 +774,16 @@ public partial class MainWindow : Window
                 (seen, seconds, rate, pause) => YouTubeDomBridge.RetimeAsync(core, late.Id, seen, seconds, rate, pause),
                 (volume, muted) => YouTubeDomBridge.ApplySoundAsync(core, volume, muted));
             // While the page still loads it listens on: the sound is set last, unless someone has set it.
-            if (done && _pendingReturnReplay is null && ReferenceEquals(_lateSeek, late)) ForgetLateSeek();
+            if (!done || _pendingReturnReplay is not null || !ReferenceEquals(_lateSeek, late)) return;
+            ForgetLateSeek();
+            if (late.Missed is { } missed) SayNotAsInThePopout(missed.Seconds, missed.Rate);
         }
         catch (Exception ex)
         {
             Log.Error("The returned video's position could not be set.", ex);
-            if (ReferenceEquals(_lateSeek, late)) ForgetLateSeek();
+            if (!ReferenceEquals(_lateSeek, late)) return;
+            ForgetLateSeek();
+            SayNotAsInThePopout(null);
         }
         finally
         {
@@ -1297,7 +1319,7 @@ public partial class MainWindow : Window
         ProfilesButtonRail.Visibility = name is null ? Visibility.Collapsed : Visibility.Visible;
         ProfilesButtonText.Text = name ?? "Profiles";
         ProfilesButtonText.SetResourceReference(TextBlock.ForegroundProperty,
-            name is null ? "TextSecondary" : "TextPrimary");
+            name is null ? "AccentShellText" : "TextPrimary");
         ProfilesButton.ToolTip = name ?? "Profiles";
         System.Windows.Automation.AutomationProperties.SetName(ProfilesButton,
             name is null ? "Profiles. None active" : $"Profiles. Active: {name}");
@@ -1539,8 +1561,14 @@ public partial class MainWindow : Window
     {
         if (!ProfileCommandsAvailable) return;
         UpdateSourceCommandAvailability();   // the page may have moved since the last report
-        if (_savedProfile is { } saved) EditProfile(saved, dialogOwner);
-        else await SaveProfileCoreAsync(dialogOwner);
+        if (_savedProfile is null)
+        {
+            await SaveProfileCoreAsync(dialogOwner);
+            return;
+        }
+        EditProfile(_savedProfile, dialogOwner);
+        // Deleted, and the page cannot be saved again: the star is off, so its neighbour takes the keyboard.
+        if (IsActive && !SaveProfileButton.IsEnabled) ProfilesButton.Focus();
     }
 
     internal void SetLastUrlForTests(string url) => _settings.LastUrl = url;
@@ -1705,7 +1733,14 @@ public partial class MainWindow : Window
 
     private void EditProfile(Profile original, Window dialogOwner)
     {
-        if (!ProfileCommandsAvailable) return;
+        if (_savingProfile || !ProfileCommandsAvailable) return;
+        _savingProfile = true;   // a double click in the Focused view asks twice
+        try { AskAndApplyEdit(original, dialogOwner); }
+        finally { _savingProfile = false; }
+    }
+
+    private void AskAndApplyEdit(Profile original, Window dialogOwner)
+    {
         var isActive = ReferenceEquals(original, ActiveProfile);
 
         var choice = AskEditProfile(dialogOwner, new EditProfileRequest(
@@ -2772,6 +2807,7 @@ public partial class MainWindow : Window
     private enum PopoutActionState
     {
         Ready,
+        Launching,
         Open,
         Returning,
     }
@@ -2782,7 +2818,7 @@ public partial class MainWindow : Window
             ? PopoutActionState.Returning
             : _player is not null
                 ? PopoutActionState.Open
-                : PopoutActionState.Ready;
+                : _popoutInProgress ? PopoutActionState.Launching : PopoutActionState.Ready;
         ApplyPopoutActionState(state);
     }
 
@@ -2800,23 +2836,25 @@ public partial class MainWindow : Window
         {
             PopoutActionState.Open => "Bring video back",
             PopoutActionState.Returning => "Returning video...",
+            PopoutActionState.Launching => "Popping out...",
             _ => "Pop out video",
         };
         // The label and the Show Popout button take header width, and no resize follows.
         var refit = PopOutButtonText.Text != label;
-        PopOutButtonIcon.Text = state == PopoutActionState.Ready ? GlyphPopOut : GlyphBringBack;
+        PopOutButtonIcon.Text = state is PopoutActionState.Ready or PopoutActionState.Launching ? GlyphPopOut : GlyphBringBack;
         PopOutButtonText.Text = label;
         System.Windows.Automation.AutomationProperties.SetName(PopOutButton, label);
         PopOutButton.ToolTip = state switch
         {
             PopoutActionState.Open => "Return playback to the Source Window",
             PopoutActionState.Returning => "Returning playback to the Source Window",
+            PopoutActionState.Launching => "The Popout opens",
             _ => hasVideo ? "Pop out the current video" : "Open a video first",
         };
         PopOutButton.IsEnabled = state switch
         {
             PopoutActionState.Open => !_popoutInProgress && IsSourceWindowCurrent,
-            PopoutActionState.Returning => false,
+            PopoutActionState.Returning or PopoutActionState.Launching => false,
             _ => CanStartVideoPopout && hasVideo,
         };
 
@@ -3075,6 +3113,7 @@ public partial class MainWindow : Window
                 CompleteReturnTransition();
             }
             Log.Error("Error returning from Video Popout.", ex);
+            if (!_mainWindowClosing) SayNotAsInThePopout(null);
         }
     }
 

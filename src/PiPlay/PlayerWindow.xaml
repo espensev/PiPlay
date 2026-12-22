@@ -137,6 +137,14 @@
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceHover}" />
               </Trigger>
+              <MultiTrigger>
+                <MultiTrigger.Conditions>
+                  <Condition Property="IsChecked" Value="False" />
+                  <Condition Property="IsMouseOver" Value="True" />
+                </MultiTrigger.Conditions>
+                <!-- The accent itself, lightened where that hover fill asks for it. -->
+                <Setter TargetName="icon" Property="Foreground" Value="{DynamicResource AccentShellMark}" />
+              </MultiTrigger>
               <Trigger Property="IsKeyboardFocused" Value="True">
                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
               </Trigger>
@@ -161,23 +169,36 @@
   <!-- Active-profile identity edge (docs/Theme_Preset_Differences.md): a 1px alpha-scaled accent line around
        the player; fully transparent at accent intensity 0. -->
   <Border x:Name="PopoutEdgeBorder" BorderBrush="{DynamicResource PopoutAccentEdge}"
-          BorderThickness="1">
-  <Grid>
+          BorderThickness="1" UseLayoutRounding="True">
+  <Grid UseLayoutRounding="False">
     <Grid.RowDefinitions>
       <!-- Auto, not a fixed 44: strip auto-hide collapses the strip element, and the row must
            give the height back so the video actually fills the window (spec 7.2). -->
+      <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
 
     <!-- Chrome strip: obsidian hover HUD + drag handle + the window buttons, in the order the Focused
-         overlay shows them. A narrow strip drops buttons so the title stays readable (code-behind). -->
-    <Border x:Name="ChromeStrip" Grid.Row="0" Height="38" Background="{DynamicResource PopoutHudBackground}"
+         overlay shows them. A narrow strip drops buttons so the title stays readable (code-behind).
+         The strip and its buttons (30) are the same in every theme: density is for the Source and Settings. -->
+    <Border x:Name="ChromeStrip" Grid.Row="0" Height="38" UseLayoutRounding="True"
             BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1"
             MouseLeftButtonDown="ChromeStrip_MouseLeftButtonDown"
             MouseLeave="ChromeStrip_MouseLeave"
             SizeChanged="ChromeStrip_SizeChanged">
-      <Grid>
+      <Border.Resources>
+        <SolidColorBrush x:Key="SurfaceHover" Color="{DynamicResource AccentShellHoverColor}" />
+      </Border.Resources>
+      <!-- The accent washes the bar above intensity 50, but not the line below it, which touches the video.
+           The gradient ends before the buttons at every width, so they all stand on the same color. -->
+      <Border.Background>
+        <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+          <GradientStop Color="{DynamicResource PopoutHudTintColor}" Offset="0" />
+          <GradientStop Color="{DynamicResource PopoutHudBackgroundColor}" Offset="0.50" />
+        </LinearGradientBrush>
+      </Border.Background>
+      <Grid UseLayoutRounding="False">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />
           <ColumnDefinition Width="Auto" />
@@ -212,13 +233,15 @@
           <Button x:Name="SettingsButton" Style="{StaticResource StripButton}" Click="SettingsButton_Click"
                   ToolTip="Settings" AutomationProperties.Name="Settings"
                   Content="{StaticResource IconSettings}" />
+          <!-- It asks. YouTube's page decides whether the Focused view opens, and the button turns
+               once it has. -->
+          <controls:AskingToggle x:Name="PresentationToggle" Style="{StaticResource StripToggle}"
+                                 Asked="PresentationToggle_Asked"
+                                 ToolTip="Switch to Focused view"
+                                 AutomationProperties.Name="Switch to Focused view"
+                                 Content="{x:Static theme:AppIcons.FocusedView}" />
           <!-- Checked/Unchecked, not Click: UI Automation's Toggle pattern sets IsChecked and
                never raises Click. Programmatic seeding is guarded in code-behind. -->
-          <ToggleButton x:Name="PresentationToggle" Style="{StaticResource StripToggle}"
-                        Checked="PresentationToggle_CheckedChanged" Unchecked="PresentationToggle_CheckedChanged"
-                        ToolTip="Switch to Focused view"
-                        AutomationProperties.Name="Switch to Focused view"
-                        Content="{x:Static theme:AppIcons.FocusedView}" />
           <ToggleButton x:Name="FadeToggle" Style="{StaticResource StripFadeToggle}"
                         Checked="FadeToggle_CheckedChanged" Unchecked="FadeToggle_CheckedChanged"
                         ToolTip="Stop fading the top bar"
@@ -243,12 +266,25 @@
       </Grid>
     </Border>
 
+    <!-- One line about something that does not work here (spec 15.4). It has its own row, because nothing
+         can be drawn over the browser. The bar stays with it. -->
+    <Border x:Name="PopoutNotice" Grid.Row="1" Visibility="Collapsed" Background="{DynamicResource SurfaceBase}"
+            BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1">
+      <DockPanel Margin="12,0">
+        <Button x:Name="PopoutNoticeButton" DockPanel.Dock="Right" Style="{StaticResource DarkButton}" Content="Reload"
+                Height="24" Padding="10,0" Margin="12,0,0,0" FontSize="12" Click="PopoutNoticeButton_Click" />
+        <TextBlock x:Name="PopoutNoticeText" FontSize="12" Margin="0,7" VerticalAlignment="Center"
+                   TextWrapping="Wrap" Foreground="{DynamicResource TextPrimary}"
+                   AutomationProperties.LiveSetting="Polite" />
+      </DockPanel>
+    </Border>
+
     <!-- Resize inset band (spec 16.3): the WebView2 child HWND swallows
          WM_NCHITTEST, so the top-level window must own the edge pixels for the resize subclass to
          see them. Left/right/bottom margin == BorderlessResizeHitTestPolicy.ResizeBorderDip (the
          top band is the WPF ChromeStrip). Maximized goes full-bleed: resize zones are inert there
          and the band would only letterbox the video. XamlInvariantTests pins both values. -->
-    <wv2:WebView2 x:Name="Player" Grid.Row="1">
+    <wv2:WebView2 x:Name="Player" Grid.Row="2">
       <wv2:WebView2.Style>
         <Style TargetType="{x:Type wv2:WebView2}">
           <Setter Property="Margin" Value="12,0,12,12" />

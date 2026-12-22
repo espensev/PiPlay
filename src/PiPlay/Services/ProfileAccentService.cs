@@ -78,9 +78,9 @@ public static class ProfileAccentService
             : null;
 
     /// <summary>
-    /// Picks a curated accent color from <see cref="ThemeCatalog.AccentOptions"/> for a newly quick-saved
-    /// profile that is distinct from <paramref name="globalAccent"/> (or <see cref="ThemeSettings.AccentColor"/>)
-    /// and not yet used by existing profiles, cycling through non-baseline options once all are in use.
+    /// The color suggested for a new profile: of the <see cref="ThemeCatalog.AccentOptions"/> other than
+    /// <paramref name="globalAccent"/> (or <see cref="ThemeSettings.AccentColor"/>), the first that the fewest
+    /// profiles have.
     /// </summary>
     public static string PickDistinctProfileAccent(AppSettings settings, string? globalAccent = null)
     {
@@ -88,37 +88,11 @@ public static class ProfileAccentService
         var baseline = ProfileService.NormalizeAccentForStorage(globalAccent)
             ?? ProfileService.NormalizeAccentForStorage(settings.Theme?.AccentColor)
             ?? ThemeCatalog.DefaultAccentColor;
+        var used = (settings.Profiles ?? []).ToLookup(
+            p => ProfileService.NormalizeAccentForStorage(p?.AccentColor), StringComparer.OrdinalIgnoreCase);
 
-        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (settings.Profiles is not null)
-        {
-            foreach (var p in settings.Profiles)
-            {
-                if (ProfileService.NormalizeAccentForStorage(p?.AccentColor) is { } norm)
-                {
-                    used.Add(norm);
-                }
-            }
-        }
-
-        foreach (var option in ThemeCatalog.AccentOptions)
-        {
-            if (!string.Equals(option.HexColor, baseline, StringComparison.OrdinalIgnoreCase) &&
-                !used.Contains(option.HexColor))
-            {
-                return option.HexColor;
-            }
-        }
-
-        var nonBaseline = ThemeCatalog.AccentOptions
+        return ThemeCatalog.AccentOptions
             .Where(o => !string.Equals(o.HexColor, baseline, StringComparison.OrdinalIgnoreCase))
-            .ToArray();
-        if (nonBaseline.Length > 0)
-        {
-            var count = settings.Profiles?.Count ?? 0;
-            return nonBaseline[count % nonBaseline.Length].HexColor;
-        }
-
-        return ThemeCatalog.DefaultAccentColor;
+            .MinBy(o => used[o.HexColor].Count())!.HexColor;
     }
 }

@@ -53,8 +53,35 @@
 - Your profiles and settings are no longer lost when another program has the settings file open as PiPlay starts. PiPlay waits a moment, then asks whether to try again or go on without them. A settings file that you put back or edit while PiPlay runs is kept too: PiPlay then saves nothing until you restart it, and says so at your next change. A file that is emptied or damaged meanwhile is put aside, and your profiles stay. They also survive when PiPlay is cut off in the middle of a save.
 - Editing or deleting a profile, Done in Settings and Reset app state say so when PiPlay cannot save. They looked done.
 - A message or question of PiPlay no longer opens behind a pinned Popout.
+- When a video does not come back as it was in the Popout, a line above the page says so and names the time. It only stood in the log.
+- When the browser does not start, PiPlay says what to do about it. It showed the browser's own error text.
 - The Settings button works again right after Reset app state.
 - Clear browser data no longer keeps a theme you were only trying out in Settings.
+- The Popout's view button and the card in the main window name the view you see. They said Focused also when YouTube's page did not let it open.
+- When the Focused view does not open, or goes away, the Popout's top bar comes back and a line offers to try again. The next video tries by itself.
+- The Focused view's buttons no longer stay over the video when the top bar is back.
+- When the Popout cannot play, a line says why, with a button to reload or to bring the video back. That covers a page that does not load, crashes or hangs, YouTube not answering, and a browser that does not start.
+- Bring video back is quick when the Popout's page does not answer. It waited five seconds for it.
+- The Popout's top bar hides one hide delay after the pointer stops. It took up to twice as long.
+- After a click on a button in the Popout's top bar, the bar hides again. It stayed until you clicked the video.
+- A double click on the Popout's view button switches once. Its second click could switch back, or turn off Fade.
+- The Pin button in the Focused view follows the pin of a profile that you open.
+- Accent intensity above 50% now has an effect you can see. The accent spreads over the title bar, the frame around the page, the card in the main window, the head of Settings and the Popout's top bar. Up to 50% nothing changes.
+- The Settings tabs, the buttons on the Privacy tab and the Dismiss button above the page have the size of the chosen theme.
+- The thin line before the Settings button can be seen.
+- At a display scale of 125, 150 or 175%, the lines between the parts of a window are sharp.
+- A color you have only half typed no longer switches Done or Save off. The last whole color stays in use, and the field shows it again when you leave it.
+- The color picker names what is wrong with a typed color. It also says when PiPlay paints a very dark color lighter, and shows that color.
+- The arrow keys move the mark on the color disc, with Ctrl in bigger steps.
+- Every button, card and switch gets a little smaller while you press it, by mouse, Space or Enter.
+- You can see which control has the keyboard. On theme and view cards, choices in a row, the top-bar switch and Custom it hardly showed.
+- Settings, questions and messages open with the keyboard on a control. A question starts on Cancel, and the close button comes last.
+- After a dialog the keyboard is back on the button that opened it. Reset app state, Clear browser data and a pop-out that failed lost it.
+- Holding Enter a moment too long no longer answers the dialog it just opened, and holding Escape no longer closes Settings behind a question.
+- A double click on the star in Focused view opens Edit profile once. It opened twice.
+- An opacity slider put back on the theme's value follows the theme again.
+- When the idle opacity is above the one in use, Settings says which value applies.
+- Once all suggested profile colors are taken, PiPlay suggests the one the fewest profiles have.
 
 ## 0.16.3 — 2026-12-03 (build 47)
 

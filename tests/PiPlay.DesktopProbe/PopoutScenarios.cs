@@ -13,13 +13,13 @@ internal static partial class Program
     static async Task<bool> JsUntil(WebView2 v, string script, int ms) { for (var i = 0; i < ms / 100; i++) { if (await Js(v, script) == "true") return true; await Task.Delay(100); } return false; }
     static async Task PageShot(WebView2 v, string name) { using var f = File.Create(Path.Combine(s_out, name + ".png")); await v.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, f); }
 
-    /// <summary>A real press inside the page on one of PiPlay's own buttons, named by its action.</summary>
+    /// <summary>A real press inside the page on one of PiPlay's own buttons, named by its action, or on something that the probe itself has put there, such as <c>#probe-link</c>.</summary>
     /// <param name="slideTo">Another of them, where the press is let go.</param>
     static async Task<bool> ClickInPage(WebView2 v, string action, string? slideTo = null)
     {
         async Task<Native.POINT?> Middle(string of)
         {
-            var raw = await Js(v, $"(()=>{{const e={Overlay}?.querySelector('[data-action={of}]');if(!e)return null;const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2,devicePixelRatio]}})()"); if (raw == "null") return null;
+            var raw = await Js(v, $"(()=>{{const e={(of[0] == '#' ? $"document.querySelector('{of}')" : $"{Overlay}?.querySelector('[data-action={of}]')")};if(!e)return null;const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2,devicePixelRatio]}})()"); if (raw == "null") return null;
             var n = System.Text.Json.JsonSerializer.Deserialize<double[]>(raw)!; var o = v.PointToScreen(new Point(0, 0)); return new Native.POINT { X = (int)(o.X + n[0] * n[2]), Y = (int)(o.Y + n[1] * n[2]) };
         }
         if (await Middle(action) is not { } at) return false; await Hover(v, 0.5, 0.5); await Mouse(at, 0x200, 0, false); await Task.Delay(180); await Mouse(at, 0x200, 0, false);
@@ -95,6 +95,11 @@ internal static partial class Program
         Check("click: Standard view", await ClickInPage(page, "togglePresentation"));
         Check("the top bar is back", await JsUntil(page, $"(()=>{{const o={Overlay};return !o||o.hidden}})()", 5_000), $"press went to {s_target}; page {await Js(page, "location.pathname+' '+!!window.__piplayFocusedSurface")}");
         await Task.Delay(500);
+
+        // Pictures of the accent at its strongest: the whole bar wears it, and the buttons have to stand out.
+        await Click(Named<Button>("SettingsButton")); await Until(() => Dialog() is not null, 5_000);
+        if (Dialog() is { } s) { var strength = (Slider)s.FindName("AccentIntensitySlider"); await Drag(strength, ThumbAt(strength), 1); Shot("popout-settings-100", s); await Click((Button)s.FindName("DoneButton")); await Until(() => Dialog() is null, 3_000); }
+        Check("the accent's intensity is 100", Settings.Theme.AccentIntensity == 100, Settings.Theme.AccentIntensity); await ToBar(); await ShowPopout("popout-100"); Shot("popout-100-strip", (FrameworkElement)p.FindName("ChromeStrip")); Shot("main-100", s_main);
         var at = await Js(page, "document.querySelector('#movie_player video').currentTime"); 
         var bring = Named<Button>("PlaceholderBringBackButton"); Native.SetWindowPos(Hwnd(p), IntPtr.Zero, 70, 800, 520, 293, 0x14); await Task.Delay(300);
         await Click(bring); Check("Bring video back closes the Popout", await Until(() => Player is null, 10_000));

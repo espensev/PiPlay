@@ -7,6 +7,7 @@
   <UserControl.Resources>
     <!-- The ring marks the choice. A swatch has no text, so the ring cannot be a shade of the swatch. -->
     <Style x:Key="SwatchButton" TargetType="RadioButton">
+      <Setter Property="controls:PressLook.IsHeld" Value="{Binding IsPressed, RelativeSource={RelativeSource Self}}" />
       <Setter Property="Margin" Value="0,0,5,5" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />

@@ -35,8 +35,7 @@ internal static class ContrastProbe
                     $"  {option.DisplayName,-12} {ThemeColors.ContrastRatio(s50.OnAccent, s50.Hover),8:0.00} {ThemeColors.ContrastRatio(s50.OnAccentPressed, s50.Pressed),11:0.00} {ThemeColors.ContrastRatio(s50.OnAccent, s50.Primary),8:0.00} {badge,12:0.00} {chip,15:0.00} {combo,16:0.00}   {ThemeColors.ContrastRatio(s50.ChromeGlyph, s50.ShellTint),5:0.00}/{ThemeColors.ContrastRatio(s50.ChromeGlyph, tintMid),5:0.00} {ThemeColors.ContrastRatio(s100.ChromeGlyph, s100.ShellTint),12:0.00}");
             }
             var danger = ThemeColors.ParseColor(preset.Palette.Danger);
-            var amber = ThemeColors.ParseColor("#D69A2E");
-            Console.WriteLine($"  White on Danger = {ThemeColors.ContrastRatio(white, danger):0.00} | Danger as text on AppBackground = {ThemeColors.ContrastRatio(danger, appBackground):0.00} | AccentAmber on SurfaceBase = {ThemeColors.ContrastRatio(amber, surfaceBase):0.00} | TextSecondary on SurfaceRaised = {ThemeColors.ContrastRatio(ThemeColors.ParseColor(preset.Palette.TextSecondary), surfaceRaised):0.00}");
+            Console.WriteLine($"  White on Danger = {ThemeColors.ContrastRatio(white, danger):0.00} | Danger as text on AppBackground = {ThemeColors.ContrastRatio(danger, appBackground):0.00} | TextSecondary on SurfaceRaised = {ThemeColors.ContrastRatio(ThemeColors.ParseColor(preset.Palette.TextSecondary), surfaceRaised):0.00}");
             Console.WriteLine($"  Borders: Subtle vs Base {ThemeColors.ContrastRatio(ThemeColors.ParseColor(preset.Palette.BorderSubtle), surfaceBase):0.00} | Subtle vs Raised {ThemeColors.ContrastRatio(ThemeColors.ParseColor(preset.Palette.BorderSubtle), surfaceRaised):0.00} | Strong vs Base {ThemeColors.ContrastRatio(ThemeColors.ParseColor(preset.Palette.BorderStrong), surfaceBase):0.00} | SurfaceRaised vs AppBackground {ThemeColors.ContrastRatio(surfaceRaised, appBackground):0.00}");
         }
 
