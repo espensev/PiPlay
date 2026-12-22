@@ -38,7 +38,7 @@ public class PopoutViewTests
         Assert.Same(button, Keyboard.Focus(button));
         p.Press();
         p.EndsIn(Focused);
-        Assert.False(button.IsKeyboardFocused);   // it has gone with the bar
+        Assert.Same(p.Named<WebView2>("Player"), Keyboard.FocusedElement);   // Space is for the video now
         LeaveInPage(p);
         p.EndsIn(Standard);
         p.Press();

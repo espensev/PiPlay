@@ -433,12 +433,13 @@ public class PopoutTroubleTests
             // Windows may hand one announcement over more than once, so this counts whether more came.
             int WhenQuiet()
             {
-                for (var before = -1; ;)
+                for (var tries = 0; tries < 25; tries++)
                 {
-                    if (before == Volatile.Read(ref times)) return before;
-                    before = Volatile.Read(ref times);
+                    var before = Volatile.Read(ref times);
                     StaTestThread.Invoke(() => StaTestThread.PumpFor(400));
+                    if (before == Volatile.Read(ref times)) return before;
                 }
+                throw new TimeoutException("The line is read out again and again.");
             }
             StaTestThread.Invoke(() => { p.Browser.Start(Second); p.After(15_000); });
             Assert.Equal(IsSlow, await heard.Task.WaitAsync(TimeSpan.FromSeconds(10)));
