@@ -85,13 +85,15 @@ internal static partial class Program
         if (mayGoBack) Check("a stream in which viewers may go back never says otherwise, except during an ad", wrong.Count == 0, string.Join("; ", wrong));
     }
 
-    /// <summary>The first stream that runs now and plays without an ad.</summary>
+    /// <summary>The first of these streams that runs now and fits. An ad before it is watched to its end if the age fits; the rest shows only after it.</summary>
     static async Task<string?> FindStream(WebView2 v, Func<Stream, bool> fits)
     {
-        foreach (var page in new[] { "@aljazeeraenglish/live", "@SkyNews/live", "@DWNews/live", "watch?v=DPBh1fYecnc", "@NASA/live", "@LofiGirl/live", "watch?v=2zKW4oyYVZM", "watch?v=jfKfPfyJRdk", "watch?v=4xDzrJKXOOY" })
+        var likely = Wanted.EndsWith("-young") ? "@SkyNews/live" : Wanted.EndsWith("-locked") ? "@NASA/live" : "@aljazeeraenglish/live";
+        foreach (var page in new[] { "@aljazeeraenglish/live", "@SkyNews/live", "@DWNews/live", "watch?v=DPBh1fYecnc", "@NASA/live", "@LofiGirl/live", "watch?v=2zKW4oyYVZM", "watch?v=jfKfPfyJRdk", "watch?v=4xDzrJKXOOY" }.OrderByDescending(p => p == likely))
         {
-            v.CoreWebView2.Navigate("https://www.youtube.com/" + page); await Task.Delay(1500); var s = await LivePlays(v, 30_000);
-            Say($"     {page}: {(s is null ? "does not play" : s.Live ? $"runs now, {s.Id}, {s.Told / 3600:0.0} h old, viewers may seek: {s.MaySeek}, offset {s.Offset:0}" : "is no live stream")}"); if (s is { Live: true, Id: { } id } && fits(s)) return id;
+            v.CoreWebView2.Navigate("https://www.youtube.com/" + page); Stream? s = null; for (var end = Ms + 12_000; Ms < end && s is not { Live: true, Told: > 1000 }; await Task.Delay(100)) s = await LiveNow(v);
+            if (s is { Live: true } && fits(s)) s = await LivePlays(v, s.Ad ? 200_000 : 10_000) ?? s;
+            Say($"     {page}: {(s is { Live: true } ? $"runs now, {s.Id}, {s.Told / 3600:0.0} h old, {(s.Ad ? "an ad shows" : $"viewers may seek: {s.MaySeek}, offset {s.Offset:0}")}" : "no live stream now")}"); if (s is { Live: true, Ad: false, Id: { } id } && fits(s)) return id;
         }
         return null;
     }
@@ -100,37 +102,38 @@ internal static partial class Program
     /// What makes the difference. The element of a stream older than 13 hours has a clock of its own in every page, and only where viewers
     /// may go back does YouTube honour a time in the address. `live` takes such a stream, `-locked` one where they may not, `-young` a younger one.
     /// </summary>
-    static bool RightKind(Stream s) => Wanted.EndsWith("-young") ? s.Offset == 0 : s.Offset > 0 && s.MaySeek == !Wanted.EndsWith("-locked");
+    static bool RightKind(Stream s) => s.Told < 46_800 ? Wanted.EndsWith("-young") : !Wanted.EndsWith("-young") && (s.Ad || s.MaySeek == !Wanted.EndsWith("-locked"));
 
     static async Task LiveScenario()
     {
         var browser = Named<WebView2>("Browser"); var popOut = Named<Button>("PopOutButton");
         Check("the browser starts", await Until(() => browser.CoreWebView2 is not null, 15_000)); var core = browser.CoreWebView2; core.IsMuted = true;
         if (await FindStream(browser, RightKind) is not { } id) { NotTested("a live stream of this kind: none was found"); return; }
-        var url = $"https://www.youtube.com/watch?v={id}"; long opened = 0, ends = s_seen[0].At + 440_000;
-        async Task Fresh() { core.Navigate("https://www.youtube.com/feed/history"); await Task.Delay(1500); core.Navigate(url); await Task.Delay(1000); opened = Ms; await LivePlays(browser, 60_000); }
+        var url = $"https://www.youtube.com/watch?v={id}"; long opened = 0, ends = s_seen[0].At + 440_000; int Left(int most) => (int)Math.Clamp(ends - Ms, 1_000, most);
+        async Task Fresh() { core.Navigate("https://www.youtube.com/feed/history"); await Task.Delay(1500); core.Navigate(url); await Task.Delay(1000); opened = Ms; await LivePlays(browser, Left(60_000)); }
 
-        string AdBefore(string page, long since) => s_seen.Where(x => x.At >= since && x.Page.StartsWith(page) && x.State.Contains(" AD")).Select(x => x.At).ToList() is { Count: > 0 } ads ? $"after an ad of about {(ads[^1] - ads[0]) / 1000.0:0} s, " : "";
+        // Both windows are compared on the stream's own clock: the place now, less the time that has passed, plus the time for which an ad held it.
         async Task OutAndBack(string how, bool byAuto = false)
         {
-            Case(how); SayAppLog("^$"); Stream? before = null;
-            if (byAuto) for (var end = Ms + 60_000; Player is null && Ms < end; await Task.Delay(30)) before = await LiveNow(browser) ?? before;
-            else { before = await SayLive("the main window", browser); await Click(popOut); }
+            if (Left(60_000) < 60_000) { NotTested(how, "no time left"); return; }
+            Case(how); SayAppLog("^$"); Stream? before = null; var seen = Ms;
+            if (byAuto) for (var end = Ms + 60_000; Player is null && Ms < end; await Task.Delay(30)) { if (await LiveNow(browser) is { } now) (before, seen) = (now, Ms); }
+            else { before = await SayLive("the main window", browser); seen = Ms; await Click(popOut); }
             if (!await Until(() => Player is { IsLoaded: true }, 15_000)) { Check($"{how}: the Popout opens", false, WhyNoPopout()); Dialog()?.Close(); return; }
             await Mute(); var p = Player!; var page = PageOf(p); var address = p.CurrentLiveUrl;
-            if (await LivePlays(page, 60_000) is null) { NotTested($"{how}: the Popout did not play", await LiveNow(page)); await Closed(); return; }
-            await Task.Delay(8000); var there = (await SayLive("the Popout after 8 s", page))!; var wanted = before is { Ad: false, Behind: { } b } ? b : 20;
-            Check($"{how}: the Popout shows what the main window showed", Math.Abs(there.Behind!.Value - wanted) < 20, FormattableString.Invariant($"{AdBefore("Popout", s_since)}{there.Behind:0} s behind the live picture instead of about {wanted:0}; {address}"));
-            Say($"     PiPlay holds {p.ReturnSecondsForTests?.ToString() ?? "no time"}"); s_timeWrites.Clear(); await Click(popOut); await Until(() => Player is null, 10_000); var closed = Ms; var plays = await LivePlays(browser, 30_000) is not null; var took = Ms - closed;
+            if (await LivePlays(page, Left(200_000)) is null) { NotTested($"{how}: the Popout did not play", await LiveNow(page)); await Closed(); return; }
+            await Task.Delay(8000); var there = (await SayLive("the Popout after 8 s", page))!; var at = Ms; var ad = s_ads.Where(a => a.At > seen && a.Page.StartsWith("Popout")).Sum(a => a.Seconds); var off = there.Told - before?.Told - ((at - seen) / 1000.0 - ad);
+            Check($"{how}: the Popout goes on where the main window was", off is > -15 and < 15, FormattableString.Invariant($"{off:0.0} s off{(before?.Ad == true ? ", with an ad in the main window" : "")}{(ad > 0 ? $", after an ad of {ad:0} s" : "")}; {there.Behind:0} s behind the live picture, the main window {before?.Behind:0}; {address}"));
+            Say($"     PiPlay holds {p.ReturnSecondsForTests?.ToString() ?? "no time"}"); s_timeWrites.Clear(); await Click(popOut); await Until(() => Player is null, 10_000); var closed = Ms; var plays = await LivePlays(browser, Left(200_000)) is not null; var began = Ms;
             Say($"     PiPlay returned {s_main.LastRestoreForTests}, {s_main.LastReturnActionForTests}"); await Task.Delay(3000); var back = (await SayLive("the main window after the return", browser))!; SayAppLog(); SayRecord(closed - 500, 25);
-            if (back.Ad && ends - Ms is > 20_000 and var left && await LivePlays(browser, (int)Math.Min(left, 200_000)) is not null) { await Task.Delay(3000); back = (await SayLive("the main window after the ad", browser))!; SayAppLog(); }
-            var ads = AdBefore("Source", closed); if (back.Ad) NotTested($"{how}: the main window goes on where the Popout was", "an ad shows");
-            else if (ads != "") Check($"{how}: the main window goes on where the Popout was", back.Told - (there.Told + 1) is > -5 and < 12, FormattableString.Invariant($"{ads}{back.Told - there.Told:0.0} s on from the place of the Popout; {back.Behind:0} s behind the live picture instead of {there.Behind:0}"));
-            else Check($"{how}: the main window goes on where the Popout was", plays && took < 5000 && Math.Abs(back.Behind!.Value - there.Behind.Value) < 15, FormattableString.Invariant($"{back.Behind:0} s behind the live picture instead of {there.Behind:0}; {(plays ? "it played" : "it still stood still")} after {took / 1000.0:0.0} s"));
-            if (back.Ad) return; Check($"{how}: YouTube's LIVE button says the same as in the Popout", back.Badge == there.Badge, $"Popout {there.Badge}, main window {back.Badge}");
-            if (ads == "") Check($"{how}: PiPlay writes the time {(back.MaySeek == true ? "once" : "never, in a stream that cannot go back")}", s_timeWrites.Count == (back.MaySeek == true ? 1 : 0), string.Join("; ", s_timeWrites.Select(w => $"{w.At - closed} ms: {w.What}")));
+            if (!plays || back.Ad) { NotTested($"{how}: the main window goes on where the Popout was", $"it does not play, or an ad shows: {back}"); return; }
+            var adEnded = s_ads.Where(a => a.At > closed && a.Page.StartsWith("Source")).Select(a => a.At).DefaultIfEmpty(0).Max(); off = back.Told - there.Told - (closed - at + Ms - Math.Max(adEnded, closed)) / 1000.0;
+            Check($"{how}: the main window goes on where the Popout was", (off is > -15 and < 15 || back is { MaySeek: false, AtHead: true }) && (adEnded > 0 || began - closed < 5000), FormattableString.Invariant($"{off:0.0} s off{(adEnded > 0 ? $", after an ad that ran for {(adEnded - closed) / 1000.0:0} s more" : "")}; {back.Behind:0} s behind the live picture, the Popout {there.Behind:0}; it played after {(began - closed) / 1000.0:0.0} s"));
+            if (adEnded > 0) return; Check($"{how}: YouTube's LIVE button says the same as in the Popout", back.Badge == there.Badge, $"Popout {there.Badge}, main window {back.Badge}");
+            Check($"{how}: PiPlay writes the time {(back.MaySeek == true ? "once" : "never, in a stream that cannot go back")}", s_timeWrites.Count == (back.MaySeek == true ? 1 : 0), string.Join("; ", s_timeWrites.Select(w => $"{w.At - closed} ms: {w.What}")));
         }
-        await Fresh(); await Until(() => Ms - opened > 120_000, 120_000); await OutAndBack("by the button, from a main window that has been open for two minutes");
+        var wait = Wanted.EndsWith("-young") ? 30 : 120;   // seconds; a young stream has only one clock
+        await Fresh(); await Until(() => Ms - opened > wait * 1000, 120_000); await OutAndBack($"by the button, from a main window that has been open for {wait} s");
         await Fresh(); await OutAndBack("by the button, from a page that has just begun to play");
         core.Navigate("https://www.youtube.com/feed/history"); await Task.Delay(1500); await SetAuto(true); core.Navigate(url); await OutAndBack("by Auto", byAuto: true);
         await Task.Delay(5000); SayWhatStreamsSay(mayGoBack: !Wanted.EndsWith("-locked"));

@@ -61,6 +61,8 @@ internal static partial class Program
     sealed record MediaState(bool Paused, bool Muted);
     static readonly List<Seen> s_seen = [];
     static readonly Dictionary<string, int> s_documents = [];
+    /// <summary>Every ad that is over: when it ended, in which window, and how long it showed.</summary>
+    static readonly List<(long At, string Page, double Seconds)> s_ads = [];
     static long s_since;
     static long Ms => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
@@ -77,6 +79,7 @@ internal static partial class Program
             string raw; try { raw = e.TryGetWebMessageAsString(); } catch (ArgumentException) { return; }
             if (!raw.StartsWith("[\"probe\",")) return; using var line = JsonDocument.Parse(raw); var x = line.RootElement; var what = x[2].GetString()!;
             if (what == "a new document") s_documents[page] = s_documents.GetValueOrDefault(page) + 1;
+            if (System.Text.RegularExpressions.Regex.Match(what, @"^an ad is over: it showed for ([\d.]+) s") is { Success: true } ad) s_ads.Add((x[1].GetInt64(), page, double.Parse(ad.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)));
             s_seen.Add(new(x[1].GetInt64(), $"{page} {s_documents.GetValueOrDefault(page)}", what, x[3].GetString()!, x[4].ValueKind == JsonValueKind.Array ? new(x[4][0].GetBoolean(), x[4][1].GetBoolean()) : null));
         };
         core.ContentLoading += (_, _) => Note($"{page}: ContentLoading"); core.NavigationCompleted += (_, e) => Note($"{page}: the page has loaded{(e.IsSuccess ? "" : ", in vain")}");
