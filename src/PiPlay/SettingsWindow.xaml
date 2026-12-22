@@ -411,8 +411,9 @@
                     AutomationProperties.Name="Idle whole popout opacity" />
             <TextBlock x:Name="IdleOpacityValueText" Grid.Row="2" Grid.Column="2" Style="{StaticResource RowValue}" />
           </Grid>
-          <!-- Always takes its room, or a drag would move the slider under the pointer. -->
-          <TextBlock x:Name="IdleOpacityNote" Style="{StaticResource SectionNote}" MinHeight="16"
+          <!-- Never collapsed: an empty text keeps the height of a line, so a drag does not move the slider
+               under the pointer. -->
+          <TextBlock x:Name="IdleOpacityNote" Style="{StaticResource SectionNote}"
                      AutomationProperties.LiveSetting="Polite" />
         </StackPanel>
 

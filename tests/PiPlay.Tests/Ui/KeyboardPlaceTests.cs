@@ -260,6 +260,24 @@ public class KeyboardPlaceTests : IDisposable
         Assert.Same(button, Keyboard.FocusedElement);
     });
 
+    /// <summary>The letter as Windows makes it from the key. Text search is WPF's, and rows have no text of their own.</summary>
+    [Fact]
+    public void A_letter_finds_a_name_in_the_profile_panel() => StaTestThread.Invoke(() =>
+    {
+        var main = MainAt(Video, new Profile { Name = "Bunny", Url = Video }, new Profile { Name = "Sintel", Url = Home });
+        Focus<Button>(main, "ProfilesButton");
+        var panel = (FrameworkElement)main.FindName("ProfilePanel");
+        LiveWindow.CloakPopup(panel);
+        LiveWindow.Press(Key.F4);
+        var list = (ListBox)panel.FindName("List");
+        Assert.Equal("No profile", list.SelectedItem.ToString());
+
+        LiveWindow.Press(Key.S);
+
+        Assert.Equal("Sintel", list.SelectedItem.ToString());
+        Assert.True(((UIElement)list.ItemContainerGenerator.ContainerFromIndex(1)).IsKeyboardFocused);
+    });
+
     /// <summary>
     /// The Popout, on a page that is saved. It is never shown, because it would start its browser then, but
     /// it has a handle and can own a dialog.
