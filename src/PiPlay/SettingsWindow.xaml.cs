@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -107,6 +108,8 @@ public partial class SettingsWindow : Window
         _accentFollowsThemePreset = accentFollowsThemePreset;
         InitializeComponent();
         ApplyInitialBounds();
+        foreach (var card in new[] { ThemeSharpDarkPreset, ThemeMinimalPreset, ThemeSoftGlassPreset })
+            AutomationProperties.SetName(card, ((ThemeCardContent)card.Content).Description);
         // The dialog wears the theme/override corner shape itself, and re-applies it on chip
         // clicks — instant feedback for the corner-style row (docs/Theme_Preset_Differences.md).
         SourceInitialized += (_, _) => ApplyOwnCornerMode();
@@ -116,9 +119,12 @@ public partial class SettingsWindow : Window
         AccentPicker.SelectedColor = AccentColor;
         AccentPicker.PreviewColorChanged += AccentPicker_PreviewColorChanged;
         _seedingAccentPicker = false;
-        AccentTargetText.Text = string.IsNullOrWhiteSpace(accentEditContext)
-            ? "Editing the app accent."
-            : accentEditContext;
+        // Only a profile's color needs saying: it is not the color the user would expect to edit.
+        if (!accentFollowsThemePreset && !string.IsNullOrWhiteSpace(accentEditContext))
+        {
+            AccentTargetText.Text = accentEditContext;
+            AccentTargetText.Visibility = Visibility.Visible;
+        }
 
         AccentIntensity = ThemeCatalog.NormalizeAccentIntensity(accentIntensity);
         AccentIntensitySlider.Value = AccentIntensity;
@@ -128,7 +134,7 @@ public partial class SettingsWindow : Window
         CornerStyle = ThemeCatalog.NormalizeCornerStyle(cornerStyle);
         FadeDelayPreset = ThemeCatalog.NormalizeFadeDelayPreset(fadeDelayPreset);
         FocusedPresentation = focusedPresentation;
-        FocusedOverlayToggle.IsChecked = FocusedPresentation;
+        (FocusedPresentation ? FocusedViewCard : StandardViewCard).IsChecked = true;
         StripAutoHideOverride = stripAutoHideOverride;
         StripAutoHideToggle.IsChecked = StripAutoHide;
 
@@ -142,7 +148,7 @@ public partial class SettingsWindow : Window
         _seedingOpacitySliders = false;
         UpdateOpacityValueTexts();
         ApplyAppearanceSelections();
-        UpdateFocusedDependentControls();
+        UpdateTopBarControls();
 
         ResetDescriptionText.Text = PrivacyService.ResetDescription;
         ResetAppStateButton.Content = PrivacyService.ResetActionLabel;
@@ -271,6 +277,7 @@ public partial class SettingsWindow : Window
         AccentPicker.SelectedColor = AccentColor;
         _seedingAccentPicker = false;
         SeedToggleChecked(StripAutoHideToggle, StripAutoHide);
+        UpdateTopBarControls();
         _seedingOpacitySliders = true;
         ActiveOpacitySlider.Value = DisplayPercent(EffectiveActiveOpacity);
         IdleOpacitySlider.Value = DisplayPercent(IdleWindowOpacity);
@@ -319,6 +326,8 @@ public partial class SettingsWindow : Window
         AppearanceSectionPanel.Visibility = tab == "appearance" ? Visibility.Visible : Visibility.Collapsed;
         AdvancedSectionPanel.Visibility = tab == "stage" ? Visibility.Visible : Visibility.Collapsed;
         PrivacySectionPanel.Visibility = tab == "privacy" ? Visibility.Visible : Visibility.Collapsed;
+        // On Privacy it would sit next to "Reset app state", which is something else entirely.
+        ResetPresetDefaultsButton.Visibility = tab == "privacy" ? Visibility.Collapsed : Visibility.Visible;
         SettingsScroll.ScrollToTop();
     }
 
@@ -335,23 +344,25 @@ public partial class SettingsWindow : Window
         ApplyPresetDefaultsToControls();
     }
 
-    private void FocusedOverlayToggle_CheckedChanged(object sender, RoutedEventArgs e)
+    private void PopoutView_Checked(object sender, RoutedEventArgs e)
     {
         if (_seedingToggles) return;
-        FocusedPresentation = FocusedOverlayToggle.IsChecked == true;
+        FocusedPresentation = ReferenceEquals(sender, FocusedViewCard);
         AppearanceChanged = true;
-        UpdateFocusedDependentControls();
+        UpdateTopBarControls();
     }
 
-    /// <summary>Focused popouts show overlay controls instead of a top bar, so the strip
-    /// controls (hide delay, top-bar auto-hide) cannot act while Focused is the default.</summary>
-    private void UpdateFocusedDependentControls()
+    /// <summary>Focused has no top bar, so there is nothing to switch. The hide delay stays: it also
+    /// times the Focused view's buttons.</summary>
+    private void UpdateTopBarControls()
     {
-        FadeDelayShortPreset.IsEnabled = !FocusedPresentation;
-        FadeDelayNormalPreset.IsEnabled = !FocusedPresentation;
-        FadeDelayLongPreset.IsEnabled = !FocusedPresentation;
         StripAutoHideToggle.IsEnabled = !FocusedPresentation;
-        FocusedOverlayHintText.Visibility = FocusedPresentation ? Visibility.Visible : Visibility.Collapsed;
+        TopBarHintText.Text = FocusedPresentation
+            ? "Focused has no top bar. Its buttons hide after this long"
+            : StripAutoHide
+                ? "Right after the pointer leaves, or after this long when it rests inside"
+                : "The bar still fades, but keeps its space above the video";
+        AutomationProperties.SetHelpText(StripAutoHideToggle, TopBarHintText.Text);
     }
 
     /// <summary>The dialog's own native corner shape follows the pending theme/override selection.</summary>
@@ -383,6 +394,7 @@ public partial class SettingsWindow : Window
         if (_seedingToggles) return;
         StripAutoHideOverride = StripAutoHideToggle.IsChecked == true;
         AppearanceChanged = true;
+        UpdateTopBarControls();
     }
 
     private static double DisplayPercent(double level) =>

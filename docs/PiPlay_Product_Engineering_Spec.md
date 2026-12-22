@@ -72,7 +72,7 @@ Play the real YouTube watch page. Preserve valid `PL...` and `RD...` list IDs in
 
 ### 10.4 Standard and Focused
 
-Default to Standard. Focused replaces the strip with overlay controls. Selecting it as the default disables the strip's hide-delay and auto-hide settings. See the [Focused overlay policy](YouTube_Compliance.md#allowed-surface).
+Default to Standard. Focused replaces the strip with overlay controls. Selecting it as the default disables only the Settings switch **Hide the top bar**. The hide delay stays available because it also times the Focused view's buttons. (`SettingsWindowAppearanceTests`.) See the [Focused overlay policy](YouTube_Compliance.md#allowed-surface).
 
 ## 11. Runtime coordination
 

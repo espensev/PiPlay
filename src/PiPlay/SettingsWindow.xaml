@@ -14,41 +14,77 @@
         SnapsToDevicePixels="True">
 
   <Window.Resources>
-    <Style x:Key="PresetToggle" TargetType="ToggleButton">
-      <Setter Property="MinWidth" Value="76" />
-      <Setter Property="Height" Value="{DynamicResource DensityControlHeight}" />
-      <Setter Property="Margin" Value="0,0,8,0" />
+    <!-- Text tabs: the accent underline marks the selection, a frame around the words marks focus. -->
+    <Style x:Key="SettingsTab" TargetType="RadioButton">
+      <Setter Property="Height" Value="36" />
+      <Setter Property="Margin" Value="0,0,22,0" />
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
+      <Setter Property="FontFamily" Value="Segoe UI" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="underline" Background="Transparent" BorderBrush="Transparent" BorderThickness="0,0,0,2">
+              <Border x:Name="ring" VerticalAlignment="Center" Padding="1,4" BorderBrush="Transparent"
+                      BorderThickness="1" CornerRadius="{DynamicResource RadiusButton}">
+                <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}">
+                  <!-- Keeps the app-wide TextBlock style from repainting the label. -->
+                  <ContentPresenter.Resources>
+                    <Style TargetType="TextBlock" />
+                  </ContentPresenter.Resources>
+                </ContentPresenter>
+              </Border>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter TargetName="underline" Property="BorderBrush" Value="{DynamicResource AccentPrimary}" />
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="ring" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- A choice shown as a picture with words under it. -->
+    <Style x:Key="PictureCard" TargetType="RadioButton">
       <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
       <Setter Property="Background" Value="{DynamicResource SurfaceRaised}" />
       <Setter Property="BorderBrush" Value="Transparent" />
       <Setter Property="BorderThickness" Value="{DynamicResource BorderThicknessDefault}" />
-      <Setter Property="FontFamily" Value="Segoe UI" />
-      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Padding" Value="7,7,7,9" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-      <Setter Property="SnapsToDevicePixels" Value="True" />
       <Setter Property="Template">
         <Setter.Value>
-          <ControlTemplate TargetType="ToggleButton">
-            <Border x:Name="bd" Background="{TemplateBinding Background}"
-                    BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}"
-                    CornerRadius="{DynamicResource RadiusPanel}" Padding="{DynamicResource DensityPresetChipPadding}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                                TextElement.Foreground="{TemplateBinding Foreground}" />
-            </Border>
+          <ControlTemplate TargetType="RadioButton">
+            <Grid>
+              <!-- The shadow sits on its own layer so it does not blur the words. -->
+              <Border Background="{DynamicResource AppBackground}" CornerRadius="{DynamicResource RadiusPanel}"
+                      Effect="{DynamicResource ElevationPanel}" />
+              <Border x:Name="bd" Background="{TemplateBinding Background}"
+                      BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                      CornerRadius="{DynamicResource RadiusPanel}" Padding="{TemplateBinding Padding}">
+                <ContentPresenter />
+              </Border>
+            </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceHover}" />
                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource BorderStrong}" />
               </Trigger>
               <Trigger Property="IsChecked" Value="True">
-                <Setter Property="Foreground" Value="{DynamicResource AccentText}" />
                 <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSubtle}" />
                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
               </Trigger>
-              <!-- The focus ring deliberately differs from the checked border:
-                   on a checked chip the old ring repainted the same AccentBorder, hiding focus. -->
               <Trigger Property="IsKeyboardFocused" Value="True">
                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
               </Trigger>
@@ -58,26 +94,27 @@
       </Setter>
     </Style>
 
-    <Style x:Key="ThemeCardToggle" TargetType="ToggleButton" BasedOn="{StaticResource PresetToggle}">
-      <Setter Property="Height" Value="58" />
-      <Setter Property="Margin" Value="0" />
-      <Setter Property="Effect" Value="{DynamicResource ElevationPanel}" />
+    <Style x:Key="QuietButton" TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
+      <Setter Property="FontFamily" Value="Segoe UI" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="MinHeight" Value="{DynamicResource DensityControlHeight}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
       <Setter Property="Template">
         <Setter.Value>
-          <ControlTemplate TargetType="ToggleButton">
-            <Border x:Name="bd" Background="{TemplateBinding Background}"
-                    BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}"
-                    CornerRadius="{DynamicResource RadiusPanel}" Padding="{DynamicResource DensityPresetChipPadding}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                                TextElement.Foreground="{TemplateBinding Foreground}" />
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="Transparent" BorderBrush="Transparent"
+                    BorderThickness="1" CornerRadius="{DynamicResource RadiusButton}" Padding="5,0">
+              <ContentPresenter VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}">
+                <ContentPresenter.Resources>
+                  <Style TargetType="TextBlock" />
+                </ContentPresenter.Resources>
+              </ContentPresenter>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource BorderStrong}" />
-              </Trigger>
-              <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
+                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
               </Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True">
                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
@@ -86,280 +123,278 @@
           </ControlTemplate>
         </Setter.Value>
       </Setter>
+    </Style>
+
+    <!-- A keyed style replaces the app-wide TextBlock style, so the base restates it. -->
+    <Style x:Key="SettingsText" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+      <Setter Property="FontFamily" Value="Segoe UI" />
+      <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+    </Style>
+    <Style x:Key="SectionHeading" TargetType="TextBlock" BasedOn="{StaticResource SettingsText}">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style x:Key="SectionNote" TargetType="TextBlock" BasedOn="{StaticResource SettingsText}">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Margin" Value="0,2,0,0" />
+    </Style>
+    <Style x:Key="RowLabel" TargetType="TextBlock" BasedOn="{StaticResource SettingsText}">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style x:Key="RowValue" TargetType="TextBlock" BasedOn="{StaticResource RowLabel}">
+      <Setter Property="TextAlignment" Value="Right" />
     </Style>
   </Window.Resources>
 
   <Border BorderThickness="0">
-    <!-- Bounded + scrollable: the title bar stays fixed; the sections scroll.
+    <!-- Bounded + scrollable: the header and footer stay fixed; the sections scroll.
          Frame model: a fixed launch Height
          (clamped to the work area in the ctor) instead of SizeToContent, so the dialog cannot
          grow with future sections. -->
     <Grid>
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" />
         <RowDefinition Height="*" />
         <RowDefinition Height="Auto" />
       </Grid.RowDefinitions>
 
-      <!-- Title bar (drag to move; close button) -->
-      <Grid Grid.Row="0" Background="{DynamicResource SurfaceBase}" Height="42"
-            MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
-        <TextBlock Text="Settings" Margin="16,0" VerticalAlignment="Center"
-                   FontFamily="Segoe UI Variable Display, Segoe UI"
-                   FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
-        <Button x:Name="CloseButton" Style="{StaticResource CloseIconButton}"
-                Content="&#xE8BB;" ToolTip="Close" AutomationProperties.Name="Close settings"
-                HorizontalAlignment="Right" Margin="0,0,5,0" Click="CloseButton_Click" />
-      </Grid>
-
-      <!-- Segmented 3-tab inspector strip. "Reset to theme defaults" lives at the right end of the
-           strip because it resets settings that sit on several tabs. -->
-      <Border Grid.Row="1" Background="{DynamicResource SurfaceBase}"
-              BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1"
-              Padding="20,6,20,8">
+      <Border Grid.Row="0" Background="{DynamicResource SurfaceBase}"
+              BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1">
         <StackPanel>
-        <Grid>
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="6" />
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="6" />
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="12" />
-            <ColumnDefinition Width="Auto" />
-          </Grid.ColumnDefinitions>
-          <ToggleButton x:Name="AppearanceTabButton" Grid.Column="0" Style="{StaticResource PresetToggle}"
-                        Margin="0" IsChecked="True" Content="Appearance" Checked="SettingsTab_Checked" Tag="appearance"
-                        ToolTip="Theme, accent color, intensity, and corners"
-                        AutomationProperties.Name="Appearance tab" />
-          <ToggleButton x:Name="StageTabButton" Grid.Column="2" Style="{StaticResource PresetToggle}"
-                        Margin="0" Content="Popout" Checked="SettingsTab_Checked" Tag="stage"
-                        ToolTip="Popout presentation, hide delay, and opacity"
-                        AutomationProperties.Name="Popout tab" />
-          <ToggleButton x:Name="PrivacyTabButton" Grid.Column="4" Style="{StaticResource PresetToggle}"
-                        Margin="0" Content="Privacy" Checked="SettingsTab_Checked" Tag="privacy"
-                        ToolTip="Reset app settings or clear browser session data"
-                        AutomationProperties.Name="Privacy tab" />
-          <Button x:Name="ResetPresetDefaultsButton" Grid.Column="6" Style="{StaticResource DarkButton}"
-                  Content="Reset to theme defaults" Click="ResetPresetDefaultsButton_Click"
-                  ToolTip="Resets accent, intensity, corners, hide delay, top-bar auto-hide and opacity to the selected theme's defaults"
-                  AutomationProperties.Name="Reset to theme defaults: accent, intensity, corners, hide delay, top-bar auto-hide and opacity" />
-        </Grid>
-        <!-- Whole-dialog preview contract: one line under the tab strip instead of
-             a hint buried under the Appearance "Theme" label. -->
-        <TextBlock x:Name="ThemeHintText"
-                   Text="Changes preview live. Done keeps them; closing Settings undoes them."
-                   TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}"
-                   Margin="0,8,0,2" />
+          <!-- Title bar (drag to move; close button) -->
+          <Grid Background="Transparent" Height="42" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+            <TextBlock Text="Settings" Margin="16,0" VerticalAlignment="Center"
+                       FontFamily="Segoe UI Variable Display, Segoe UI"
+                       FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+            <Button x:Name="CloseButton" Style="{StaticResource CloseIconButton}"
+                    Content="&#xE8BB;" ToolTip="Close" AutomationProperties.Name="Close settings"
+                    HorizontalAlignment="Right" Margin="0,0,5,0" Click="CloseButton_Click" />
+          </Grid>
+
+          <StackPanel Orientation="Horizontal" Margin="20,0" controls:ChoiceRow.IsActive="True">
+            <RadioButton x:Name="AppearanceTabButton" Style="{StaticResource SettingsTab}"
+                         IsChecked="True" Content="Appearance" Checked="SettingsTab_Checked" Tag="appearance"
+                         ToolTip="Theme, accent color, intensity, and corners"
+                         AutomationProperties.Name="Appearance tab" />
+            <RadioButton x:Name="StageTabButton" Style="{StaticResource SettingsTab}"
+                         Content="Popout" Checked="SettingsTab_Checked" Tag="stage"
+                         ToolTip="Popout view, top bar, and opacity"
+                         AutomationProperties.Name="Popout tab" />
+            <RadioButton x:Name="PrivacyTabButton" Style="{StaticResource SettingsTab}"
+                         Content="Privacy" Checked="SettingsTab_Checked" Tag="privacy"
+                         ToolTip="Reset app settings or clear browser session data"
+                         AutomationProperties.Name="Privacy tab" />
+          </StackPanel>
         </StackPanel>
       </Border>
 
-      <ScrollViewer x:Name="SettingsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto"
+      <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto"
                     HorizontalScrollBarVisibility="Disabled" CanContentScroll="False"
                     Focusable="False">
-      <StackPanel Margin="20">
+      <StackPanel Margin="20,18">
 
         <StackPanel x:Name="AppearanceSectionPanel">
-        <!-- Appearance: one theme preset + one shared accent replace the separate
-             Pin/Fade color swatches. The accent drives Source Pin, Popout Pin, and Popout Fade.
-             No header row: it repeated the tab label. -->
-        <TextBlock Text="Theme" FontSize="12" Foreground="{DynamicResource TextSecondary}"
-                   Margin="0,0,0,6" />
-        <Grid Margin="0,0,0,14">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="8" />
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="8" />
-            <ColumnDefinition Width="*" />
-          </Grid.ColumnDefinitions>
-          <ToggleButton x:Name="ThemeSharpDarkPreset" Grid.Column="0" Style="{StaticResource ThemeCardToggle}"
-                        Background="#0B0E12" Tag="sharp-dark" Checked="ThemePreset_Checked"
-                        ToolTip="Crisp, compact, and fully opaque"
-                        AutomationProperties.Name="Sharp Dark theme — crisp and opaque">
-            <StackPanel>
-              <TextBlock Text="Sharp Dark" HorizontalAlignment="Center" FontWeight="SemiBold" />
-              <Border Width="24" Height="3" Margin="0,5,0,3" HorizontalAlignment="Center"
-                      Background="#2BAED0" CornerRadius="{DynamicResource RadiusSwatch}" />
-              <TextBlock Text="Crisp" HorizontalAlignment="Center" FontSize="10"
-                         Foreground="{DynamicResource TextSecondary}" />
-            </StackPanel>
-          </ToggleButton>
-          <ToggleButton x:Name="ThemeMinimalPreset" Grid.Column="2" Style="{StaticResource ThemeCardToggle}"
-                        Background="#1B1510" Tag="minimal" Checked="ThemePreset_Checked"
-                        ToolTip="Quiet, warm, and lightly translucent"
-                        AutomationProperties.Name="Minimal theme — quiet and warm">
-            <StackPanel>
-              <TextBlock Text="Minimal" HorizontalAlignment="Center" FontWeight="SemiBold" />
-              <Border Width="24" Height="3" Margin="0,5,0,3" HorizontalAlignment="Center"
-                      Background="#3F84C0" CornerRadius="{DynamicResource RadiusSwatch}" />
-              <TextBlock Text="Quiet" HorizontalAlignment="Center" FontSize="10"
-                         Foreground="{DynamicResource TextSecondary}" />
-            </StackPanel>
-          </ToggleButton>
-          <ToggleButton x:Name="ThemeSoftGlassPreset" Grid.Column="4" Style="{StaticResource ThemeCardToggle}"
-                        Background="#0E1726" Tag="soft-glass" Checked="ThemePreset_Checked"
-                        ToolTip="Airy, cool, and visibly translucent"
-                        AutomationProperties.Name="Soft Glass theme — airy and translucent">
-            <StackPanel>
-              <TextBlock Text="Soft Glass" HorizontalAlignment="Center" FontWeight="SemiBold" />
-              <Border Width="24" Height="3" Margin="0,5,0,3" HorizontalAlignment="Center"
-                      Background="#9E84F0" CornerRadius="{DynamicResource RadiusSwatch}" />
-              <TextBlock Text="Glass" HorizontalAlignment="Center" FontSize="10"
-                         Foreground="{DynamicResource TextSecondary}" />
-            </StackPanel>
-          </ToggleButton>
-        </Grid>
+          <TextBlock Text="Theme" Style="{StaticResource SectionHeading}" />
+          <TextBlock Text="Also sets corners, Popout opacity and hide delay" Style="{StaticResource SectionNote}" />
+          <Grid Margin="0,10,0,0" controls:ChoiceRow.IsActive="True">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="10" />
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="10" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <RadioButton x:Name="ThemeSharpDarkPreset" Grid.Column="0" Style="{StaticResource PictureCard}"
+                         Tag="sharp-dark" Checked="ThemePreset_Checked"
+                         ToolTip="Crisp and compact">
+              <controls:ThemeCardContent ThemeId="sharp-dark" />
+            </RadioButton>
+            <RadioButton x:Name="ThemeMinimalPreset" Grid.Column="2" Style="{StaticResource PictureCard}"
+                         Tag="minimal" Checked="ThemePreset_Checked"
+                         ToolTip="Quiet and warm">
+              <controls:ThemeCardContent ThemeId="minimal" />
+            </RadioButton>
+            <RadioButton x:Name="ThemeSoftGlassPreset" Grid.Column="4" Style="{StaticResource PictureCard}"
+                         Tag="soft-glass" Checked="ThemePreset_Checked"
+                         ToolTip="Airy and cool">
+              <controls:ThemeCardContent ThemeId="soft-glass" />
+            </RadioButton>
+          </Grid>
 
-        <TextBlock Text="Accent color" FontSize="12" Foreground="{DynamicResource TextSecondary}"
-                   Margin="0,0,0,6" />
-        <TextBlock x:Name="AccentTargetText" FontSize="12" Foreground="{DynamicResource TextSecondary}"
-                   TextWrapping="Wrap" Margin="0,0,0,8" />
-        <controls:AccentColorPicker x:Name="AccentPicker" Margin="0,0,0,8"
-                                    ToolTip="Choose the app accent color"
-                                    AutomationProperties.Name="Accent color picker" />
+          <TextBlock Text="Accent color" Style="{StaticResource SectionHeading}" Margin="0,18,0,0" />
+          <TextBlock x:Name="AccentTargetText" Style="{StaticResource SectionNote}" Visibility="Collapsed" />
+          <controls:AccentColorPicker x:Name="AccentPicker" Margin="0,12,0,0"
+                                      ToolTip="Choose the app accent color"
+                                      AutomationProperties.Name="Accent color picker" />
 
-        <!-- How far the accent reaches into the chrome. 0 paints only the primary action (no title-bar
-             wash, neutral toolbar glyphs); 50 restores full glyphs and the shipped wash; above 50 the
-             wash deepens. Previews live. -->
-        <TextBlock Text="Accent intensity" FontSize="12" Foreground="{DynamicResource TextSecondary}"
-                   Margin="0,0,0,6" />
-        <Grid Margin="0,0,0,12">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="44" />
-          </Grid.ColumnDefinitions>
-          <Slider x:Name="AccentIntensitySlider" Grid.Column="0" Minimum="0" Maximum="100"
-                  SmallChange="1" LargeChange="10" IsMoveToPointEnabled="True"
-                  VerticalAlignment="Center" ValueChanged="AccentIntensitySlider_ValueChanged"
-                  ToolTip="0 keeps the accent on primary actions only; 50 is the default; 100 gives the strongest title-bar tint"
-                  AutomationProperties.Name="Accent intensity" />
-          <TextBlock x:Name="AccentIntensityValueText" Grid.Column="1" FontSize="12" TextAlignment="Right"
-                     Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
-        </Grid>
+          <!-- How far the accent reaches into the chrome: 0 paints only the primary action, 50 is the
+               default, above 50 the title-bar wash deepens. -->
+          <Grid Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="74" />
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="50" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Intensity" Style="{StaticResource RowLabel}" />
+            <Slider x:Name="AccentIntensitySlider" Grid.Column="1" Minimum="0" Maximum="100"
+                    SmallChange="1" LargeChange="10" IsMoveToPointEnabled="True"
+                    VerticalAlignment="Center" ValueChanged="AccentIntensitySlider_ValueChanged"
+                    ToolTip="0 keeps the accent on primary actions only; 50 is the default; 100 gives the strongest title-bar tint"
+                    AutomationProperties.Name="Accent intensity" />
+            <TextBlock x:Name="AccentIntensityValueText" Grid.Column="2" Style="{StaticResource RowValue}" />
+          </Grid>
 
-        <!-- Corner style (docs/Theme_Preset_Differences.md): an override of the theme's whole corner PROFILE
-             (control radii + native window corner), never individual per-control radii. "Theme"
-             keeps preset-owned corners. Chip names use the CornerStyle prefix — the catalog-drift
-             test predicates key on Theme*Preset / CornerStyle* names. -->
-        <TextBlock Text="Corners" FontSize="12" Foreground="{DynamicResource TextSecondary}"
-                   Margin="0,0,0,6" />
-        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-          <ToggleButton x:Name="CornerStyleThemeChip" Style="{StaticResource PresetToggle}"
-                        MinWidth="60" Content="Theme" Tag="theme" Checked="CornerStyle_Checked"
-                        ToolTip="Corners follow the selected theme"
-                        AutomationProperties.Name="Corners follow theme" />
-          <ToggleButton x:Name="CornerStyleSquareChip" Style="{StaticResource PresetToggle}"
-                        MinWidth="60" Content="Square" Tag="square" Checked="CornerStyle_Checked"
-                        ToolTip="Square corners everywhere"
-                        AutomationProperties.Name="Square corners" />
-          <ToggleButton x:Name="CornerStyleRoundChip" Style="{StaticResource PresetToggle}"
-                        MinWidth="60" Content="Round" Tag="round" Checked="CornerStyle_Checked"
-                        ToolTip="Large, round overlay-style corners"
-                        AutomationProperties.Name="Round corners" />
+          <!-- Overrides the theme's whole corner profile, never single radii. The catalog test keys
+               on the CornerStyle name prefix. -->
+          <Grid Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="74" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Corners" Style="{StaticResource RowLabel}" />
+            <Border Grid.Column="1" Style="{StaticResource SegmentGroup}">
+              <UniformGrid Rows="1">
+                <RadioButton x:Name="CornerStyleThemeChip" Style="{StaticResource SegmentButton}"
+                             Margin="0,0,2,0" Content="Theme" Tag="theme" Checked="CornerStyle_Checked"
+                             ToolTip="Corners follow the selected theme"
+                             AutomationProperties.Name="Corners follow theme" />
+                <RadioButton x:Name="CornerStyleSquareChip" Style="{StaticResource SegmentButton}"
+                             Margin="0,0,2,0" Content="Square" Tag="square" Checked="CornerStyle_Checked"
+                             ToolTip="Square corners everywhere"
+                             AutomationProperties.Name="Square corners" />
+                <RadioButton x:Name="CornerStyleRoundChip" Style="{StaticResource SegmentButton}"
+                             Content="Round" Tag="round" Checked="CornerStyle_Checked"
+                             ToolTip="Large, round overlay-style corners"
+                             AutomationProperties.Name="Round corners" />
+              </UniformGrid>
+            </Border>
+          </Grid>
         </StackPanel>
 
-        </StackPanel>
-
-        <!-- Popout: presentation, fade/opacity/top-bar behavior tuning. -->
         <StackPanel x:Name="AdvancedSectionPanel" Visibility="Collapsed">
-        <TextBlock x:Name="AdvancedSectionHeader" Text="Popout"
-                   FontFamily="Segoe UI Variable Display, Segoe UI"
-                   FontSize="16" FontWeight="SemiBold"
-                   Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,10" />
+          <TextBlock Text="View for new Popouts" Style="{StaticResource SectionHeading}" />
+          <Grid Margin="0,10,0,0" controls:ChoiceRow.IsActive="True">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="10" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <RadioButton x:Name="StandardViewCard" Grid.Column="0" Style="{StaticResource PictureCard}"
+                         Padding="7,7,7,10" Checked="PopoutView_Checked"
+                         ToolTip="New Popouts show the YouTube page, with PiPlay's top bar above it"
+                         AutomationProperties.Name="Standard, The whole YouTube page">
+              <StackPanel>
+                <!-- A page: top bar, video with its title, and the list beside it. -->
+                <Grid Height="98" ClipToBounds="True">
+                  <Border Background="{DynamicResource AppBackground}" CornerRadius="{DynamicResource RadiusPanel}" />
+                  <Rectangle Height="9" VerticalAlignment="Top" Fill="{DynamicResource BorderSubtle}" />
+                  <Rectangle Width="128" Height="58" Margin="10,16,0,0" HorizontalAlignment="Left"
+                             VerticalAlignment="Top" Fill="{DynamicResource AccentPrimary}" Opacity="0.5" />
+                  <Rectangle Width="96" Height="4" Margin="10,80,0,0" HorizontalAlignment="Left"
+                             VerticalAlignment="Top" Fill="{DynamicResource BorderStrong}" />
+                  <Rectangle Width="62" Height="4" Margin="10,88,0,0" HorizontalAlignment="Left"
+                             VerticalAlignment="Top" Fill="{DynamicResource BorderSubtle}" />
+                  <StackPanel Width="72" Margin="0,16,10,0" HorizontalAlignment="Right">
+                    <Rectangle Height="18" Fill="{DynamicResource BorderSubtle}" />
+                    <Rectangle Height="18" Margin="0,6,0,0" Fill="{DynamicResource BorderSubtle}" />
+                    <Rectangle Height="18" Margin="0,6,0,0" Fill="{DynamicResource BorderSubtle}" />
+                  </StackPanel>
+                </Grid>
+                <TextBlock Text="Standard" Style="{StaticResource SectionHeading}" Margin="3,8,3,0" />
+                <TextBlock Text="The whole YouTube page" Style="{StaticResource SectionNote}" Margin="3,1,3,0" />
+              </StackPanel>
+            </RadioButton>
+            <RadioButton x:Name="FocusedViewCard" Grid.Column="2" Style="{StaticResource PictureCard}"
+                         Padding="7,7,7,10" Checked="PopoutView_Checked"
+                         ToolTip="New Popouts show the complete video, uncropped, with controls over it"
+                         AutomationProperties.Name="Focused, Only the video, controls on hover">
+              <StackPanel>
+                <!-- The video edge to edge, a plate of buttons and a progress line over it. -->
+                <Grid Height="98" ClipToBounds="True">
+                  <Border Background="{DynamicResource AppBackground}" CornerRadius="{DynamicResource RadiusPanel}" />
+                  <Border Background="{DynamicResource AccentPrimary}" CornerRadius="{DynamicResource RadiusPanel}"
+                          Opacity="0.5" />
+                  <Border Width="62" Height="13" Margin="0,6,6,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                          Background="{DynamicResource SurfaceBase}" CornerRadius="{DynamicResource RadiusButton}" />
+                  <Rectangle Height="3" Margin="8,0,8,9" VerticalAlignment="Bottom"
+                             Fill="{DynamicResource TextPrimary}" Opacity="0.35" />
+                  <Rectangle Width="60" Height="3" Margin="8,0,0,9" HorizontalAlignment="Left"
+                             VerticalAlignment="Bottom" Fill="{DynamicResource TextPrimary}" />
+                </Grid>
+                <TextBlock Text="Focused" Style="{StaticResource SectionHeading}" Margin="3,8,3,0" />
+                <TextBlock Text="Only the video, controls on hover" Style="{StaticResource SectionNote}" Margin="3,1,3,0" />
+              </StackPanel>
+            </RadioButton>
+          </Grid>
 
-        <TextBlock Text="Hide delay" FontSize="12" Foreground="{DynamicResource TextSecondary}"
-                   Margin="0,0,0,6" />
-        <TextBlock Text="The top bar hides 0.28 s after the pointer leaves the Popout, or after this delay when the pointer rests inside."
-                   TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}"
-                   Margin="0,0,0,8" />
-        <StackPanel Orientation="Horizontal">
-          <ToggleButton x:Name="FadeDelayShortPreset" Style="{StaticResource PresetToggle}"
-                        Content="Short (0.7s)" Tag="700" Checked="FadeDelay_Checked"
-                        ToolTip="Fade controls after 0.7 seconds"
-                        AutomationProperties.Name="Fade delay Short" />
-          <ToggleButton x:Name="FadeDelayNormalPreset" Style="{StaticResource PresetToggle}"
-                        Content="Normal (1.2s)" Tag="1200" Checked="FadeDelay_Checked"
-                        ToolTip="Fade controls after 1.2 seconds"
-                        AutomationProperties.Name="Fade delay Normal" />
-          <ToggleButton x:Name="FadeDelayLongPreset" Style="{StaticResource PresetToggle}"
-                        Content="Long (2.2s)" Tag="2200" Checked="FadeDelay_Checked"
-                        ToolTip="Fade controls after 2.2 seconds"
-                        AutomationProperties.Name="Fade delay Long" />
-        </StackPanel>
+          <!-- The line under the title is drawn over the switch row, not inside it: a switch that is
+               off limits fades, and the line that says why must stay readable. -->
+          <Grid Margin="0,18,0,0">
+            <ToggleButton x:Name="StripAutoHideToggle" Style="{StaticResource SwitchToggle}"
+                          HorizontalContentAlignment="Stretch"
+                          Checked="StripAutoHideToggle_CheckedChanged" Unchecked="StripAutoHideToggle_CheckedChanged"
+                          ToolTip="Collapse the Popout's top bar while idle so the video fills the window; hover the top edge to bring it back"
+                          AutomationProperties.Name="Hide the top bar">
+              <StackPanel>
+                <TextBlock Text="Hide the top bar" Style="{StaticResource SectionHeading}" />
+                <TextBlock Text="{Binding Text, ElementName=TopBarHintText}" Style="{StaticResource SectionNote}"
+                           Visibility="Hidden" />
+              </StackPanel>
+            </ToggleButton>
+            <TextBlock x:Name="TopBarHintText" Style="{StaticResource SectionNote}" Margin="0,0,50,0"
+                       VerticalAlignment="Bottom" IsHitTestVisible="False" />
+          </Grid>
+          <Border Style="{StaticResource SegmentGroup}" Margin="0,10,0,0">
+            <UniformGrid Rows="1">
+              <RadioButton x:Name="FadeDelayShortPreset" Style="{StaticResource SegmentButton}"
+                           Margin="0,0,2,0" Content="Short (0.7 s)" Tag="700" Checked="FadeDelay_Checked"
+                           ToolTip="Hide after 0.7 seconds"
+                           AutomationProperties.Name="Hide delay Short, 0.7 seconds" />
+              <RadioButton x:Name="FadeDelayNormalPreset" Style="{StaticResource SegmentButton}"
+                           Margin="0,0,2,0" Content="Normal (1.2 s)" Tag="1200" Checked="FadeDelay_Checked"
+                           ToolTip="Hide after 1.2 seconds"
+                           AutomationProperties.Name="Hide delay Normal, 1.2 seconds" />
+              <RadioButton x:Name="FadeDelayLongPreset" Style="{StaticResource SegmentButton}"
+                           Content="Long (2.2 s)" Tag="2200" Checked="FadeDelay_Checked"
+                           ToolTip="Hide after 2.2 seconds"
+                           AutomationProperties.Name="Hide delay Long, 2.2 seconds" />
+            </UniformGrid>
+          </Border>
 
-        <!-- Active opacity also reaches the Source title-bar BACKGROUND (not its controls/browser),
-             while the Popout implementation remains whole-window alpha. Sliders floor at 45%; values
-             10-45% are honored only when hand-edited into settings.json (the explicit unlock). -->
-        <TextBlock Text="Opacity" FontSize="12" Foreground="{DynamicResource TextSecondary}"
-                   Margin="0,16,0,6" />
-        <TextBlock Text="Applies to the whole Popout, including the video."
-                   TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}"
-                   Margin="0,0,0,6" />
-        <Grid Margin="0,0,0,6">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="72" />
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="44" />
-          </Grid.ColumnDefinitions>
-          <TextBlock Text="In use" FontSize="12" Foreground="{DynamicResource TextPrimary}"
-                     VerticalAlignment="Center" />
-          <Slider x:Name="ActiveOpacitySlider" Grid.Column="1" Minimum="45" Maximum="100"
-                  SmallChange="1" LargeChange="10" IsMoveToPointEnabled="True"
-                  VerticalAlignment="Center" ValueChanged="OpacitySlider_ValueChanged"
-                  ToolTip="Source top bar and whole Popout opacity while in use (45-100%)"
-                  AutomationProperties.Name="Source top bar and active whole popout opacity" />
-          <TextBlock x:Name="ActiveOpacityValueText" Grid.Column="2" FontSize="12" TextAlignment="Right"
-                     Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
-        </Grid>
-        <Grid>
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="72" />
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="44" />
-          </Grid.ColumnDefinitions>
-          <TextBlock Text="When idle" FontSize="12" Foreground="{DynamicResource TextPrimary}"
-                     VerticalAlignment="Center" />
-          <Slider x:Name="IdleOpacitySlider" Grid.Column="1" Minimum="45" Maximum="100"
-                  SmallChange="1" LargeChange="10" IsMoveToPointEnabled="True"
-                  VerticalAlignment="Center" ValueChanged="OpacitySlider_ValueChanged"
-                  ToolTip="Whole popout opacity after the mouse goes idle (45-100%)"
-                  AutomationProperties.Name="Idle whole popout opacity" />
-          <TextBlock x:Name="IdleOpacityValueText" Grid.Column="2" FontSize="12" TextAlignment="Right"
-                     Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
-        </Grid>
-
-        <!-- Strip auto-hide (spec 7.2): selectable appearance behavior, default on.
-             Only engages while the popout's Fade toggle is on (one idleness definition). -->
-        <TextBlock Text="Popout top bar" FontSize="12" Foreground="{DynamicResource TextSecondary}"
-                   Margin="0,16,0,6" />
-        <ToggleButton x:Name="StripAutoHideToggle" Style="{StaticResource PresetToggle}"
-                      MinWidth="150" HorizontalAlignment="Left"
-                      Content="Auto-hide top bar"
-                      Checked="StripAutoHideToggle_CheckedChanged" Unchecked="StripAutoHideToggle_CheckedChanged"
-                      ToolTip="Collapse the popout's top bar while idle so the video fills the window; hover the top edge to bring it back"
-                      AutomationProperties.Name="Auto-hide popout top bar" />
-
-        <!-- Focused is a Popout PRESENTATION (it belongs to the Popout tab). It keeps the
-             Normal watch page, expands the player without cropping, and adds optional overlay
-             controls. The preference affects new popouts only. -->
-        <TextBlock Text="Popout presentation" FontSize="12" Foreground="{DynamicResource TextSecondary}"
-                   Margin="0,16,0,6" />
-        <ToggleButton x:Name="FocusedOverlayToggle" Style="{StaticResource PresetToggle}"
-                      MinWidth="150" HorizontalAlignment="Left"
-                      Content="Focused overlay"
-                      Checked="FocusedOverlayToggle_CheckedChanged" Unchecked="FocusedOverlayToggle_CheckedChanged"
-                      ToolTip="For new popouts, fill the window with the complete video and show media controls over it"
-                      AutomationProperties.Name="Use Focused overlay for new popouts" />
-        <TextBlock Text="Fills new Popouts with the complete video without cropping and adds overlay controls."
-                   TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}"
-                   Margin="0,6,0,4" />
-        <!-- Focused popouts have no top bar, so the strip controls above have nothing to act on. -->
-        <TextBlock x:Name="FocusedOverlayHintText"
-                   Text="Focused popouts show overlay controls instead of the top bar, so hide delay and top-bar auto-hide do not apply."
-                   TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}"
-                   Margin="0,6,0,4" Visibility="Collapsed" />
+          <!-- Active opacity also reaches the Source title-bar background. Sliders floor at 45%; values
+               10-45% are honored only when hand-edited into settings.json. -->
+          <TextBlock Text="Opacity" Style="{StaticResource SectionHeading}" Margin="0,18,0,0" />
+          <TextBlock Text="The whole Popout, video included" Style="{StaticResource SectionNote}" />
+          <Grid Margin="0,10,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="74" />
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="50" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="4" />
+              <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <TextBlock Text="In use" Style="{StaticResource RowLabel}" />
+            <Slider x:Name="ActiveOpacitySlider" Grid.Column="1" Minimum="45" Maximum="100"
+                    SmallChange="1" LargeChange="10" IsMoveToPointEnabled="True"
+                    VerticalAlignment="Center" ValueChanged="OpacitySlider_ValueChanged"
+                    ToolTip="Source top bar and whole Popout opacity while in use (45-100%)"
+                    AutomationProperties.Name="Source top bar and active whole popout opacity" />
+            <TextBlock x:Name="ActiveOpacityValueText" Grid.Column="2" Style="{StaticResource RowValue}" />
+            <TextBlock Grid.Row="2" Text="When idle" Style="{StaticResource RowLabel}" />
+            <Slider x:Name="IdleOpacitySlider" Grid.Row="2" Grid.Column="1" Minimum="45" Maximum="100"
+                    SmallChange="1" LargeChange="10" IsMoveToPointEnabled="True"
+                    VerticalAlignment="Center" ValueChanged="OpacitySlider_ValueChanged"
+                    ToolTip="Whole popout opacity after the mouse goes idle (45-100%)"
+                    AutomationProperties.Name="Idle whole popout opacity" />
+            <TextBlock x:Name="IdleOpacityValueText" Grid.Row="2" Grid.Column="2" Style="{StaticResource RowValue}" />
+          </Grid>
         </StackPanel>
 
         <!-- Privacy: distinct Reset app state vs Clear browser data wording/actions
@@ -385,16 +420,26 @@
       </StackPanel>
       </ScrollViewer>
 
-      <!-- Fixed footer: a visible affirmative "Done" (apply + close). Lives OUTSIDE SettingsScroll so it stays reachable at any scroll
-           position; SurfaceBase + a top hairline pair it with the title bar as a matched action bar. -->
-      <Border Grid.Row="3" Background="{DynamicResource SurfaceBase}"
+      <!-- Outside SettingsScroll so it stays reachable at any scroll position. -->
+      <Border Grid.Row="2" Background="{DynamicResource SurfaceBase}"
               BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="20,12">
-        <Button x:Name="DoneButton" Style="{StaticResource AccentButton}"
-                Content="Done" MinWidth="96" HorizontalAlignment="Right"
-                IsDefault="True" IsEnabled="{Binding IsSelectedReadable, ElementName=AccentPicker}"
-                Click="DoneButton_Click"
-                ToolTip="Apply your changes and close Settings"
-                AutomationProperties.Name="Done" />
+        <DockPanel LastChildFill="False">
+          <Button x:Name="ResetPresetDefaultsButton" DockPanel.Dock="Left" Style="{StaticResource QuietButton}"
+                  Margin="-6,0,0,0" Content="Reset to theme defaults" Click="ResetPresetDefaultsButton_Click"
+                  ToolTip="Resets accent, intensity, corners, hide delay, top-bar auto-hide and opacity to the selected theme's defaults"
+                  AutomationProperties.Name="Reset to theme defaults: accent, intensity, corners, hide delay, top-bar auto-hide and opacity" />
+          <!-- Cancel is what closing does: the preview is undone. -->
+          <Button x:Name="CancelButton" DockPanel.Dock="Right" Style="{StaticResource DarkButton}"
+                  Content="Cancel" MinWidth="84" MinHeight="{DynamicResource DensityControlHeight}"
+                  Margin="8,0,0,0" Click="CloseButton_Click"
+                  ToolTip="Close Settings and undo your changes" />
+          <Button x:Name="DoneButton" DockPanel.Dock="Right" Style="{StaticResource AccentButton}"
+                  Content="Done" MinWidth="84" MinHeight="{DynamicResource DensityControlHeight}"
+                  IsDefault="True" IsEnabled="{Binding IsSelectedReadable, ElementName=AccentPicker}"
+                  Click="DoneButton_Click"
+                  ToolTip="Apply your changes and close Settings"
+                  AutomationProperties.Name="Done" />
+        </DockPanel>
       </Border>
 
     </Grid>

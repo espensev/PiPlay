@@ -84,8 +84,10 @@ public class SettingsDialogTransactionTests : IDisposable
             Assert.Equal(2200, ThemePreferenceResolver.FadeDelayMs(persisted.Theme));
         });
 
-    [Fact]
-    public void Settings_closed_without_Done_reverts_the_preview_and_persists_nothing() =>
+    [Theory]
+    [InlineData(false)]   // title-bar close and Esc
+    [InlineData(true)]    // the Cancel button
+    public void Settings_closed_without_Done_reverts_the_preview_and_persists_nothing(bool cancel) =>
         StaTestThread.Invoke(() =>
         {
             new SettingsService().Save(new AppSettings());   // persisted defaults are the baseline
@@ -109,7 +111,10 @@ public class SettingsDialogTransactionTests : IDisposable
                 previewedBackdrop = ((Border)w.FindName("MainBarBackdrop")!).Opacity;
                 previewedPopout = player.WindowOpacityLevelsForTests;
 
-                dialog.Close();   // dismiss without Done: the title-bar close / Esc path
+                if (cancel)
+                    ((Button)dialog.FindName("CancelButton")!).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                else
+                    dialog.Close();
             });
 
             Assert.Equal(0.48, previewedBackdrop);   // soft-glass live preview, then the 48% override

@@ -1,6 +1,9 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using PiPlay;
 using PiPlay.Controls;
 using PiPlay.Services;
@@ -165,7 +168,7 @@ public class SettingsWindowAppearanceTests : IDisposable
         var done = (Button)new SettingsWindow(isBrowserReady: true).FindName("DoneButton")!;
         Assert.Equal("Done", (string)done.Content);
         Assert.Same(Application.Current.FindResource("AccentButton"), done.Style);
-        Assert.Equal("Done", System.Windows.Automation.AutomationProperties.GetName(done));
+        Assert.Equal("Done", AutomationProperties.GetName(done));
         Assert.True(done.IsDefault);
     });
 
@@ -210,24 +213,182 @@ public class SettingsWindowAppearanceTests : IDisposable
         Assert.False(w.AppearanceChanged);
     });
 
-    [Fact]
-    public void SettingsWindow_focused_default_disables_the_strip_controls_with_a_reason() => StaTestThread.Invoke(() =>
+    [Theory]
+    [InlineData(false, null, "Right after the pointer leaves, or after this long when it rests inside")]
+    [InlineData(false, false, "The bar still fades, but keeps its space above the video")]
+    [InlineData(true, null, "Focused has no top bar. Its buttons hide after this long")]
+    [InlineData(true, false, "Focused has no top bar. Its buttons hide after this long")]
+    public void SettingsWindow_says_what_the_top_bar_will_do(bool focused, bool? hide, string line) =>
+        StaTestThread.Invoke(() =>
     {
-        // Review M-6: with the Focused overlay as the default, the strip controls have nothing to act on.
-        var w = new SettingsWindow(isBrowserReady: true, focusedPresentation: true);
+        var w = new SettingsWindow(isBrowserReady: true, focusedPresentation: focused, stripAutoHideOverride: hide);
+        var toggle = (ToggleButton)w.FindName("StripAutoHideToggle")!;
 
-        Assert.False(((ToggleButton)w.FindName("FadeDelayShortPreset")!).IsEnabled);
-        Assert.False(((ToggleButton)w.FindName("FadeDelayNormalPreset")!).IsEnabled);
-        Assert.False(((ToggleButton)w.FindName("FadeDelayLongPreset")!).IsEnabled);
-        Assert.False(((ToggleButton)w.FindName("StripAutoHideToggle")!).IsEnabled);
-        var hint = (TextBlock)w.FindName("FocusedOverlayHintText")!;
-        Assert.Equal(Visibility.Visible, hint.Visibility);
-        Assert.Contains("overlay controls", hint.Text);
+        Assert.Equal(line, ((TextBlock)w.FindName("TopBarHintText")!).Text);
+        Assert.Equal("Hide the top bar", AutomationProperties.GetName(toggle));
+        Assert.Equal(line, AutomationProperties.GetHelpText(toggle));
+        Assert.Equal(!focused, toggle.IsEnabled);
+        // The delay also times the Focused view's buttons.
+        foreach (var name in new[] { "FadeDelayShortPreset", "FadeDelayNormalPreset", "FadeDelayLongPreset" })
+            Assert.True(((RadioButton)w.FindName(name)!).IsEnabled, name);
+        Assert.False(w.AppearanceChanged);
+    });
 
-        ((ToggleButton)w.FindName("FocusedOverlayToggle")!).IsChecked = false;
-        Assert.True(((ToggleButton)w.FindName("FadeDelayNormalPreset")!).IsEnabled);
-        Assert.True(((ToggleButton)w.FindName("StripAutoHideToggle")!).IsEnabled);
-        Assert.Equal(Visibility.Collapsed, hint.Visibility);
+    [Fact]
+    public void SettingsWindow_top_bar_line_follows_the_view_the_switch_and_the_theme() => StaTestThread.Invoke(() =>
+    {
+        var w = new SettingsWindow(isBrowserReady: true, themeId: "minimal", stripAutoHideOverride: false);
+        var line = (TextBlock)w.FindName("TopBarHintText")!;
+        var toggle = (ToggleButton)w.FindName("StripAutoHideToggle")!;
+
+        Assert.True(((RadioButton)w.FindName("FadeDelayNormalPreset")!).IsChecked);
+        ((RadioButton)w.FindName("FocusedViewCard")!).IsChecked = true;
+        Assert.True(w.FocusedPresentation);
+        Assert.False(toggle.IsEnabled);
+        Assert.StartsWith("Focused has no top bar", line.Text);
+
+        ((RadioButton)w.FindName("StandardViewCard")!).IsChecked = true;
+        Assert.False(w.FocusedPresentation);
+        Assert.True(toggle.IsEnabled);
+        Assert.StartsWith("The bar still fades", line.Text);
+
+        toggle.IsChecked = true;
+        Assert.StartsWith("Right after", line.Text);
+        toggle.IsChecked = false;
+        Assert.StartsWith("The bar still fades", line.Text);
+
+        // A theme switch turns the bar's hiding back on without a click on the switch.
+        ((RadioButton)w.FindName("ThemeSharpDarkPreset")!).IsChecked = true;
+        Assert.StartsWith("Right after", line.Text);
+    });
+
+    [Theory]
+    [InlineData("sharp-dark", "Sharp Dark, Solid, tight corners")]
+    [InlineData("minimal", "Minimal, 94% solid, soft corners")]
+    [InlineData("soft-glass", "Soft Glass, 82% solid, round corners")]
+    public void A_theme_card_reads_as_its_name_and_its_line(string themeId, string description) =>
+        StaTestThread.Invoke(() =>
+    {
+        var w = new SettingsWindow(isBrowserReady: true);
+        var card = Card(w, themeId);
+
+        Assert.Equal(description, AutomationProperties.GetName(card));
+        var shown = ((ThemeCardContent)card.Content).Children.OfType<TextBlock>().Select(t => t.Text);
+        Assert.Equal(description, string.Join(", ", shown));
+    });
+
+    [Fact]
+    public void A_theme_cards_line_follows_the_presets_own_values()
+    {
+        var changed = ThemeCatalog.PresetFor("sharp-dark") with
+        {
+            DefaultActiveWindowOpacity = 0.6,
+            Radii = ThemeCatalog.PresetFor("soft-glass").Radii,
+        };
+
+        Assert.Equal("60% solid, round corners", ThemeCardContent.Summary(changed));
+    }
+
+    // Painted pixels, so a picture drawn with another theme's colors, corners or opacity fails.
+    [Theory]
+    [InlineData("sharp-dark")]
+    [InlineData("minimal")]
+    [InlineData("soft-glass")]
+    public void A_theme_cards_picture_wears_that_themes_surfaces_accent_corners_and_opacity(string themeId) =>
+        StaTestThread.Invoke(() =>
+    {
+        var preset = ThemeCatalog.PresetFor(themeId);
+        var card = new ThemeCardContent { ThemeId = themeId, Width = 140 };
+        card.Measure(new Size(140, 200));
+        card.Arrange(new Rect(0, 0, 140, 200));
+        card.UpdateLayout();
+        var picture = (FrameworkElement)card.Children[0];
+        var bitmap = new RenderTargetBitmap(140, 74, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(picture);
+
+        Color Pixel(int x, int y)
+        {
+            var bgra = new byte[4];
+            bitmap.CopyPixels(new Int32Rect(x, y, 1, 1), bgra, 4, 0);
+            return Color.FromRgb(bgra[2], bgra[1], bgra[0]);
+        }
+        void AssertPaints(string hex, int x, int y)
+        {
+            var expected = ThemeColors.ParseColor(hex);
+            var actual = Pixel(x, y);
+            var solid = Math.Abs(expected.R - actual.R) + Math.Abs(expected.G - actual.G)
+                + Math.Abs(expected.B - actual.B) <= 3;
+            // A see-through window lets the stripes behind it tint every surface.
+            Assert.True(solid == (preset.DefaultActiveWindowOpacity >= 1),
+                $"{themeId} at {x},{y}: {actual} against {expected}");
+        }
+
+        // The window sits at 10,8: its top bar, the accent button in it and the body below.
+        AssertPaints(preset.Palette.SurfaceBase, 70, 15);
+        AssertPaints(preset.DefaultAccentColor, 110, 17);
+        AssertPaints(preset.Palette.AppBackground, 70, 29);
+
+        // Inside the window's corner: covered when the corner is tight, stripes when it is round.
+        var corner = Pixel(11, 9);
+        var cornerIsWindow = corner.R < 60 && corner.G < 60 && corner.B < 70;
+        Assert.Equal(preset.Radii.PopoutFrame <= 4, cornerIsWindow);
+    });
+
+    [Fact]
+    public void SettingsWindow_names_the_edited_color_only_when_it_is_a_profiles() => StaTestThread.Invoke(() =>
+    {
+        TextBlock Line(bool followsTheme, string context) => (TextBlock)new SettingsWindow(isBrowserReady: true,
+            accentEditContext: context, accentFollowsThemePreset: followsTheme).FindName("AccentTargetText")!;
+
+        Assert.Equal(Visibility.Collapsed, Line(true, "Editing the app accent.").Visibility);
+        var profile = Line(false, "Editing the color for profile Mix.");
+        Assert.Equal(Visibility.Visible, profile.Visibility);
+        Assert.Equal("Editing the color for profile Mix.", profile.Text);
+    });
+
+    [Theory]
+    [InlineData("AppearanceTabButton", "StageTabButton", "PrivacyTabButton")]
+    [InlineData("ThemeSharpDarkPreset", "ThemeMinimalPreset", "ThemeSoftGlassPreset")]
+    [InlineData("StandardViewCard", "FocusedViewCard", null)]
+    [InlineData("CornerStyleThemeChip", "CornerStyleSquareChip", "CornerStyleRoundChip")]
+    [InlineData("FadeDelayNormalPreset", "FadeDelayShortPreset", "FadeDelayLongPreset")]
+    public void Each_set_of_choices_is_one_tab_stop_its_arrows_move_through(string chosen, string other, string? third) =>
+        StaTestThread.Invoke(() =>
+    {
+        var w = new SettingsWindow(isBrowserReady: true);
+        var choices = new[] { chosen, other, third }.OfType<string>()
+            .Select(name => (RadioButton)w.FindName(name)!).ToList();
+
+        DependencyObject row = choices[0];
+        while (!ChoiceRow.GetIsActive(row)) row = LogicalTreeHelper.GetParent(row);
+        var content = (FrameworkElement)w.Content;
+        foreach (var panel in new[] { "AdvancedSectionPanel", "PrivacySectionPanel" })
+            ((UIElement)w.FindName(panel)!).Visibility = Visibility.Visible;
+        content.Measure(new Size(540, 2000));
+        content.Arrange(new Rect(0, 0, 540, 2000));
+        content.UpdateLayout();
+        ((FrameworkElement)row).RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+
+        Assert.Equal(choices.Select(c => c.IsChecked == true), choices.Select(c => c.IsTabStop));
+        Assert.Single(choices, c => c.IsTabStop);
+        var start = choices.Single(c => c.IsTabStop);
+        var next = ChoiceRow.Next(row, start, 1);
+        Assert.Contains(next, choices);
+        Assert.NotSame(start, next);
+    });
+
+    [Theory]
+    [InlineData("appearance", Visibility.Visible)]
+    [InlineData("stage", Visibility.Visible)]
+    [InlineData("privacy", Visibility.Collapsed)]
+    public void Reset_to_theme_defaults_stays_away_from_Reset_app_state(string tab, Visibility expected) =>
+        StaTestThread.Invoke(() =>
+    {
+        var w = new SettingsWindow(isBrowserReady: true);
+        w.SelectSettingsTab("privacy");
+        w.SelectSettingsTab(tab);
+
+        Assert.Equal(expected, ((Button)w.FindName("ResetPresetDefaultsButton")!).Visibility);
     });
 
     [Fact]
@@ -256,48 +417,6 @@ public class SettingsWindowAppearanceTests : IDisposable
             Assert.Equal(Visibility.Collapsed, readabilityRow.Visibility);
             Assert.Equal("56", rInput.Text);
             Assert.True(((Button)w.FindName("DoneButton")!).IsEnabled);
-        });
-
-    [Fact]
-    public void SettingsWindow_theme_preset_cards_preserve_distinct_preview_backgrounds_when_checked() =>
-        StaTestThread.Invoke(() =>
-        {
-            var w = new SettingsWindow(isBrowserReady: true, themeId: "minimal");
-            var sharpCard = (ToggleButton)w.FindName("ThemeSharpDarkPreset")!;
-            var minimalCard = (ToggleButton)w.FindName("ThemeMinimalPreset")!;
-            var glassCard = (ToggleButton)w.FindName("ThemeSoftGlassPreset")!;
-
-            Assert.Same(w.FindResource("ThemeCardToggle"), sharpCard.Style);
-            Assert.Same(w.FindResource("ThemeCardToggle"), minimalCard.Style);
-            Assert.Same(w.FindResource("ThemeCardToggle"), glassCard.Style);
-
-            sharpCard.ApplyTemplate();
-            minimalCard.ApplyTemplate();
-            glassCard.ApplyTemplate();
-            var sharpBd = (Border)sharpCard.Template.FindName("bd", sharpCard)!;
-            var minimalBd = (Border)minimalCard.Template.FindName("bd", minimalCard)!;
-            var glassBd = (Border)glassCard.Template.FindName("bd", glassCard)!;
-
-            // Each checked card previews its own preset's base surface, read from the catalog rather
-            // than from a second copy of the palette.
-            void AssertCardVisuals(ToggleButton card, Border checkedBd)
-            {
-                var presetId = (string)card.Tag;
-                var surface = ThemeCatalog.PresetFor(presetId).Palette.SurfaceBase;
-                Assert.Equal(ThemeColors.ParseColor(surface), ((System.Windows.Media.SolidColorBrush)checkedBd.Background).Color);
-                Assert.Same(Application.Current.FindResource("AccentBorder"), checkedBd.BorderBrush);
-            }
-
-            Assert.True(minimalCard.IsChecked);
-            AssertCardVisuals(minimalCard, minimalBd);
-
-            sharpCard.IsChecked = true;
-            Assert.True(sharpCard.IsChecked);
-            AssertCardVisuals(sharpCard, sharpBd);
-
-            glassCard.IsChecked = true;
-            Assert.True(glassCard.IsChecked);
-            AssertCardVisuals(glassCard, glassBd);
         });
 
     [Fact]
@@ -351,7 +470,8 @@ public class SettingsWindowAppearanceTests : IDisposable
     [InlineData("FadeDelayNormalPreset", "AdvancedSectionPanel")]
     [InlineData("FadeDelayLongPreset", "AdvancedSectionPanel")]
     [InlineData("StripAutoHideToggle", "AdvancedSectionPanel")]
-    [InlineData("FocusedOverlayToggle", "AdvancedSectionPanel")]
+    [InlineData("StandardViewCard", "AdvancedSectionPanel")]
+    [InlineData("FocusedViewCard", "AdvancedSectionPanel")]
     [InlineData("ActiveOpacitySlider", "AdvancedSectionPanel")]
     [InlineData("IdleOpacitySlider", "AdvancedSectionPanel")]
     [InlineData("ResetAppStateButton", "PrivacySectionPanel")]
@@ -366,6 +486,13 @@ public class SettingsWindowAppearanceTests : IDisposable
 
         Assert.Equal(panelName, SectionOf(control, scroll)?.Name);
     });
+
+    private static RadioButton Card(SettingsWindow w, string themeId) => (RadioButton)w.FindName(themeId switch
+    {
+        "sharp-dark" => "ThemeSharpDarkPreset",
+        "minimal" => "ThemeMinimalPreset",
+        _ => "ThemeSoftGlassPreset",
+    })!;
 
     // A control outside every section panel would be on screen under each tab yet belong to none,
     // so the tab that owns it cannot say what it is for.
