@@ -88,10 +88,12 @@ internal static partial class Program
     /// <summary>The first of these streams that runs now and fits. An ad before it is watched to its end if the age fits; the rest shows only after it.</summary>
     static async Task<string?> FindStream(WebView2 v, Func<Stream, bool> fits)
     {
-        var likely = Wanted.EndsWith("-young") ? "@SkyNews/live" : Wanted.EndsWith("-locked") ? "@NASA/live" : "@aljazeeraenglish/live";
-        foreach (var page in new[] { "@aljazeeraenglish/live", "@SkyNews/live", "@DWNews/live", "watch?v=DPBh1fYecnc", "@NASA/live", "@LofiGirl/live", "watch?v=2zKW4oyYVZM", "watch?v=jfKfPfyJRdk", "watch?v=4xDzrJKXOOY" }.OrderByDescending(p => p == likely))
+        // The likely ones first. A young stream is one that began today: such channels start anew every day.
+        string[] pages = Wanted.EndsWith("-young") ? ["watch?v=piM3nXaePxE", "@SkyNews/live", "@LiveNOWfox/live", "@ABCNews/live", "@NBCNews/live", "@CBSNews/live", "@GBNewsOnline/live", "@FRANCE24/live", "@euronews/live", "@WION/live", "@BloombergTelevision/live"]
+            : Wanted.EndsWith("-locked") ? ["@NASA/live", "watch?v=2zKW4oyYVZM", "@DWNews/live"] : ["@aljazeeraenglish/live", "@DWNews/live", "watch?v=DPBh1fYecnc", "@LofiGirl/live", "watch?v=4xDzrJKXOOY", "@SkyNews/live"];
+        foreach (var page in pages)
         {
-            v.CoreWebView2.Navigate("https://www.youtube.com/" + page); Stream? s = null; for (var end = Ms + 12_000; Ms < end && s is not { Live: true, Told: > 1000 }; await Task.Delay(100)) s = await LiveNow(v);
+            v.CoreWebView2.Navigate("https://www.youtube.com/" + page); await Task.Delay(1500); Stream? s = null; for (var end = Ms + 10_000; Ms < end && s is not { Live: true, Told: > 1000 }; await Task.Delay(100)) s = await LiveNow(v);
             if (s is { Live: true } && fits(s)) s = await LivePlays(v, s.Ad ? 200_000 : 10_000) ?? s;
             Say($"     {page}: {(s is { Live: true } ? $"runs now, {s.Id}, {s.Told / 3600:0.0} h old, {(s.Ad ? "an ad shows" : $"viewers may seek: {s.MaySeek}, offset {s.Offset:0}")}" : "no live stream now")}"); if (s is { Live: true, Ad: false, Id: { } id } && fits(s)) return id;
         }
