@@ -15,6 +15,13 @@ public sealed class AppSettings
     /// </summary>
     public const int CurrentSchemaVersion = 5;
 
+    /// <summary>
+    /// Defaults in use because settings.json is there but could not be read. They would replace the
+    /// user's own, so <see cref="Services.SettingsService.Save"/> refuses them. Never stored: the
+    /// serializer reads public properties only.
+    /// </summary>
+    internal bool IsStandIn { get; init; }
+
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
     public string LastUrl { get; set; } = "https://www.youtube.com/";
 

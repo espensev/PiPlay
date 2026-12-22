@@ -1,5 +1,8 @@
+using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
+using System.Threading;
+using System.Windows;
 using PiPlay.Models;
 using PiPlay.Theme;
 
@@ -8,7 +11,7 @@ namespace PiPlay.Services;
 /// <summary>
 /// Loads/saves <see cref="AppSettings"/> with atomic writes and corruption recovery
 /// (spec 12.6, 26.4). Never loses settings to a partial write; a corrupt file is
-/// quarantined and defaults are used.
+/// quarantined and defaults are used. A file that cannot be read is left alone.
 /// </summary>
 public sealed class SettingsService
 {
@@ -19,49 +22,96 @@ public sealed class SettingsService
         WriteIndented = true,
     };
 
+    // What the user is told when a change did not reach the file.
+    internal const string NotWritten =
+        "PiPlay couldn't write settings.json to disk. Check folder permissions and try again.";
+    internal const string NotWrittenYet =
+        "PiPlay couldn't write settings.json to disk. Your changes stay for now, and PiPlay tries to " +
+        "save them again when you close it.";
+    internal const string NotSavedThisSession =
+        "PiPlay started without your settings, so it saves nothing until you restart it. " +
+        "Your profiles and settings are still in settings.json.";
+
+    // A virus scanner or a backup holds a file for a moment. At start nothing is on screen yet, so
+    // there is time to wait; a write runs behind a click.
+    internal TimeSpan StartPatience { get; init; } = TimeSpan.FromSeconds(2);
+    internal TimeSpan WritePatience { get; init; } = TimeSpan.FromMilliseconds(500);
+
     private readonly string _path;
 
     public SettingsService(string? path = null) => _path = path ?? AppPaths.SettingsFile;
 
-    public AppSettings Load()
+    /// <summary>
+    /// The settings to start with, or null when PiPlay should not start. Whether to go on without a
+    /// file that cannot be read is the user's decision.
+    /// </summary>
+    internal AppSettings? LoadForStart(Func<MessageBoxResult> ask)
     {
+        while (true)
+        {
+            var settings = Load(StartPatience);
+            if (!settings.IsStandIn) return settings;
+            switch (ask())
+            {
+                case MessageBoxResult.TryAgain: continue;
+                case MessageBoxResult.Continue: return settings;
+                default: return null;
+            }
+        }
+    }
+
+    /// <param name="patience">How long to keep trying a file that is there but does not open.</param>
+    public AppSettings Load(TimeSpan patience = default)
+    {
+        string json;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             CleanupOldCorruptFiles();
+            json = Patiently(() => File.ReadAllText(_path), patience);
+        }
+        catch (FileNotFoundException)
+        {
+            Log.Info("Settings file not found; starting with defaults.");
+            return Sanitize(new AppSettings());
+        }
+        catch (Exception ex)
+        {
+            // Nothing is known about what is in it, so it is neither moved aside nor written over.
+            Log.Error("Settings could not be read; using defaults that are not saved.", ex);
+            return StandIn();
+        }
 
-            if (!File.Exists(_path))
-            {
-                Log.Info("Settings file not found; starting with defaults.");
-                return Sanitize(new AppSettings());
-            }
-
-            var json = File.ReadAllText(_path);
+        try
+        {
             using var document = JsonDocument.Parse(json);
             // Migration seed (presence-based): a file saved before the theme model has no theme
             // block; derive one from the legacy player values so the effective look is unchanged.
             var seededTheme = HasThemeBlock(document.RootElement) ? null : SeedThemeFromLegacy(document.RootElement);
             var rawSchemaVersion = TryReadSchemaVersion(document.RootElement);
-            var settings = document.RootElement.Deserialize<AppSettings>(Options);
-            if (settings is null)
-            {
-                Log.Warn("Settings deserialized to null; quarantining and using defaults.");
-                Quarantine();
-                return Sanitize(new AppSettings());
-            }
-
+            var settings = document.RootElement.Deserialize<AppSettings>(Options)
+                ?? throw new JsonException("The settings are null.");
             return Sanitize(settings, seededTheme, rawSchemaVersion);
         }
         catch (Exception ex)
         {
-            Log.Error("Failed to load settings; quarantining and using defaults.", ex);
-            Quarantine();
-            return Sanitize(new AppSettings());
+            Log.Error("Settings are damaged; quarantining and using defaults.", ex);
+            // Not moved aside, the damaged file is still the only copy.
+            return Quarantine() ? Sanitize(new AppSettings()) : StandIn();
         }
     }
 
+    private static AppSettings StandIn() => Sanitize(new AppSettings { IsStandIn = true });
+
+    /// <summary>False when the settings did not reach the file.</summary>
     public bool Save(AppSettings settings)
     {
+        if (settings.IsStandIn)
+        {
+            Log.Info("Settings not saved: PiPlay started without the settings file.");
+            return false;
+        }
+
         try
         {
             Sanitize(settings);
@@ -79,9 +129,10 @@ public sealed class SettingsService
     /// <summary>
     /// Reset app state (spec 19): atomically replace settings.json with defaults and drop
     /// stale corrupt-quarantine files. Touches ONLY the settings-file path — never the WebView2
-    /// user-data folder or logs — so the user stays signed in to YouTube. Returns the defaults.
+    /// user-data folder or logs — so the user stays signed in to YouTube. Returns the defaults, or
+    /// null when they did not reach the file.
     /// </summary>
-    public AppSettings Reset()
+    public AppSettings? Reset()
     {
         var fresh = Sanitize(new AppSettings());
         try
@@ -104,6 +155,7 @@ public sealed class SettingsService
         catch (Exception ex)
         {
             Log.Error("Failed to reset app state.", ex);
+            return null;
         }
         return fresh;
     }
@@ -114,7 +166,9 @@ public sealed class SettingsService
     /// crash mid-write would leave settings.json half-written. The live file is always either the
     /// previous content or the new content — never absent or partial.
     /// </summary>
-    private void AtomicWrite(AppSettings settings)
+    private void AtomicWrite(AppSettings settings) => Patiently(() => WriteOnce(settings), WritePatience);
+
+    private bool WriteOnce(AppSettings settings)
     {
         var tmp = _path + ".tmp";
         using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
@@ -127,9 +181,26 @@ public sealed class SettingsService
             File.Replace(tmp, _path, destinationBackupFileName: null);
         else
             File.Move(tmp, _path);
+        return true;
     }
 
-    private void Quarantine()
+    /// <summary>Try again while another program has the file, until <paramref name="patience"/> runs out.</summary>
+    private static T Patiently<T>(Func<T> attempt, TimeSpan patience)
+    {
+        for (var clock = Stopwatch.StartNew(); ; Thread.Sleep(50))
+        {
+            try { return attempt(); }
+            catch (Exception ex) when (
+                ex is UnauthorizedAccessException or IOException and not FileNotFoundException &&
+                clock.Elapsed < patience)
+            {
+                // still held
+            }
+        }
+    }
+
+    /// <summary>False when the damaged file is still in place.</summary>
+    private bool Quarantine()
     {
         try
         {
@@ -139,10 +210,12 @@ public sealed class SettingsService
                 File.Move(_path, dest);
                 Log.Warn($"Quarantined corrupt settings to {Path.GetFileName(dest)}.");
             }
+            return true;
         }
         catch (Exception ex)
         {
             Log.Error("Failed to quarantine corrupt settings.", ex);
+            return false;
         }
     }
 

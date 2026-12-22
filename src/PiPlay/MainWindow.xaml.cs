@@ -1462,8 +1462,7 @@ public partial class MainWindow : Window
             if (choice is null) return;
             if (choice.UpdateInstead)
             {
-                if (active is not null && !UpdateProfilePage(active, normalizedUrl))
-                    WarnProfileNotWritten(dialogOwner);
+                if (active is not null && !UpdateProfilePage(active, normalizedUrl)) SayNotSaved(dialogOwner);
                 return;
             }
 
@@ -1472,7 +1471,7 @@ public partial class MainWindow : Window
             if (!StoreSavedProfile(choice.Name, normalizedUrl, profileTopmost, profileBounds,
                     choice.Color, choice.ColorPicked))
             {
-                WarnProfileNotWritten(dialogOwner);
+                SayNotSaved(dialogOwner);
             }
         }
         finally
@@ -1489,22 +1488,29 @@ public partial class MainWindow : Window
         if (fromPopout) StoreOpenPlayerWindow();
         var saved = ProfileService.CreateQuickSaveProfile(
             ProfileService.Find(_settings, name), name, url, topmost, color, bounds, colorPicked);
-        var previousProfiles = _settings.Profiles;
-        var previousActiveName = _settings.ActiveProfileName;
-        _settings.Profiles = previousProfiles.ToList();
-        ProfileService.Save(_settings, saved);
-        ProfileAccentService.SetActiveProfile(_settings, saved);
-        if (!_settingsService.Save(_settings))
+        return ChangeProfiles("Profile saved.", () =>
         {
-            _settings.Profiles = previousProfiles;
-            _settings.ActiveProfileName = previousActiveName;
-            return false;
-        }
-        // Without its window and pin the save holds none of them, and they go back where they came from.
-        if (fromPopout && topmost is not null) _popoutOrigin = _popoutOrigin.Adopt(saved);
+            ProfileService.Save(_settings, saved);
+            ProfileAccentService.SetActiveProfile(_settings, saved);
+            // Without its window and pin the save holds none of them, and they go back where they came from.
+            if (fromPopout && topmost is not null) _popoutOrigin = _popoutOrigin.Adopt(saved);
+        });
+    }
+
+    /// <summary>
+    /// Change the profiles and write them. False when settings.json cannot be written; then nothing has
+    /// changed, so a later save cannot bring back what the user was told is not saved.
+    /// </summary>
+    private bool ChangeProfiles(string done, Action change)
+    {
+        var (profiles, active, origin) = (_settings.Profiles, _settings.ActiveProfileName, _popoutOrigin);
+        _settings.Profiles = profiles.ToList();
+        change();
+        var written = _settingsService.Save(_settings);
+        if (written) Log.Info(done);
+        else (_settings.Profiles, _settings.ActiveProfileName, _popoutOrigin) = (profiles, active, origin);
         RefreshProfiles();
-        Log.Info("Profile saved.");
-        return true;
+        return written;
     }
 
     /// <summary>"Update instead": the profile keeps everything but the page it opens.</summary>
@@ -1521,24 +1527,19 @@ public partial class MainWindow : Window
             Topmost = current.Topmost,
             Bounds = current.Bounds,
         };
-        var previousProfiles = _settings.Profiles;
-        _settings.Profiles = previousProfiles.ToList();
-        ProfileService.Update(_settings, current.Name, updated);
-        if (!_settingsService.Save(_settings))
-        {
-            _settings.Profiles = previousProfiles;
-            return false;
-        }
-        RefreshProfiles();
-        Log.Info("Profile page updated.");
-        return true;
+        return ChangeProfiles("Profile page updated.",
+            () => ProfileService.Update(_settings, current.Name, updated));
     }
 
     // Tests answer the dialogs; the app shows them.
-    internal Action<Window> WarnProfileNotWritten { get; set; } = owner => Prompt.ShowInfo(owner, "Save profile",
-        "PiPlay couldn't write settings.json to disk. Check folder permissions and try again.");
+    internal Action<Window, string> WarnNotSaved { get; set; } = (owner, why) =>
+        Prompt.ShowInfo(owner, "Not saved", why);
     internal Func<Window, SaveProfileRequest, SaveProfileChoice?> AskSaveProfile { get; set; } = ProfileDialogs.AskSave;
     internal Func<Window, EditProfileRequest, EditProfileChoice?> AskEditProfile { get; set; } = ProfileDialogs.AskEdit;
+
+    private void SayNotSaved(Window asker, string why = SettingsService.NotWritten) => WarnNotSaved(
+        ReferenceEquals(asker, _player) ? asker : this,   // a Popout can close behind its own dialog
+        _settings.IsStandIn ? SettingsService.NotSavedThisSession : why);
 
     private void EditProfile(Profile original, Window dialogOwner)
     {
@@ -1558,44 +1559,45 @@ public partial class MainWindow : Window
         CancelQueuedAccentPreview();
         if (choice?.Edited is not { } updated)
         {
-            if (choice is not null) DeleteProfile(original);
+            var kept = choice is not null && !DeleteProfile(original);
             ApplyResolvedAccent();
+            if (kept) SayNotSaved(dialogOwner);
             return;   // deleted, or cancelled
         }
 
         // A rename that collides is a different situation from a quick-save over the same name, so
         // this says what happened, not what the user typed.
-        ApplyProfileEdit(original, updated, () => Prompt.AskConfirm(dialogOwner, "Replace profile?",
-            "A profile with this name already exists. Replace it?", "Replace"));
+        if (!ApplyProfileEdit(original, updated, () => Prompt.AskConfirm(dialogOwner, "Replace profile?",
+                "A profile with this name already exists. Replace it?", "Replace")))
+        {
+            SayNotSaved(dialogOwner);
+        }
     }
 
-    internal void ApplyProfileEdit(Profile original, Profile updated, Func<bool> mayReplace)
+    /// <summary>False when settings.json cannot be written; then nothing has changed.</summary>
+    internal bool ApplyProfileEdit(Profile original, Profile updated, Func<bool> mayReplace)
     {
-        var wasOwner = _popoutOrigin.Is(original.Name);
-        var outcome = ProfileService.Update(_settings, original.Name, updated);
-        if (outcome == ProfileUpdateOutcome.NameConflict)
-        {
-            if (!mayReplace())
-            {
-                ApplyResolvedAccent();
-                return;
-            }
-            // The profile being replaced is gone, even though its name lives on.
-            if (!wasOwner) ForgetPopoutOwner(updated.Name);
-            outcome = ProfileService.Update(_settings, original.Name, updated, overwrite: true);
-        }
-
-        if (outcome != ProfileUpdateOutcome.Updated)
+        var replaces = !string.Equals(original.Name, updated.Name, StringComparison.OrdinalIgnoreCase) &&
+            ProfileService.Find(_settings, updated.Name) is not null;
+        if (replaces && !mayReplace())
         {
             ApplyResolvedAccent();
-            return;   // NotFound is not reachable from a live selection
+            return true;
         }
 
-        ProfileAccentService.RenameActiveProfileIfMatches(_settings, original.Name, updated.Name);
-        if (wasOwner) _popoutOrigin = _popoutOrigin.Adopt(updated);
+        if (!ChangeProfiles("Profile edited.", () =>
+            {
+                var wasOwner = _popoutOrigin.Is(original.Name);
+                // The profile being replaced is gone, even though its name lives on.
+                if (replaces && !wasOwner) ForgetPopoutOwner(updated.Name);
+                ProfileService.Update(_settings, original.Name, updated, overwrite: replaces);
+                ProfileAccentService.RenameActiveProfileIfMatches(_settings, original.Name, updated.Name);
+                if (wasOwner) _popoutOrigin = _popoutOrigin.Adopt(updated);
+            }))
+        {
+            return false;
+        }
 
-        _settingsService.Save(_settings);
-        RefreshProfiles();
         // An edited address takes effect immediately for the active profile, through the same
         // navigation path selecting it uses; an open Popout keeps its playback.
         if (string.Equals(_settings.ActiveProfileName, updated.Name, StringComparison.OrdinalIgnoreCase) &&
@@ -1603,7 +1605,7 @@ public partial class MainWindow : Window
         {
             ApplyEditedProfileAddress(updated.Url);
         }
-        Log.Info("Profile edited.");
+        return true;
     }
 
     /// <summary>
@@ -1619,15 +1621,13 @@ public partial class MainWindow : Window
         NavigateInternal(url, playable ? target : null);
     }
 
-    internal void DeleteProfile(Profile profile)
+    /// <summary>False when settings.json cannot be written; then the profile stays.</summary>
+    internal bool DeleteProfile(Profile profile) => ChangeProfiles("Profile deleted.", () =>
     {
         ForgetPopoutOwner(profile.Name);
         ProfileService.Remove(_settings, profile.Name);
         ProfileAccentService.ClearActiveProfileIfMatches(_settings, profile.Name);
-        _settingsService.Save(_settings);
-        RefreshProfiles();
-        Log.Info("Profile deleted.");
-    }
+    });
 
     // --- Privacy actions: Settings window (spec 19) ---
 
@@ -1724,35 +1724,33 @@ public partial class MainWindow : Window
         {
             _settingsDialog = null;
         }
+        // Done keeps what was tried. A privacy action closes Settings too, and keeps none of it.
+        var done = accepted && dialog.RequestedAction == PrivacyAction.None;
         // A final pointer update can still be waiting for the 33 ms coalescing tick when the user
         // clicks Apply. Commit that latest visual value before clearing the preview session; the
         // persisted writer below remains the source of truth for accepted settings.
-        if (accepted) ApplyPendingAccentPreview();
+        if (done) ApplyPendingAccentPreview();
         CancelQueuedAccentPreview();
-        if (!accepted)
-        {
-            RevertAppearancePreview();
-            return;
-        }
-
-        if (dialog.RequestedAction == PrivacyAction.ResetAppState)
-        {
-            PerformResetAppState();
-            return;
-        }
-
-        if (dialog.AppearanceChanged)
-        {
-            ApplyPlayerPreferences(dialog.ThemeId, dialog.AccentColor, dialog.FadeDelayPreset,
-                dialog.FocusedPresentation,
-                dialog.ActiveOpacityOverride, dialog.IdleOpacityOverride, dialog.StripAutoHideOverride,
-                dialog.CornerStyle, dialog.AccentIntensity);
-        }
+        if (!done) RevertAppearancePreview();
+        if (!accepted) return;
 
         switch (dialog.RequestedAction)
         {
+            case PrivacyAction.ResetAppState:
+                PerformResetAppState();
+                break;
             case PrivacyAction.ClearBrowserData:
                 _ = PerformClearBrowserDataAsync();
+                break;
+            default:
+                if (dialog.AppearanceChanged &&
+                    !ApplyPlayerPreferences(dialog.ThemeId, dialog.AccentColor, dialog.FadeDelayPreset,
+                        dialog.FocusedPresentation,
+                        dialog.ActiveOpacityOverride, dialog.IdleOpacityOverride, dialog.StripAutoHideOverride,
+                        dialog.CornerStyle, dialog.AccentIntensity))
+                {
+                    SayNotSaved(owner, SettingsService.NotWrittenYet);
+                }
                 break;
         }
     }
@@ -1774,8 +1772,10 @@ public partial class MainWindow : Window
         _privacyActionInProgress = true;
         try
         {
-            ApplyResetState();
-            Prompt.ShowInfo(this, PrivacyService.ResetDoneTitle, PrivacyService.ResetDoneBody);
+            if (ApplyResetState())
+                Prompt.ShowInfo(this, PrivacyService.ResetDoneTitle, PrivacyService.ResetDoneBody);
+            else
+                Prompt.ShowInfo(this, PrivacyService.ResetActionLabel, PrivacyService.ResetFailed);
         }
         finally
         {
@@ -1787,10 +1787,12 @@ public partial class MainWindow : Window
     /// Apply a reset to the live UI: defaults to settings.json, empty profile list, pin off.
     /// References no Browser/WebView2 member and queues no navigation, so the user stays signed in.
     /// Internal so a headless WPF test can prove it runs with a null CoreWebView2.
+    /// False when settings.json cannot be written; then nothing is reset.
     /// </summary>
-    internal void ApplyResetState()
+    internal bool ApplyResetState()
     {
-        _settings = _settingsService.Reset();
+        if (_settingsService.Reset() is not { } fresh) return false;
+        _settings = fresh;
         ApplyTopmost(false);
         ApplyAuto(false);
         ApplyThemeResources();
@@ -1800,9 +1802,11 @@ public partial class MainWindow : Window
         ApplyOpenPlayerAppearance();
         UpdateAutoDetector();   // Auto is off after reset → stop the detector
         RefreshProfiles();
+        return true;
     }
 
-    internal void ApplyPlayerPreferences(string themeId, string accentColor, string fadeDelayPreset,
+    /// <summary>False when the preferences are in use but could not be written.</summary>
+    internal bool ApplyPlayerPreferences(string themeId, string accentColor, string fadeDelayPreset,
         bool focusedPresentation,
         double? activeOpacityOverride, double? idleOpacityOverride, bool? stripAutoHideOverride,
         string cornerStyle = ThemeCatalog.DefaultCornerStyle,
@@ -1825,7 +1829,7 @@ public partial class MainWindow : Window
         // Apply the open player's complete appearance once. Calling ApplyResolvedAccent above would
         // also send an accent-only player update, duplicating this accepted-Settings repaint.
         ApplyOpenPlayerAppearance();
-        _settingsService.Save(_settings);
+        return _settingsService.Save(_settings);
     }
 
     private string EffectiveAccentColor =>
