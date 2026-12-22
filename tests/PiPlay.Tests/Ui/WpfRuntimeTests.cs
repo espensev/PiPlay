@@ -1987,9 +1987,6 @@ public class WpfRuntimeTests : IDisposable
 
     // --- Expand / restore affordance ---
 
-    private const string GlyphMaximize = "";
-    private const string GlyphRestore = "";
-
     private static void ClickExpand(PlayerWindow w) =>
         ((Button)w.FindName("ExpandButton")!).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
 
@@ -1999,17 +1996,17 @@ public class WpfRuntimeTests : IDisposable
         {
             // Normal mode deliberately: the native button must serve BOTH presentations.
             var w = NewPlayer();
-            Assert.Equal(GlyphMaximize, w.ExpandGlyphForTests);
+            Assert.Same(w.FindResource("IconExpand"), w.ExpandIconForTests);
             Assert.Equal("Expand popout", w.ExpandToolTipForTests);
 
             ClickExpand(w);
             Assert.Equal(WindowState.Maximized, w.WindowState);
-            Assert.Equal(GlyphRestore, w.ExpandGlyphForTests);
+            Assert.Same(w.FindResource("IconRestore"), w.ExpandIconForTests);
             Assert.Equal("Restore popout", w.ExpandToolTipForTests);
 
             ClickExpand(w);
             Assert.Equal(WindowState.Normal, w.WindowState);
-            Assert.Equal(GlyphMaximize, w.ExpandGlyphForTests);
+            Assert.Same(w.FindResource("IconExpand"), w.ExpandIconForTests);
             Assert.Equal("Expand popout", w.ExpandToolTipForTests);
         });
 
@@ -2039,7 +2036,7 @@ public class WpfRuntimeTests : IDisposable
         ClickExpand(w);
         Assert.True(w.HandleEscapeForTests());
         Assert.Equal(WindowState.Normal, w.WindowState);
-        Assert.Equal(GlyphMaximize, w.ExpandGlyphForTests);
+        Assert.Same(w.FindResource("IconExpand"), w.ExpandIconForTests);
     });
 
     [Fact]

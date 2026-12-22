@@ -7,8 +7,12 @@
 - In Settings, trying another theme and coming back keeps your corners, hide delay, top-bar choice and opacity. Switching used to reset them.
 - A selected card stays readable when the accent is a very pale color of your own.
 - The hide delay can be set while Focused is chosen. It times the Focused view's buttons, but Settings had it greyed out.
-- The Focused overlay shows its controls again. YouTube blocked the way PiPlay added them, so a Focused Popout kept the top bar and offered neither Save as profile nor Settings.
-- Focused overlay controls no longer run off the edge or cover each other in the smallest Popout. Close was cut off there, and Play covered the seek bar.
+- Bringing a video back no longer seeks while YouTube shows an ad; after a pre-roll ad, the video starts from its beginning.
+- The Popout title no longer starts with YouTube's unread notification count.
+- Focused view works again. YouTube blocked the way PiPlay added its controls, so a Focused Popout kept the top bar.
+- Focused view now adds only the video title and one row of window buttons: Save as profile, Settings, Standard view, Pin, Expand and Close. Play, seek, volume, captions and next are YouTube's own.
+- The Popout top bar has Save as profile and Settings again, with new icons. A narrow Popout drops them, then the Fade eye, to keep the title readable.
+- The Popout title ends in an ellipsis when it is too long, and hovering the top bar shows all of it.
 - Save, Done and the other colored buttons have readable labels. The text was near-white on a light color.
 - A main button that cannot be used yet keeps a readable label instead of fading out.
 - Text in the address box and in dialog fields starts one theme padding from the edge. It was two.
