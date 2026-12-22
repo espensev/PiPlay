@@ -3,8 +3,10 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using PiPlay.Controls;
 using PiPlay.Models;
+using PiPlay.Theme;
 
 namespace PiPlay.Tests;
 
@@ -35,7 +37,7 @@ public class ProfileHeaderTests
         var main = Window(null, profile);
         var button = Named<Button>(main, "ProfilesButton");
         var text = Named<TextBlock>(main, "ProfilesButtonText");
-        var rail = Named<Border>(main, "ProfilesButtonRail");
+        var rail = Named<FrameworkElement>(main, "ProfilesButtonRail");
 
         Assert.Equal("Profiles", text.Text);
         Assert.Equal("Profiles. None active", AutomationProperties.GetName(button));
@@ -51,6 +53,39 @@ public class ProfileHeaderTests
         main.OpenProfile(null);
         Assert.Equal("Profiles", text.Text);
     });
+
+    [Theory]
+    [InlineData("sharp-dark", "theme", true)]
+    [InlineData("minimal", "theme", true)]
+    [InlineData("soft-glass", "theme", true)]
+    [InlineData("soft-glass", "square", false)]
+    public void The_buttons_rail_is_a_bar_with_capped_ends_and_never_a_lens(string themeId, string corners, bool capped) =>
+        StaTestThread.Invoke(() =>
+        {
+            try
+            {
+                ThemeResourceApplier.Apply(Application.Current.Resources,
+                    new ThemeSettings { ThemeId = themeId, CornerStyle = corners });
+                var main = Window("Lo-fi mixes", new Profile { Name = "Lo-fi mixes", Url = Watch(FirstId) });
+                ThemeResourceApplier.Apply(Application.Current.Resources,
+                    new ThemeSettings { ThemeId = themeId, CornerStyle = corners });
+                var button = Named<Button>(main, "ProfilesButton");
+                button.Measure(new Size(204, 52));
+                button.Arrange(new Rect(0, 0, 204, 52));
+                var rail = Named<FrameworkElement>(main, "ProfilesButtonRail");
+                bool Paints(double x, double y) => VisualTreeHelper.HitTest(rail, new Point(x, y)) is not null;
+
+                Assert.Equal((4, 16), (rail.ActualWidth, rail.ActualHeight));
+                // Full width as soon as the caps end, 2 DIP in from either end.
+                foreach (var y in new[] { 2.5, 8, 13.5 })
+                    Assert.True(Paints(0.1, y) && Paints(3.9, y), $"The rail narrows {y} DIP down.");
+                Assert.Equal(!capped, Paints(0.1, 0.1));
+            }
+            finally
+            {
+                ThemeResourceApplier.Apply(Application.Current.Resources, new ThemeSettings());
+            }
+        });
 
     [Theory]
     [InlineData(null)]

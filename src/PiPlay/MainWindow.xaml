@@ -165,8 +165,11 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
-              <Border x:Name="ProfilesButtonRail" Width="4" Height="16" Margin="0,0,8,0"
-                      Background="{DynamicResource AccentPrimary}" CornerRadius="{DynamicResource RadiusSwatch}" />
+              <!-- A rectangle, not a Border, for the reason given at the Popout's rail (PlayerWindow.xaml). -->
+              <Rectangle x:Name="ProfilesButtonRail" Width="4" Height="16" Margin="0,0,8,0"
+                         Fill="{DynamicResource AccentPrimary}"
+                         Tag="{DynamicResource RadiusScrollbarThumb}" RadiusY="2"
+                         RadiusX="{Binding Tag.TopLeft, RelativeSource={RelativeSource Self}}" />
               <TextBlock x:Name="ProfilesButtonText" Grid.Column="1" TextTrimming="CharacterEllipsis"
                          VerticalAlignment="Center" />
               <controls:LineIcon Grid.Column="2" Size="14" Margin="8,0,0,0"
