@@ -217,7 +217,7 @@
   </Style>
 
   <!-- Toolbar chrome that carries the app accent (accent reach).
-       Only the FUNCTIONAL toolbar row uses this - Back/Reload/Home and the profile actions. The caption
+       Only the FUNCTIONAL toolbar row uses this - Back/Reload/Home and the profile star. The caption
        row (Settings/Minimize/Maximize/Close) deliberately stays neutral on plain IconButton: the accent
        shell-tint wash already sits BEHIND the caption row, so accenting those glyphs too would put
        accent on accent-tint and is exactly where contrast dies. Close additionally keeps its red hover.
@@ -515,7 +515,7 @@
 
   <Style TargetType="Slider" BasedOn="{StaticResource DarkSlider}" />
 
-  <!-- Dark checkbox (e.g. Prompt.EditProfile "Profile color" toggle). -->
+  <!-- Dark checkbox (e.g. "Remember this Popout's window and pin"). -->
   <Style TargetType="CheckBox" x:Key="DarkCheckBox">
     <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
     <Setter Property="Background" Value="{DynamicResource SurfaceRaised}" />
