@@ -37,6 +37,12 @@ internal static class LiveWindow
         return window;
     }
 
+    /// <summary>A popup gets a window of its own each time it opens. This keeps it off the screen too.</summary>
+    public static void CloakPopup(UIElement content) => PresentationSource.AddSourceChangedHandler(content, (_, e) =>
+    {
+        if (e.NewSource is HwndSource popup) Cloak(popup.Handle);
+    });
+
     private static void Cloak(IntPtr handle)
     {
         var on = 1;
