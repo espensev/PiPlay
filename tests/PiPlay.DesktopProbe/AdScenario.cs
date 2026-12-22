@@ -75,7 +75,8 @@ internal static partial class Program
     const string VideoPlays = "(()=>{const p=document.querySelector('#movie_player'),v=p&&p.querySelector('video');return !!v&&!v.paused&&v.currentTime>1&&!p.classList.contains('ad-showing')})()";
 
     /// <summary>Whether an ad comes is YouTube's choice. Songs and much watched videos have the best chance.</summary>
-    static async Task RealAdScenario()
+    /// <param name="start">The seconds that the address names, or 0 for an address without a time.</param>
+    static async Task RealAdScenario(int start = 0)
     {
         var browser = Named<WebView2>("Browser"); var popOut = Named<Button>("PopOutButton");
         Check("the browser starts", await Until(() => browser.CoreWebView2 is not null, 15_000)); var core = browser.CoreWebView2; core.IsMuted = true;
@@ -85,14 +86,15 @@ internal static partial class Program
         Random.Shared.Shuffle(addresses);   // another run meets another ad
         foreach (var address in addresses)
         {
-            core.Navigate("https://" + address); await Task.Delay(2500);
+            core.Navigate("https://" + address + (start > 0 ? $"&t={start}s" : "")); await Task.Delay(2500);
             if (!await JsUntil(browser, AdPlays, 8_000)) { Say($"     no ad at {address}: {await SayNow(browser)}"); continue; }
             await Js(browser, MoveRecorder); var zero = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             var before = await Now(browser); Say($"     a real ad at {address}: {await SayNow(browser)}"); await Click(popOut);
             if (!await Until(() => Player is { IsLoaded: true }, 15_000)) { Check("the Popout opens during an ad", false, Dialog()?.Title); return; }
-            Check("the ad's time is not the video's", SecondsIn(Player!.CurrentLiveUrl) is null or 0, Player.CurrentLiveUrl); await Mute(); var popout = PageOf(Player);
+            Check("the Popout starts where the video does, not at the ad's time", (SecondsIn(Player!.CurrentLiveUrl) ?? 0) == start, Player.CurrentLiveUrl); await Mute(); var popout = PageOf(Player);
             if (!await JsUntil(popout, VideoPlays, 60_000) || !await Seek(popout, 90)) { Say("     the Popout itself kept showing ads"); Player?.Close(); await Until(() => Player is null, 8_000); continue; }
-            await Task.Delay(1200); Player!.Close(); await Until(() => Player is null, 8_000); await Task.Delay(700); var back = await Now(browser);
+            await Until(() => Player?.ReturnSecondsForTests >= 90, 15_000);   // PiPlay reads the page once it has finished loading
+            Player!.Close(); await Until(() => Player is null, 8_000); await Task.Delay(700); var back = await Now(browser);
             Check("back in the main window the ad is still there, where it was", back is { Ad: true, Paused: false } && back.Value.At >= before!.Value.At - 1, await SayNow(browser));
             if (await JsUntil(browser, AdIsOver, 60_000))
             {

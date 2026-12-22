@@ -17,13 +17,14 @@ Runs the real app, with the real browser on live YouTube, on a desktop that is n
 | `race` | The Source stays silent when the Popout opens before the first frame, by a quick press and by Auto, and when its video starts again; it plays with sound after every way back. A page that does not stop its video |
 | `start` | With Auto on, PiPlay pops the last video out as it starts (review L-66) |
 | `position` | A video never gets the time of the one before it: a recommendation, **Next** and a Short in the Popout, a quick return, a quick press and Auto. The first pause in the Popout holds |
-| `ad` | A video that comes back while the Source shows an ad: the ad is left alone, the position follows it. With a mark set by the probe, then with a real ad when one comes. `real-ad` runs that last part alone, on up to five pages, and logs the place that the player tells for the video during the ad |
+| `ad` | A video that comes back while the Source shows an ad: the ad is left alone, the position follows it. With a mark set by the probe, then with a real ad when one comes. `real-ad` runs that last part alone, on up to five pages, and logs the place that the player tells for the video during the ad. `real-ad-60` does so with videos that start at 60 seconds |
+| `begin` | The first moments of up to 18 page loads: PiPlay's own scripts read and set the time every millisecond. They read no other time than the video's start, and the first time that is taken holds |
 | `picked` | Another video is picked and popped out or closed at once, a pause before PiPlay's first look, YouTube Music with its player page closed, a player that gives another name than the address, and a clip |
 | `small` | The Focused view's buttons in the smallest Popout with large text, and the line that says why a profile did not pop out |
 | `locked-retry`, `locked-continue`, `locked-cancel` | PiPlay starts while another program has `settings.json`: the question, each answer to it, a second launch meanwhile, and what is left in the file |
 | `changed` | Another program edits `settings.json` while a pinned Popout lies over the main window: the message comes once and in front, and the edited file stays |
 
-Most take 20 to 45 seconds; `race`, `position`, `ad` and `picked` take up to 90. The exit code is the number of failed checks. A line `NOT TESTED` names a check that YouTube gave no occasion for. Pictures and `log.txt` land in `-Out`.
+Most take 20 to 45 seconds; `race`, `position`, `ad` and `picked` take up to 90, `begin` 200. The exit code is the number of failed checks. A line `NOT TESTED` names a check that YouTube gave no occasion for. Pictures and `log.txt` land in `-Out`.
 
 ## Limits
 
