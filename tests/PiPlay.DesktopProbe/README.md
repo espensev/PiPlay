@@ -18,7 +18,7 @@ Runs the real app, with the real browser on live YouTube, on a desktop that is n
 | `start` | With Auto on, PiPlay pops the last video out as it starts (review L-66) |
 | `position` | A video never gets the time of the one before it: a recommendation, **Next** and a Short in the Popout, a quick return, a quick press and Auto. The first pause in the Popout holds |
 | `ad` | A video that comes back while the Source shows an ad: the ad is left alone, the position follows it. With a mark set by the probe, then with a real ad on YouTube Music when one comes |
-| `picked` | Another video is picked and popped out or closed at once, a pause before PiPlay's first look, YouTube Music with its player page closed, a player that gives another name than the address |
+| `picked` | Another video is picked and popped out or closed at once, a pause before PiPlay's first look, YouTube Music with its player page closed, a player that gives another name than the address, and a clip |
 | `small` | The Focused view's buttons in the smallest Popout with large text, and the line that says why a profile did not pop out |
 | `locked-retry`, `locked-continue`, `locked-cancel` | PiPlay starts while another program has `settings.json`: the question, each answer to it, a second launch meanwhile, and what is left in the file |
 | `changed` | Another program edits `settings.json` while a pinned Popout lies over the main window: the message comes once and in front, and the edited file stays |

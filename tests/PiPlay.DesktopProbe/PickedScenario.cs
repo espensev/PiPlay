@@ -70,5 +70,21 @@ internal static partial class Program
             var opened = await Until(() => Player is { IsLoaded: true }, 20_000); await Mute();
             Check("Auto still opens a video whose player gives it another name", opened && clock.ElapsedMilliseconds > 9_000, $"after {clock.ElapsedMilliseconds} ms: {Player?.CurrentLiveUrl}"); await Closed();
         }
+
+        // 6. A clip: only its player names the video.
+        if (auto.IsChecked == true) await Click(auto);
+        core.Navigate("https://www.youtube.com/clip/UgytZKpehg-hEMBSn3F4AaABCQ"); await Task.Delay(2500);
+        if (await JsUntil(browser, "(()=>{const v=document.querySelector('#movie_player video');return location.pathname.startsWith('/clip/')&&!!v&&!v.paused&&v.currentTime>29.5&&!document.querySelector('#movie_player.ad-showing')})()", 30_000))
+        {
+            var there = await Now(browser); Check("on a clip, Pop out video is on", popOut.IsEnabled, popOut.ToolTip); await Click(popOut); await Until(() => Player is { IsLoaded: true }, 12_000);
+            Check("a clip's whole video is popped out, where the clip is", VideoIn(Player?.CurrentLiveUrl) == there?.Id && SecondsIn(Player?.CurrentLiveUrl) is >= 29 and < 45, $"{Player?.CurrentLiveUrl ?? Dialog()?.Title}; the clip: {there}");
+            if (Player is not null)
+            {
+                await Mute(); var page = PageOf(Player); await JsUntil(page, Plays, 20_000);
+                if (await Seek(page, 200) && await Until(() => Player?.ReturnSecondsForTests >= 200, 15_000)) { await Closed(); await Task.Delay(500); Check("closing it shows that video in the main window, at the Popout's position", await PlaysHere(there!.Value.Id!) && await Until(() => VideoIn(core.Source) == there.Value.Id, 5_000) && await Now(browser) is { } back && (back.Ad || back.At is > 199 and < 215), $"{core.Source}; {await SayNow(browser)}"); }
+                await Closed();
+            }
+        }
+        else Say("NOT TESTED  a clip: it did not play");
     }
 }
