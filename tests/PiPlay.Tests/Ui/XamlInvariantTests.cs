@@ -897,6 +897,33 @@ public class XamlInvariantTests
         Assert.Equal("{DynamicResource OnDanger}", hoverForeground.Attribute("Value")?.Value);
     }
 
+    [Fact]
+    public void Settings_tabs_and_cards_show_keyboard_focus_apart_from_selection()
+    {
+        // Review 2026-11-29 §4 row A4: a focus ring painted like the selection is invisible on the selection.
+        var styles = XamlTestFiles.Load("SettingsWindow.xaml").Descendants(XamlTestFiles.Pres + "Style")
+            .Where(e => e.Attribute(XamlTestFiles.X + "Key")?.Value is "SettingsTab" or "PictureCard")
+            .ToList();
+        Assert.Equal(2, styles.Count);
+
+        foreach (var style in styles)
+        {
+            (string? Target, string? Brush) BorderOf(string triggerProperty)
+            {
+                var setter = style.Descendants()
+                    .Where(e => e.Name.LocalName == "Trigger" && (string?)e.Attribute("Property") == triggerProperty)
+                    .SelectMany(t => t.Elements(XamlTestFiles.Pres + "Setter"))
+                    .Single(s => s.Attribute("Property")?.Value == "BorderBrush");
+                return (setter.Attribute("TargetName")?.Value, setter.Attribute("Value")?.Value);
+            }
+
+            var selected = BorderOf("IsChecked");
+            var focused = BorderOf("IsKeyboardFocused");
+            Assert.NotEqual(selected.Brush, focused.Brush);
+            Assert.Equal("{DynamicResource TextPrimary}", focused.Brush);
+        }
+    }
+
     [Theory]
     [InlineData("AccentAmberColor")]
     public void Customization_accents_are_readable_as_active_glyphs_on_hover_surface(string accent)

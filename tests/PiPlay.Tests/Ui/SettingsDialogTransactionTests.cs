@@ -168,6 +168,31 @@ public class SettingsDialogTransactionTests : IDisposable
         });
 
     [Fact]
+    public void Trying_another_theme_leaves_inherited_values_inherited_and_carries_a_chosen_accent_back() =>
+        StaTestThread.Invoke(() =>
+        {
+            new SettingsService().Save(new AppSettings { Theme = new ThemeSettings { ThemeId = "sharp-dark" } });
+            var w = new MainWindow();
+            new System.Windows.Interop.WindowInteropHelper(w).EnsureHandle();
+
+            OpenSettingsHidden(w, dialog =>
+            {
+                ((ToggleButton)dialog.FindName("ThemeSoftGlassPreset")!).IsChecked = true;
+                ((AccentColorPicker)dialog.FindName("AccentPicker")!).SelectedColor = "#2DB57F";
+                ((ToggleButton)dialog.FindName("ThemeSharpDarkPreset")!).IsChecked = true;
+                ((Button)dialog.FindName("DoneButton")!).RaiseEvent(
+                    new RoutedEventArgs(ButtonBase.ClickEvent));
+            });
+
+            var saved = new SettingsService().Load().Theme;
+            Assert.Null(saved.StripAutoHide);
+            Assert.Null(saved.ActiveWindowOpacity);
+            Assert.Null(saved.IdleWindowOpacity);
+            // A color chosen by hand belongs to the user, not to the theme it was chosen on.
+            Assert.Equal("#2DB57F", saved.AccentColor);
+        });
+
+    [Fact]
     public void AccentIntensity_slider_movement_previews_once_per_change_and_never_writes_settings() =>
         StaTestThread.Invoke(() =>
         {
