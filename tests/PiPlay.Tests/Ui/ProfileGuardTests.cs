@@ -195,6 +195,24 @@ public class ProfileGuardTests
     });
 
     [Fact]
+    public void A_save_with_the_Popouts_window_takes_the_Popout_over() => StaTestThread.Invoke(() =>
+    {
+        var stage = new Stage(Home);
+        stage.PopOut(Watch(SecondId));
+        stage.Main.AskSaveProfile = (_, _) => Save("Second", remember: true);
+        UiInput.Click(stage.Find<Button>("SaveProfileButton"));
+        Assert.Equal(80, stage.Settings.Profiles[1].Bounds!.X);
+
+        _ = new System.Windows.Interop.WindowInteropHelper(stage.Player!).EnsureHandle();
+        var last = WindowPlacementService.TryCapture(stage.Player!)!;   // it closes somewhere else
+        stage.Main.Close();
+
+        var kept = stage.Settings.Profiles[1].Bounds!;
+        Assert.Equal((last.X, last.Y, last.Width, last.Height), (kept.X, kept.Y, kept.Width, kept.Height));
+        Assert.Equal(80, stage.Settings.Player.Placement!.X);   // the default window keeps the place it had
+    });
+
+    [Fact]
     public void Update_instead_is_offered_only_when_the_active_profile_holds_another_page() =>
         StaTestThread.Invoke(() =>
         {

@@ -17,7 +17,11 @@ public class LateSeekTests
         public int? At = 0;
         public bool Readable = true;
         public bool TakesTime = true;
+        public long Now;
+        public LateSeek Late;
         public List<(int? Seconds, double? Rate)> Asked { get; } = [];
+
+        public Page() => Late = new(A, seconds: 200, playbackRate: 1.5) { Clock = () => Now };
 
         public PlayerState? State => !Readable ? null : new(At, Paused: false, Duration: 635, Volume: 1, Muted: false, PlaybackRate: 1)
         {
@@ -25,24 +29,29 @@ public class LateSeekTests
             VideoId = InPlayer,
         };
 
-        public Task<bool> Look(LateSeek late) => late.TryFinishAsync(Address, () => Task.FromResult(State), (seconds, rate) =>
+        /// <summary>PiPlay looks four times a second.</summary>
+        public Task<bool> Look(int afterMs = 250)
+        {
+            Now += afterMs;
+            return Late.TryFinishAsync(Address, () => Task.FromResult(State), Retime);
+        }
+
+        private Task<bool> Retime(int? seconds, double? rate)
         {
             Asked.Add((seconds, rate));
             return Task.FromResult(TakesTime);
-        });
+        }
     }
-
-    private static readonly LateSeek Late = new(A, Seconds: 200, PlaybackRate: 1.5);
 
     [Fact]
     public async Task It_waits_until_the_page_takes_the_position_and_is_done_then()
     {
         var page = new Page { TakesTime = false };   // the page's own guard: an ad is showing
-        Assert.False(await page.Look(Late));
-        Assert.False(await page.Look(Late));
+        Assert.False(await page.Look());
+        Assert.False(await page.Look());
 
         page.TakesTime = true;
-        Assert.True(await page.Look(Late));
+        Assert.True(await page.Look());
 
         Assert.Equal((200, 1.5), page.Asked[^1]);
     }
@@ -56,7 +65,7 @@ public class LateSeekTests
     {
         var page = new Page { Address = address };
 
-        Assert.True(await page.Look(Late));
+        Assert.True(await page.Look());
 
         Assert.Empty(page.Asked);
     }
@@ -65,12 +74,13 @@ public class LateSeekTests
     public async Task It_leaves_the_video_before_alone()
     {
         // Back on A by address, while the player still goes on with B.
-        var page = new Page { InPlayer = B };
-        Assert.False(await page.Look(Late));
+        var page = new Page { InPlayer = B, At = 400 };
+        Assert.False(await page.Look());
         Assert.Empty(page.Asked);
 
-        page.InPlayer = A;
-        Assert.True(await page.Look(Late));
+        (page.InPlayer, page.At) = (A, 0);
+        Assert.True(await page.Look());
+        Assert.Equal((200, 1.5), Assert.Single(page.Asked));   // where B stood says nothing about A
     }
 
     [Fact]
@@ -78,7 +88,7 @@ public class LateSeekTests
     {
         var page = new Page { Readable = false };
 
-        Assert.False(await page.Look(Late));
+        Assert.False(await page.Look());
 
         Assert.Empty(page.Asked);
     }
@@ -93,9 +103,68 @@ public class LateSeekTests
     {
         var page = new Page { At = at };
 
-        Assert.True(await page.Look(Late));
+        Assert.True(await page.Look());
 
         Assert.Equal((seeksTo, 1.5), Assert.Single(page.Asked));
+    }
+
+    [Theory]
+    [InlineData(900)]
+    [InlineData(3)]
+    public async Task A_time_that_someone_picks_meanwhile_counts(int picked)
+    {
+        // Someone clicks a time in a comment or a chapter while the ad still runs.
+        var page = new Page { At = 60, TakesTime = false };
+        Assert.False(await page.Look());
+
+        page.At = picked;
+        Assert.False(await page.Look());
+        page.TakesTime = true;
+        Assert.True(await page.Look());
+
+        Assert.Equal((null, 1.5), page.Asked[^1]);   // the speed still belongs to the video
+    }
+
+    [Fact]
+    public async Task A_time_picked_just_as_the_ad_ends_counts()
+    {
+        var page = new Page { At = 60, TakesTime = false };
+        Assert.False(await page.Look());
+
+        (page.At, page.TakesTime) = (900, true);
+        Assert.True(await page.Look());
+
+        Assert.Equal((null, 1.5), page.Asked[^1]);
+    }
+
+    [Theory]
+    [InlineData(250, 62)]
+    [InlineData(4000, 70)]   // the page was busy, and the video played on at twice the speed
+    public async Task Playing_on_is_no_choice(int afterMs, int at)
+    {
+        var page = new Page { At = 60, TakesTime = false };
+        Assert.False(await page.Look());
+
+        (page.At, page.TakesTime) = (at, true);
+        Assert.True(await page.Look(afterMs));
+
+        Assert.Equal((200, 1.5), page.Asked[^1]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_reload_is_no_choice(bool hasPlayer)
+    {
+        var page = new Page { At = 60, TakesTime = false };
+        Assert.False(await page.Look());
+
+        (page.Readable, page.At) = (hasPlayer, null);   // no player yet, or one that has loaded nothing
+        Assert.False(await page.Look());
+        (page.Readable, page.At, page.TakesTime) = (true, 0, true);
+        Assert.True(await page.Look());
+
+        Assert.Equal((200, 1.5), page.Asked[^1]);
     }
 
     [Fact]
@@ -103,11 +172,24 @@ public class LateSeekTests
     {
         var page = new Page { At = 0 };
 
-        var state = Late.Correct(page.State)!;
+        var state = page.Late.Correct(page.State)!;
 
         Assert.Equal((200, 1.5), (state.CurrentTime, state.PlaybackRate));
         Assert.Equal((page.State!.Volume, page.State.DocumentUrl, page.State.VideoId), (state.Volume, state.DocumentUrl, state.VideoId));
-        Assert.Equal((0, 1), (new LateSeek(A, null, null).Correct(page.State)!.CurrentTime, new LateSeek(A, null, null).Correct(page.State)!.PlaybackRate));
+        var nothing = new LateSeek(A, null, null).Correct(page.State)!;
+        Assert.Equal((0, 1), (nothing.CurrentTime, nothing.PlaybackRate));
+    }
+
+    [Fact]
+    public async Task A_new_Popout_starts_at_the_time_that_someone_picked_meanwhile()
+    {
+        var page = new Page { At = 60, TakesTime = false };
+        Assert.False(await page.Look());
+
+        page.At = 900;   // and Pop out video at once, before PiPlay's next look
+        var state = page.Late.Correct(page.State)!;
+
+        Assert.Equal((900, 1.5), (state.CurrentTime, state.PlaybackRate));
     }
 
     [Fact]
@@ -115,7 +197,7 @@ public class LateSeekTests
     {
         var page = new Page { Address = $"https://www.youtube.com/watch?v={B}", InPlayer = B, At = 7 };
 
-        Assert.Equal(page.State, Late.Correct(page.State));
-        Assert.Null(Late.Correct(null));
+        Assert.Equal(page.State, page.Late.Correct(page.State));
+        Assert.Null(page.Late.Correct(null));
     }
 }

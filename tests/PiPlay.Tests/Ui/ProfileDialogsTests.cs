@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using PiPlay.Controls;
 using PiPlay.Models;
@@ -256,6 +257,41 @@ public class ProfileDialogsTests
         var footer = Dialogs.All<ButtonBase>(save).ToList();
         Assert.True(footer.IndexOf(Dialogs.Button(save, "Update \u201COther\u201D instead"))
             < footer.IndexOf(Dialogs.Button(save, "Save")), "Update is drawn left of Save");
+    });
+
+    // A key raised on the box ends at the window. WPF's input system also offers it to the default button.
+    private static void Enter(Window dialog, string box)
+    {
+        var target = Dialogs.Box(dialog, box);
+        var content = (UIElement)dialog.Content;
+        dialog.Content = null;
+        using var source = UiInput.Hidden(content);
+        InputManager.Current.ProcessInput(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.Enter)
+        {
+            RoutedEvent = Keyboard.KeyDownEvent, Source = target,
+        });
+    }
+
+    [Fact]
+    public void Enter_saves_a_new_profile() => StaTestThread.Invoke(() =>
+    {
+        var (dialog, choice) = ProfileDialogs.BuildSave(null, Dialogs.SaveRequest(Video, updatable: "Other"));
+
+        Enter(dialog, "Profile name");
+
+        Assert.Equal(new SaveProfileChoice(false, "Slowdown 24/7", "#2CAECF", false, false), choice());
+    });
+
+    [Theory]
+    [InlineData("Profile name")]
+    [InlineData("Profile address")]
+    public void Enter_saves_an_edited_profile(string box) => StaTestThread.Invoke(() =>
+    {
+        var (dialog, choice) = ProfileDialogs.BuildEdit(null, Dialogs.EditRequest(new Profile { Name = "A", Url = Video }));
+
+        Enter(dialog, box);
+
+        Assert.Equal("A", choice()?.Edited?.Name);
     });
 
     [Theory]

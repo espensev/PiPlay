@@ -184,6 +184,38 @@ public class MainWindowLifecycleTests : IDisposable
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Opening_a_profile_or_none_leaves_the_Source_pin_alone(bool pinned)
+    {
+        StaTestThread.Invoke(() =>
+        {
+            var profile = new Profile
+            {
+                Name = "Pinned the other way",
+                Url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                Topmost = !pinned,
+            };
+            var window = new MainWindow(new AppSettings
+            {
+                MainWindow = new WindowSettings { Topmost = pinned },
+                Player = new PlayerSettings { Topmost = !pinned },   // the Popout's pin without a profile
+                Profiles = { profile },
+            });
+            var pin = (ToggleButton)window.FindName("PinToggle")!;
+
+            foreach (var opened in new[] { profile, null })
+            {
+                window.OpenProfile(opened);
+
+                Assert.Equal(pinned, window.Topmost);
+                Assert.Equal(pinned, pin.IsChecked);
+                Assert.Equal(pinned, window.SavedSourceTopmostForTests);
+            }
+        });
+    }
+
     [Fact]
     public void Startup_profile_load_leaves_the_Source_pin_on_the_window_setting()
     {

@@ -15,6 +15,8 @@ public sealed class WebViewEnvironmentService
 
     public CoreWebView2Environment? Environment => _environment;
 
+    internal CoreWebView2Environment? EnvironmentForTests { set => _environment = value; }
+
     /// <summary>How many times <see cref="Invalidate"/> ran (test seam for the recovery wiring).</summary>
     internal int InvalidateCountForTests => _invalidateCount;
 
