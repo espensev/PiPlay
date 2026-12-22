@@ -28,7 +28,7 @@ See [architecture decisions](DECISIONS.md), [theme values](Theme_Preset_Differen
 
 ### 6.1 Auto
 
-Auto defaults off. Only a playing `/watch` video qualifies. Reuse the launch identity on return to prevent immediate re-popout. (`AutoPopoutPolicyTests`.)
+Auto defaults off. Only a playing `/watch` video qualifies, once YouTube's player has the video that the address names (§14). Reuse the launch identity on return to prevent immediate re-popout. (`AutoPopoutPolicyTests`.)
 
 ### 6.2 Fade
 
@@ -126,7 +126,7 @@ Require a ready browser, a supported video or playlist, and no existing Popout, 
 
 ### 13.2 Launch
 
-Capture the Source state and target. For a video, require acknowledged mute and pause. Show the placeholder and open the Popout with the shared environment. On a playlist-only page, start the first rendered playable item at zero, ignoring any miniplayer timestamp.
+Capture the Source state and target. Use the captured time only if it belongs to the target (§14); otherwise start at the time in the address, or at the beginning. For a video, require acknowledged mute and pause. Show the placeholder and open the Popout with the shared environment. On a playlist-only page, start the first rendered playable item at zero, ignoring any miniplayer timestamp. (`PopoutTargetResolverTests`, `ReturnPositionTests`.)
 
 ### 13.3 Source Placeholder
 
@@ -141,6 +141,8 @@ Recheck clear, shutdown and Source-core identity after each launch await and bef
 Hide the placeholder, restore Source and recover captured playback where possible. Report a concise error and suppress repeated failures. (`ConsecutiveFailureGate`.)
 
 ## 14. Return and close
+
+A position belongs to the video that YouTube's player has loaded. YouTube changes its address first and plays the video before for up to about half a second, so ask the player for its video ID and ignore a time that belongs to another. If the player does not say, the address counts. When the Popout moves to another video, forget the time and the pause; keep volume, mute and rate. This holds for Shorts opened in the Popout too. (`ReturnPositionTests`.)
 
 Prefer live Popout state to launch fallback. A null timestamp is unknown and zero is valid. Navigate for a different video or a new playlist/Mix. Otherwise seek when time is known. While YouTube shows an ad the seek is skipped and the Popout position is lost; after a pre-roll the video starts from its beginning. Restore play state, volume/mute and rate where YouTube permits. Restore Source placement and Pin and arm Auto de-duplication before asynchronous replay. (`ReturnPolicyTests`.)
 
@@ -254,6 +256,8 @@ Alternate main-window layouts, chrome-only/video-opaque transparency, curve-foll
 ### 26.3 Video selector
 
 In `YouTubeDomBridge`, try `#movie_player video.html5-main-video`, then `video.html5-main-video`, then `video`. On a `/shorts/` page try `#shorts-player video.html5-main-video` before these, because YouTube also keeps a hidden `#movie_player` there.
+
+Reads also ask the player around that video for its video ID, and during an ad for the video's own time: an ad plays in the same element, on its own clock. Without an answer the ID or time is unknown; the rate during an ad always is. (`YouTubeDomBehaviorTests`.)
 
 ### 26.4 Atomic settings save
 

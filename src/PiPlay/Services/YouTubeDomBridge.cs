@@ -5,9 +5,12 @@ using Microsoft.Web.WebView2.Core;
 
 namespace PiPlay.Services;
 
-/// <summary>A snapshot of the YouTube &lt;video&gt; element. Duration is nullable (live/unknown).</summary>
+/// <summary>
+/// A snapshot of the YouTube &lt;video&gt; element. Duration is nullable (live/unknown). While an ad shows,
+/// time and speed are the video's own where the player tells them, and null where it does not.
+/// </summary>
 public sealed record PlayerState(
-    int CurrentTime,
+    int? CurrentTime,
     bool Paused,
     int? Duration,
     double? Volume,
@@ -16,6 +19,17 @@ public sealed record PlayerState(
 {
     // Captured in the same script evaluation as the media state. Never persisted or logged.
     internal string? DocumentUrl { get; init; }
+
+    /// <summary>The video YouTube's player says it has loaded, or null when it does not say.</summary>
+    internal string? VideoId { get; init; }
+
+    /// <summary>
+    /// Whether this is a snapshot of that video. YouTube changes its address first and lets the player
+    /// go on with the video before, for up to half a second, so the player's word comes before the address.
+    /// </summary>
+    internal bool IsOf(string? videoId) =>
+        (VideoId ?? (YouTubeUrlHelper.TryParse(DocumentUrl, out var page) ? page.VideoId : null)) is not { } own
+        || own == videoId;
 }
 
 /// <summary>
@@ -35,24 +49,31 @@ public static class YouTubeDomBridge
         "||document.querySelector('video.html5-main-video')" +
         "||document.querySelector('video'))";
 
+    private const string AskPlayer =
+        "const player = v.closest('#movie_player,.html5-video-player');" +
+        "const adShowing = !!player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));";
+
     // Moving or speeding up playback can skip an ad. Scripts that write either first ask the video's
     // player; with an ad showing, or no player to ask, they leave time and speed alone.
-    private const string MayRetime =
-        "const player = v.closest('#movie_player,.html5-video-player');" +
-        "const mayRetime = !!player && !player.classList.contains('ad-showing') && !player.classList.contains('ad-interrupting');";
+    private const string MayRetime = AskPlayer + "const mayRetime = !!player && !adShowing;";
 
     internal static readonly string ReadStateScript = $@"
 (() => {{
   const v = {VideoSelector};
   if (!v) return null;
+  {AskPlayer}
+  const ask = question => {{ try {{ return question(); }} catch (e) {{ return null; }} }};
+  // An ad plays in the same element, on its own clock. The player still knows the video's.
+  const time = adShowing ? ask(() => player.getCurrentTime()) : v.currentTime || 0;
   return {{
     documentUrl: location.href,
-    currentTime: Math.floor(v.currentTime || 0),
+    videoId: ask(() => player.getVideoData().video_id),
+    currentTime: Number.isFinite(time) ? Math.floor(time) : null,
     paused: !!v.paused,
     duration: Number.isFinite(v.duration) ? Math.floor(v.duration) : null,
     volume: Number.isFinite(v.volume) ? v.volume : null,
     muted: typeof v.muted === 'boolean' ? v.muted : null,
-    playbackRate: Number.isFinite(v.playbackRate) ? v.playbackRate : null
+    playbackRate: !adShowing && Number.isFinite(v.playbackRate) ? v.playbackRate : null
   }};
 }})()";
 
@@ -100,14 +121,20 @@ public static class YouTubeDomBridge
     public static async Task<PlayerState?> ReadPlayerStateAsync(CoreWebView2 webView)
     {
         var raw = await ExecuteAsync(webView, ReadStateScript, "player-state read");
-        if (raw is null) return null;
+        return raw is null ? null : ParsePlayerState(raw);
+    }
+
+    internal static PlayerState? ParsePlayerState(string raw)
+    {
         try
         {
             using var doc = JsonDocument.Parse(raw);
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return null;
 
-            var currentTime = root.GetProperty("currentTime").GetInt32();
+            int? currentTime = root.TryGetProperty("currentTime", out var t) && t.ValueKind == JsonValueKind.Number
+                ? t.GetInt32()
+                : null;
             var paused = root.GetProperty("paused").GetBoolean();
             int? duration = root.TryGetProperty("duration", out var d) && d.ValueKind == JsonValueKind.Number
                 ? d.GetInt32()
@@ -123,7 +150,11 @@ public static class YouTubeDomBridge
                 : null;
             return new PlayerState(currentTime, paused, duration, volume, muted, playbackRate)
             {
-                DocumentUrl = root.GetProperty("documentUrl").GetString()
+                DocumentUrl = root.GetProperty("documentUrl").GetString(),
+                VideoId = root.TryGetProperty("videoId", out var id) && id.ValueKind == JsonValueKind.String
+                    && YouTubeUrlHelper.IsVideoId(id.GetString())
+                    ? id.GetString()
+                    : null,
             };
         }
         catch (Exception ex)

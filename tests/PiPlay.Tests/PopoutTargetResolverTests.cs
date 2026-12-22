@@ -125,7 +125,7 @@ public class PopoutTargetResolverTests
             Target("https://www.youtube.com/playlist?list=PLabc&t=91s"),
             "https://www.youtube.com/watch?v=AAAAAAAAAAA&list=PLabc&index=1&t=17s");
 
-        var launchSeconds = PopoutTargetResolver.ResolveLaunchSeconds(target, sourceSeconds: 42);
+        var launchSeconds = PopoutTargetResolver.ResolveLaunchSeconds(target, Source(42));
 
         Assert.Null(target.StartSeconds);
         Assert.Null(launchSeconds);
@@ -139,9 +139,29 @@ public class PopoutTargetResolverTests
     {
         var target = Target("https://www.youtube.com/watch?v=AAAAAAAAAAA&t=17s");
 
-        Assert.Equal(42, PopoutTargetResolver.ResolveLaunchSeconds(target, sourceSeconds: 42));
-        Assert.Equal(17, PopoutTargetResolver.ResolveLaunchSeconds(target, sourceSeconds: null));
+        Assert.Equal(42, PopoutTargetResolver.ResolveLaunchSeconds(target, Source(42)));
+        Assert.Equal(42, PopoutTargetResolver.ResolveLaunchSeconds(target, Source(42, inPlayer: "AAAAAAAAAAA")));
+        Assert.Equal(17, PopoutTargetResolver.ResolveLaunchSeconds(target, Source(null)));   // an ad, and the player does not say
+        Assert.Equal(17, PopoutTargetResolver.ResolveLaunchSeconds(target, source: null));
     }
+
+    [Theory]
+    [InlineData("BBBBBBBBBBB", "AAAAAAAAAAA")]   // the address has moved on, the player has not
+    [InlineData(null, "BBBBBBBBBBB")]            // read before the address moved on
+    public void The_time_of_the_video_before_is_not_used(string? inPlayer, string address)
+    {
+        var source = Source(200, inPlayer, address);
+
+        Assert.Null(PopoutTargetResolver.ResolveLaunchSeconds(Target("https://www.youtube.com/watch?v=AAAAAAAAAAA"), source));
+        Assert.Equal(17, PopoutTargetResolver.ResolveLaunchSeconds(Target("https://www.youtube.com/watch?v=AAAAAAAAAAA&t=17s"), source));
+    }
+
+    private static PlayerState Source(int? seconds, string? inPlayer = null, string address = "AAAAAAAAAAA") =>
+        new(seconds, Paused: false, Duration: 635, Volume: 1, Muted: false, PlaybackRate: 1)
+        {
+            VideoId = inPlayer,
+            DocumentUrl = $"https://www.youtube.com/watch?v={address}",
+        };
 
     /// <summary>
     /// The link is page-provided (DOM read), so only the charset-validated video id may be adopted.

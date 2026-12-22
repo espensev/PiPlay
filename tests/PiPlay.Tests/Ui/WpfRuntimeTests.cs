@@ -2156,7 +2156,7 @@ public class WpfRuntimeTests : IDisposable
         Assert.Equal("AAAAAAAAAAA", w.AutoLastHandledVideoIdForTests);
         Assert.Equal(AutoPopDecision.Skip, AutoPopoutPolicy.Decide(
             autoEnabled: true,
-            isPlaying: true,
+            state: new PlayerState(95, false, 120, 1, false, 1) { VideoId = "AAAAAAAAAAA" },
             isWatchVideo: true,
             currentVideoId: "AAAAAAAAAAA",
             lastHandledVideoId: w.AutoLastHandledVideoIdForTests,
