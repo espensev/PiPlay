@@ -531,7 +531,7 @@ public partial class MainWindow : Window
 
     private static readonly TimeSpan ProfileVideoPatience = TimeSpan.FromSeconds(5);
     internal const string ProfileDidNotPopOut =
-        "The profile did not pop out, because YouTube shows no video here yet. When one plays, press Pop out video.";
+        "The profile did not pop out, because PiPlay found no video on its page. When one plays, press Pop out video.";
 
     /// <summary>One line above the page about something PiPlay did not do. It goes when the page does.</summary>
     internal void ShowSourceNotice(string text)
