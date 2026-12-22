@@ -16,11 +16,14 @@ public sealed class AppSettings
     public const int CurrentSchemaVersion = 5;
 
     /// <summary>
-    /// Defaults in use because settings.json is there but could not be read. They would replace the
-    /// user's own, so <see cref="Services.SettingsService.Save"/> refuses them. Never stored: the
-    /// serializer reads public properties only.
+    /// Defaults in use while settings.json holds something PiPlay has not read. They would replace the
+    /// user's own, so <see cref="Services.SettingsService.Save"/> refuses them. Never stored, like the
+    /// one below: the serializer reads public properties only.
     /// </summary>
-    internal bool IsStandIn { get; init; }
+    internal bool IsStandIn { get; set; }
+
+    /// <summary>Defaults in use because there was no settings.json. They may create it, never replace it.</summary>
+    internal bool IsNew { get; set; }
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
     public string LastUrl { get; set; } = "https://www.youtube.com/";

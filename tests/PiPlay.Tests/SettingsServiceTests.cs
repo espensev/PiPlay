@@ -407,6 +407,130 @@ public class SettingsServiceTests : IDisposable
         Assert.Equal(write ? "New" : "Saved", OnlyProfile());
     }
 
+    [Fact]
+    public void A_file_that_turns_up_after_the_start_is_not_replaced()
+    {
+        var svc = new SettingsService(_path);
+        var started = svc.Load();                  // no file, so ordinary defaults
+        var restored = SaveProfile();              // someone puts it back
+
+        Assert.False(svc.Save(started));
+        File.Delete(_path);
+        Assert.False(svc.Save(started));           // gone again: still not PiPlay's to write
+
+        File.WriteAllBytes(_path, restored);
+        Assert.Equal("Saved", OnlyProfile());
+    }
+
+    [Fact]
+    public void Defaults_create_the_file_once_and_replace_their_own_from_then_on()
+    {
+        var svc = new SettingsService(_path);
+        var settings = svc.Load();
+
+        Assert.True(svc.Save(settings));
+        settings.Profiles.Add(new Profile { Name = "First" });
+        Assert.True(svc.Save(settings));
+
+        Assert.Equal("First", OnlyProfile());
+    }
+
+    [Fact]
+    public void A_file_put_back_after_a_damaged_one_was_moved_aside_is_not_replaced()
+    {
+        File.WriteAllText(_path, "{");
+        var svc = new SettingsService(_path);
+        var started = svc.Load();
+        SaveProfile();
+
+        Assert.False(svc.Save(started));
+
+        Assert.Equal("Saved", OnlyProfile());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_held_file_that_goes_away_is_awaited(bool comesBack)
+    {
+        // The way many programs save: open, delete, write anew.
+        var before = SaveProfile();
+        var svc = new SettingsService(_path);
+        var held = Hold(FileShare.Delete);
+        var other = Task.Run(async () =>
+        {
+            await Task.Delay(150);
+            File.Delete(_path);
+            held.Dispose();
+            await Task.Delay(300);
+            if (comesBack) File.WriteAllBytes(_path, before);
+        });
+
+        var settings = svc.Load(TimeSpan.FromSeconds(comesBack ? 20 : 1));
+
+        await other;
+        Assert.Equal(!comesBack, settings.IsStandIn);   // not back: the user is asked
+        Assert.Equal(comesBack ? ["Saved"] : [], settings.Profiles.Select(p => p.Name));
+    }
+
+    [Fact]
+    public void A_file_that_stays_unwritable_costs_the_wait_once()
+    {
+        SaveProfile();
+        var svc = new SettingsService(_path) { WritePatience = TimeSpan.FromMilliseconds(400) };
+        var settings = svc.Load();
+        TimeSpan Refused(bool lastTry = false)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            Assert.False(svc.Save(settings, lastTry));
+            return clock.Elapsed;
+        }
+
+        using (Hold())
+        {
+            Assert.InRange(Refused().TotalMilliseconds, 400, 10_000);
+            Assert.InRange(Refused().TotalMilliseconds, 0, 300);
+            Assert.InRange(Refused(lastTry: true).TotalMilliseconds, 400, 10_000);   // on close it is worth it
+        }
+
+        Assert.True(svc.Save(settings));
+        using (Hold()) Assert.InRange(Refused().TotalMilliseconds, 400, 10_000);     // it worked in between
+    }
+
+    [Fact]
+    public async Task A_damaged_file_is_moved_aside_once_the_other_program_lets_go()
+    {
+        File.WriteAllText(_path, "{");
+        var svc = new SettingsService(_path);
+        var held = Hold(FileShare.Read);
+        var letGo = Task.Run(async () =>
+        {
+            await Task.Delay(200);
+            held.Dispose();
+        });
+
+        Assert.False(svc.Load(TimeSpan.FromSeconds(20)).IsStandIn);
+
+        await letGo;
+        Assert.Contains(".corrupt.", Assert.Single(Directory.GetFiles(_dir)));
+    }
+
+    [Fact]
+    public void A_damaged_file_is_kept_for_thirty_days_from_the_day_it_was_moved_aside()
+    {
+        File.WriteAllText(_path, "{");
+        File.SetLastWriteTime(_path, DateTime.Now.AddDays(-40));   // PiPlay last wrote it then
+        var svc = new SettingsService(_path);
+
+        svc.Load();
+        svc.Load();
+
+        var aside = Assert.Single(Directory.GetFiles(_dir));
+        File.SetLastWriteTime(aside, DateTime.Now.AddDays(-31));
+        svc.Load();
+        Assert.Empty(Directory.GetFiles(_dir));
+    }
+
     [Theory]
     [InlineData(MessageBoxResult.TryAgain, 2)]
     [InlineData(MessageBoxResult.Continue, 1)]

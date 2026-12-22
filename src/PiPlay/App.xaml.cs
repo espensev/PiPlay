@@ -263,8 +263,14 @@ public partial class App : Application
     private void OnSecondInstance(string? url)
     {
         if (MainWindow is MainWindow main)
+        {
             main.ActivateFromSecondInstance(url);
-        else if (!string.IsNullOrEmpty(url))
-            _launchUrl = url;
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(url)) _launchUrl = url;
+        // Only the question about the settings can be open now, perhaps behind another window.
+        using var self = Process.GetCurrentProcess();
+        WindowPlacementService.Raise(self.MainWindowHandle);
     }
 }

@@ -1766,20 +1766,20 @@ public partial class MainWindow : Window
         dialog.Topmost = dialog.Topmost || requester.Topmost || Topmost || (_player?.Topmost ?? false);
     }
 
-    private void PerformResetAppState()
+    internal void PerformResetAppState(Action<string, string>? say = null)
     {
         if (_privacyActionInProgress) return;
+        say ??= (title, text) => Prompt.ShowInfo(this, title, text);
         _privacyActionInProgress = true;
         try
         {
-            if (ApplyResetState())
-                Prompt.ShowInfo(this, PrivacyService.ResetDoneTitle, PrivacyService.ResetDoneBody);
-            else
-                Prompt.ShowInfo(this, PrivacyService.ResetActionLabel, PrivacyService.ResetFailed);
+            if (ApplyResetState()) say(PrivacyService.ResetDoneTitle, PrivacyService.ResetDoneBody);
+            else say(PrivacyService.ResetActionLabel, PrivacyService.ResetFailed);
         }
         finally
         {
             _privacyActionInProgress = false;
+            UpdateSourceCommandAvailability();   // it switched the Settings button off meanwhile
         }
     }
 
@@ -3064,7 +3064,7 @@ public partial class MainWindow : Window
             // While a popout owns the foreground, Source Topmost is temporarily false. Preserve the
             // user's saved Source Pin preference instead of persisting that transition detail.
             CaptureSourceTopmostPreferenceForClose();
-            _settingsService.Save(_settings);
+            _settingsService.Save(_settings, lastTry: true);
         }
         catch (Exception ex)
         {

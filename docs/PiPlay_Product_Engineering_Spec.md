@@ -116,9 +116,9 @@ Sanitize and persist schema `5` atomically (§26.4).
 
 - If `theme` is absent, seed it from `pinAccent`, `fadeIdleDelayMs`, `constantWindowOpacity`, `idleWindowOpacity` and `stripAutoHide`. Missing `stripAutoHide` defaults to true. Drop legacy and unknown keys on save.
 - Upgrading schema `3`/`4` clears `StripAutoHide = false`. Disabling auto-hide again on schema `5` persists.
-- Quarantine corrupt `settings.json` with a timestamp. Delete quarantines older than 30 days. (`SettingsServiceTests`.)
-- Never move or overwrite a file that does not open, or a damaged one that cannot be moved aside. At start, try for two seconds, then ask: cancel the start, try again, or continue without it. A session without it runs on defaults and writes nothing, except for a confirmed **Reset app state**. (`SettingsServiceTests`, `SettingsFileTests`.)
-- Try a write for half a second. When it fails, say so. A profile that was saved, updated, edited or deleted, and a reset, then stay as they were. What **Done** accepted stays in use and is written with the next save, at the latest on close. Pin, Auto, the active profile and window places do the same without a message. (`ProfileGuardTests`, `SettingsFileTests`, `SettingsDialogTransactionTests`.)
+- Quarantine corrupt `settings.json` with a timestamp. Delete it 30 days after that. (`SettingsServiceTests`.)
+- Replace only what PiPlay has read or written itself. A file that does not open, a damaged one that cannot be moved aside, and one that turns up after a start without any all stay as they are. At start, try for two seconds, then ask: cancel the start, try again, or continue without it. A session without the file runs on defaults and writes nothing, except for a confirmed **Reset app state**. (`SettingsServiceTests`, `SettingsFileTests`.)
+- Try a write for half a second; while writes keep failing, wait again only on close. When it fails, say so. A profile that was saved, updated, edited or deleted, and a reset, then stay as they were. What **Done** accepted stays in use and is written with the next save, at the latest on close. Pin, Auto, the active profile and window places do the same without a message. (`ProfileGuardTests`, `SettingsFileTests`, `SettingsDialogTransactionTests`.)
 - Only **Done** keeps what was tried in Settings. A privacy action also closes it, and undoes the preview. (`SettingsDialogTransactionTests`.)
 
 ## 13. Video Popout lifecycle

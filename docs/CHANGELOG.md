@@ -36,8 +36,9 @@
 - In Settings, moving Intensity after choosing a theme keeps the accent of that theme. The app showed the old accent until Done.
 - Text in the address box and in dialog fields starts one theme padding from the edge. It was two.
 - The color picker marks the color in use. A color of your own gets its own swatch, and the hex field sits beside R, G and B.
-- Your profiles and settings are no longer lost when another program has the settings file open as PiPlay starts. PiPlay waits a moment, then asks whether to try again or go on without them.
+- Your profiles and settings are no longer lost when another program has the settings file open as PiPlay starts. PiPlay waits a moment, then asks whether to try again or go on without them. A settings file that you put back while PiPlay runs is kept too.
 - Editing or deleting a profile, Done in Settings and Reset app state say so when PiPlay cannot save. They looked done.
+- The Settings button works again right after Reset app state.
 - Clear browser data no longer keeps a theme you were only trying out in Settings.
 
 ## 0.16.3 — 2026-12-03 (build 47)

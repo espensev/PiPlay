@@ -41,20 +41,49 @@ public class SettingsFileTests
     });
 
     [Fact]
-    public void The_profiles_and_Auto_are_there_once_the_file_opens_again() => StaTestThread.Invoke(() =>
+    public void After_a_session_without_the_file_the_next_one_has_the_profiles_and_Auto() => StaTestThread.Invoke(() =>
     {
         Seed();
-        _ = LoadHeld();
-        var settings = new SettingsService().Load();   // "Try again"
-        var window = new MainWindow(settings);
+        new MainWindow(LoadHeld()).Close();
 
-        window.OpenProfile(settings.Profiles[0]);
-        window.Close();
+        var settings = new SettingsService().Load();
+        var next = new MainWindow(settings);
+        next.OpenProfile(Assert.Single(settings.Profiles));
+        next.Close();
 
         var left = new SettingsService().Load();
         Assert.Equal("Saved", Assert.Single(left.Profiles).Name);
         Assert.Equal("Saved", left.ActiveProfileName);
         Assert.True(left.AutoPopout);
+    });
+
+    [Fact]
+    public void Closing_PiPlay_leaves_a_file_that_was_put_back_meanwhile() => StaTestThread.Invoke(() =>
+    {
+        File.Delete(AppPaths.SettingsFile);
+        var window = new MainWindow();
+        var restored = Seed();
+
+        window.Close();
+
+        Assert.Equal(restored, File.ReadAllBytes(AppPaths.SettingsFile));
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void After_a_reset_the_Settings_button_works_again(bool written) => StaTestThread.Invoke(() =>
+    {
+        Seed();
+        var window = new MainWindow();
+        var said = new List<string>();
+
+        using (written ? null : new FileStream(AppPaths.SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None))
+            window.PerformResetAppState((_, text) => said.Add(text));
+
+        Assert.Equal([written ? PrivacyService.ResetDoneBody : PrivacyService.ResetFailed], said);
+        Assert.True(((Button)window.FindName("SettingsButton")).IsEnabled);
+        window.Close();
     });
 
     [Fact]
