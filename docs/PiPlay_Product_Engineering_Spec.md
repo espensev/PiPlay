@@ -236,6 +236,8 @@ Run the [local gate](../README.md#local-gate). `ReleaseScriptPolicyTests` exerci
 
 Use `scripts/Test-UiSmoke.ps1` on the deployed executable with an interactive desktop and WebView2. It isolates data, foregrounds the HWND, rejects blank/uniform per-monitor-DPI captures and checks `PopOutButton`, `UrlBox`, `CloseButton`, `ProfilesButton` and `SettingsButton`.
 
+Then it pops a video out, switches to Focused and back, and brings the video back. It fails if the Focused view shows no buttons or this run logs `could not authorize the current document`. What earlier runs left in a reused data root does not count. If YouTube itself does not answer, it reports this part as not tested.
+
 ### 22.3 End-user acceptance
 
 On verified Stable, pop out a playing video and listen for duplicate audio through launch and return/close (Q-1). Repeat with a playlist or Mix when available. Record unavailable account, ad and profile states as not run.

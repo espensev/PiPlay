@@ -175,20 +175,21 @@
                     HorizontalAlignment="Right" Margin="0,0,5,0" Click="CloseButton_Click" />
           </Grid>
 
-          <StackPanel Orientation="Horizontal" Margin="20,0" controls:ChoiceRow.IsActive="True">
-            <RadioButton x:Name="AppearanceTabButton" Style="{StaticResource SettingsTab}"
-                         IsChecked="True" Content="Appearance" Checked="SettingsTab_Checked" Tag="appearance"
-                         ToolTip="Theme, accent color, intensity, and corners"
-                         AutomationProperties.Name="Appearance tab" />
-            <RadioButton x:Name="StageTabButton" Style="{StaticResource SettingsTab}"
-                         Content="Popout" Checked="SettingsTab_Checked" Tag="stage"
-                         ToolTip="Popout view, top bar, and opacity"
-                         AutomationProperties.Name="Popout tab" />
-            <RadioButton x:Name="PrivacyTabButton" Style="{StaticResource SettingsTab}"
-                         Content="Privacy" Checked="SettingsTab_Checked" Tag="privacy"
-                         ToolTip="Reset app settings or clear browser session data"
-                         AutomationProperties.Name="Privacy tab" />
-          </StackPanel>
+          <controls:TabStrip Orientation="Horizontal" Margin="20,0" controls:ChoiceRow.IsActive="True"
+                             AutomationProperties.Name="Settings">
+            <controls:TabChoice x:Name="AppearanceTabButton" Style="{StaticResource SettingsTab}"
+                                IsChecked="True" Content="Appearance" Checked="SettingsTab_Checked" Tag="appearance"
+                                ToolTip="Theme, accent color, intensity, and corners"
+                                AutomationProperties.Name="Appearance" />
+            <controls:TabChoice x:Name="StageTabButton" Style="{StaticResource SettingsTab}"
+                                Content="Popout" Checked="SettingsTab_Checked" Tag="stage"
+                                ToolTip="Popout view, top bar, and opacity"
+                                AutomationProperties.Name="Popout" />
+            <controls:TabChoice x:Name="PrivacyTabButton" Style="{StaticResource SettingsTab}"
+                                Content="Privacy" Checked="SettingsTab_Checked" Tag="privacy"
+                                ToolTip="Reset app settings or clear browser session data"
+                                AutomationProperties.Name="Privacy" />
+          </controls:TabStrip>
         </StackPanel>
       </Border>
 
