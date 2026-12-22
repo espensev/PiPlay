@@ -1678,7 +1678,7 @@ public partial class MainWindow : Window
         var (profiles, active, origin) = (_settings.Profiles, _settings.ActiveProfileName, _popoutOrigin);
         _settings.Profiles = profiles.ToList();
         change();
-        var written = _settingsService.Save(_settings, wait: true);
+        var written = Save(wait: true);
         if (written) Log.Info(done);
         else (_settings.Profiles, _settings.ActiveProfileName, _popoutOrigin) = (profiles, active, origin);
         RefreshProfiles();
@@ -1713,7 +1713,14 @@ public partial class MainWindow : Window
     {
         _saidNotSaved = _settings.IsStandIn;
         WarnNotSaved(ReferenceEquals(asker, _player) ? asker : this,   // a Popout can close behind its own dialog
-            _settings.IsStandIn ? SettingsService.NotSavedThisSession : why);
+            _settings.IsStandIn ? SettingsService.NotSaved(_settings) : why);
+    }
+
+    private bool Save(bool wait = false)
+    {
+        var written = _settingsService.Save(_settings, wait);
+        if (written) _saidNotSaved = false;   // nobody else's version is there, and the next one is news
+        return written;
     }
 
     /// <summary>
@@ -1722,8 +1729,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void SaveSettings()
     {
-        if (_settingsService.Save(_settings)) _saidNotSaved = false;   // the other version is gone again
-        if (!_settings.IsStandIn || _saidNotSaved) return;
+        if (Save() || !_settings.IsStandIn || _saidNotSaved) return;
         _saidNotSaved = true;
         Dispatcher.BeginInvoke(() =>
         {
@@ -2027,7 +2033,7 @@ public partial class MainWindow : Window
         // Apply the open player's complete appearance once. Calling ApplyResolvedAccent above would
         // also send an accent-only player update, duplicating this accepted-Settings repaint.
         ApplyOpenPlayerAppearance();
-        return _settingsService.Save(_settings, wait: true);
+        return Save(wait: true);
     }
 
     private string EffectiveAccentColor =>
@@ -3297,7 +3303,7 @@ public partial class MainWindow : Window
             // While a popout owns the foreground, Source Topmost is temporarily false. Preserve the
             // user's saved Source Pin preference instead of persisting that transition detail.
             CaptureSourceTopmostPreferenceForClose();
-            _settingsService.Save(_settings, wait: true);
+            Save(wait: true);
         }
         catch (Exception ex)
         {
