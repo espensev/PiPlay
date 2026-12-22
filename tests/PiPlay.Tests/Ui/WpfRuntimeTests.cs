@@ -913,9 +913,9 @@ public class WpfRuntimeTests : IDisposable
         };
         try
         {
-            Assert.False(Prompt.BuildShell(owner: null, "Not saved", out _).Topmost);
+            Assert.False(Prompt.BuildShell(owner: null, "Not saved", out _, out _).Topmost);
             popout.Show();
-            Assert.True(Prompt.BuildShell(owner: null, "Not saved", out _).Topmost);
+            Assert.True(Prompt.BuildShell(owner: null, "Not saved", out _, out _).Topmost);
         }
         finally
         {
@@ -1057,7 +1057,7 @@ public class WpfRuntimeTests : IDisposable
     {
         // The themed dialogs are built in code (no XAML), so the markup suite can't guard them.
         // Lock the borderless-dark invariants so they can't silently regress to a light chrome.
-        var win = Prompt.BuildShell(owner: null, title: "Test title", out var body);
+        var win = Prompt.BuildShell(owner: null, title: "Test title", out var body, out _);
         Assert.Equal(WindowStyle.None, win.WindowStyle);
         Assert.False(win.AllowsTransparency);
         Assert.False(win.UseLayoutRounding);   // the "rounding = 0" guard also covers code-built dialogs
@@ -1880,7 +1880,7 @@ public class WpfRuntimeTests : IDisposable
         {
             Assert.Equal(DwmCornerMode.Round, ThemeResourceApplier.CurrentDwmCorners);
             WindowOpacityApplier.ResetBorderSuppressionForTests();
-            var shell = Prompt.BuildShell(owner: null, "Test", out _);
+            var shell = Prompt.BuildShell(owner: null, "Test", out _, out _);
             var hwnd = new WindowInteropHelper(shell).EnsureHandle();
             Assert.Equal(DwmCornerMode.Round, WindowOpacityApplier.CornerModeForTests(hwnd));
             Assert.NotNull(WindowOpacityApplier.BorderColorSuppressedForTests(hwnd));

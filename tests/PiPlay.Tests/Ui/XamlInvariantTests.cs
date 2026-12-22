@@ -225,8 +225,7 @@ public class XamlInvariantTests
         Assert.Contains("BInput", names);
         Assert.Contains("HexInput", names);
         Assert.Contains("PresetRow", names);
-        Assert.Contains("ReadabilityWarning", names);
-        Assert.Contains("UseNearestReadableButton", names);
+        Assert.Contains("NoteText", names);
     }
 
     [Fact]
@@ -892,15 +891,6 @@ public class XamlInvariantTests
             Assert.NotEqual(selected.Brush, focused.Brush);
             Assert.Equal("{DynamicResource TextPrimary}", focused.Brush);
         }
-    }
-
-    [Theory]
-    [InlineData("AccentAmberColor")]
-    public void Customization_accents_are_readable_as_active_glyphs_on_hover_surface(string accent)
-    {
-        var t = ColorTokens();
-        var ratio = Wcag.ContrastRatio(t[accent], t["SurfaceHoverColor"]);
-        Assert.True(ratio >= 3.0, $"{accent} on SurfaceHoverColor = {ratio:F2}:1, below 3:1.");
     }
 
     [Fact]

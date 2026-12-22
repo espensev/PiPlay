@@ -23,7 +23,6 @@
   <Color x:Key="BorderStrongColor">#FF2E394A</Color>
   <Color x:Key="TextPrimaryColor">#FFF4F7FA</Color>
   <Color x:Key="TextSecondaryColor">#FF9AA2AD</Color>
-  <Color x:Key="AccentAmberColor">#FFD69A2E</Color>
   <Color x:Key="DangerPinColor">#FFE45D75</Color>
 
   <!-- Theme accent: the single, preset-driven accent. Defaults to the sharp-dark
@@ -80,7 +79,6 @@
   <SolidColorBrush x:Key="BorderStrong" Color="{StaticResource BorderStrongColor}" />
   <SolidColorBrush x:Key="TextPrimary" Color="{StaticResource TextPrimaryColor}" />
   <SolidColorBrush x:Key="TextSecondary" Color="{StaticResource TextSecondaryColor}" />
-  <SolidColorBrush x:Key="AccentAmber" Color="{StaticResource AccentAmberColor}" />
   <SolidColorBrush x:Key="DangerPin" Color="{StaticResource DangerPinColor}" />
 
   <!-- Default (cyan) seeds. ThemeResourceApplier REPLACES these dictionary entries at startup (and on

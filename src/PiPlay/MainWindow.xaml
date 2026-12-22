@@ -54,6 +54,7 @@
 
     <!-- Tag "Open" marks the button while its panel is showing. -->
     <Style x:Key="ProfilesButtonStyle" TargetType="Button">
+      <Setter Property="controls:PressLook.IsHeld" Value="{Binding IsPressed, RelativeSource={RelativeSource Self}}" />
       <Setter Property="Height" Value="{DynamicResource DensityIconButtonSize}" />
       <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
       <Setter Property="Background" Value="{DynamicResource SurfaceRaised}" />
@@ -344,7 +345,7 @@
                  diverge the popout captures. -->
             <TextBlock x:Name="PlaceholderNoteText" FontSize="12" Margin="0,14,0,0" MaxWidth="420"
                        TextWrapping="Wrap" TextAlignment="Center" Visibility="Collapsed"
-                       Foreground="{StaticResource AccentAmber}" HorizontalAlignment="Center" />
+                       Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" />
           </StackPanel>
         </Border>
       </Border>

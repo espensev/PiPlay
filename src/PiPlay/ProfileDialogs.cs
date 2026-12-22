@@ -304,26 +304,23 @@ internal static class ProfileDialogs
         };
         left.Child = delete;
 
-        // A color the wheel cannot read yet has nothing to save.
-        void UpdateSave() => save.IsEnabled =
-            wheel.Visibility != Visibility.Visible || swatches.SelectedColor is null || wheel.IsSelectedReadable;
         swatches.ColorPicked += (_, _) =>
         {
             if (swatches.SelectedColor is { } picked) wheel.SelectedColor = picked;
+            wheel.ShowNote();   // "nothing changed" is over, also when the wheel had this color already
             request.AccentPreview?.Invoke(swatches.SelectedColor ?? request.AppAccent);
-            UpdateSave();
         };
         wheel.PreviewColorChanged += hex =>
         {
             swatches.SelectedColor = hex;
             request.AccentPreview?.Invoke(hex);
-            UpdateSave();
         };
-        wheel.ReadabilityChanged += _ => UpdateSave();
-        customButton.Click += (_, _) =>
+        // Checked and Unchecked, not Click: a screen reader only changes the state, and leaves the keyboard.
+        customButton.Checked += (_, _) => wheel.Visibility = Visibility.Visible;
+        customButton.Unchecked += (_, _) =>
         {
-            wheel.Visibility = customButton.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-            UpdateSave();
+            if (wheel.IsKeyboardFocusWithin) customButton.Focus();
+            wheel.Visibility = Visibility.Collapsed;
         };
 
         save.Click += (_, _) =>
@@ -425,21 +422,11 @@ internal static class ProfileDialogs
     /// <summary>Save and Cancel at the right; the returned slot at the left takes one more button.</summary>
     private static Decorator Footer(Border footer, out Button save)
     {
-        var cancel = new Button
-        {
-            Style = Find<Style>("DarkButton"), Content = "Cancel", MinWidth = 84, IsCancel = true,
-        };
-        save = new Button
-        {
-            Style = Find<Style>("AccentButton"), Content = "Save", MinWidth = 84, IsDefault = true,
-            Margin = new Thickness(0, 0, 8, 0),
-        };
-        var right = new StackPanel { Orientation = Orientation.Horizontal };
-        right.Children.Add(save);
-        right.Children.Add(cancel);
+        save = new Button { Style = Find<Style>("AccentButton"), Content = "Save", IsDefault = true };
+        var cancel = new Button { Style = Find<Style>("DarkButton"), Content = "Cancel", IsCancel = true };
         // The slot takes what Save and Cancel leave, so a long name in it cannot push them out.
         var left = new Decorator();
-        footer.Child = Columns(left, right);
+        footer.Child = Columns(left, Prompt.Buttons(save, cancel));
         return left;
     }
 

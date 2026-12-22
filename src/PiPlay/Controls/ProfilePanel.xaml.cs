@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -36,6 +37,8 @@ public partial class ProfilePanel : UserControl
     // Where the pointer was first seen since the list was loaded, then where it last moved to.
     private Point? _pointer;
     private bool _followingPointer;
+    private bool _pressing;
+    private ListBoxItem? _held;
 
     public ProfilePanel()
     {
@@ -64,6 +67,9 @@ public partial class ProfilePanel : UserControl
         EmptyState.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         SavePageButton.IsEnabled = saveRefusal is null;
         SavePageButton.ToolTip = saveRefusal;
+        // An empty panel whose button is off has the keyboard itself, so it says that and why.
+        AutomationProperties.SetName(this, empty ? "No saved profiles" : "Profiles");
+        AutomationProperties.SetHelpText(this, empty ? saveRefusal ?? string.Empty : string.Empty);
 
         var rows = profiles.Select(p => ProfileRow(p, ReferenceEquals(p, active))).ToList();
         rows.Add(NoProfileRow(active is null));
@@ -148,7 +154,7 @@ public partial class ProfilePanel : UserControl
         base.OnPreviewKeyDown(e);
         if (e.Handled) return;
         // The Enter or Space that opened the panel may still be held; its repeats are not a choice.
-        if (e.IsRepeat && e.Key is Key.Enter or Key.Space)
+        if (e.Key is Key.Enter or Key.Space && e.IsHeld())
         {
             e.Handled = true;
             return;
@@ -188,6 +194,36 @@ public partial class ProfilePanel : UserControl
         // WPF also reports a move when the rows slide under a pointer that is still, which would take
         // the highlight away from the arrow keys and the wheel.
         PointerAt(e.GetPosition(this), e.OriginalSource);
+        if (_pressing) Hold(RowUnder(e.OriginalSource));
+    }
+
+    // A row opens on release, whichever one the pointer is on by then. That row looks pressed.
+    private void List_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        var row = RowUnder(e.OriginalSource);
+        // The pencil on the row answers for itself.
+        for (var at = e.OriginalSource as DependencyObject; at is Visual && at != row; at = VisualTreeHelper.GetParent(at))
+            if (at is Button) return;
+        _pressing = true;
+        Hold(row);
+    }
+
+    private void List_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e) => LetGo();
+
+    private void List_LostMouseCapture(object sender, MouseEventArgs e) => LetGo();
+
+    private void LetGo()
+    {
+        _pressing = false;
+        Hold(null);
+    }
+
+    private void Hold(ListBoxItem? row)
+    {
+        if (ReferenceEquals(row, _held)) return;
+        if (_held is not null) PressLook.SetIsHeld(_held, false);
+        _held = row;
+        if (row is not null) PressLook.SetIsHeld(row, true);
     }
 
     internal void PointerAt(Point pointer, object source)

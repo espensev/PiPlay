@@ -26,6 +26,7 @@
 
   <!-- Generic dark button (rounded, hover surface) -->
   <Style TargetType="Button" x:Key="DarkButton">
+    <Setter Property="controls:PressLook.IsHeld" Value="{Binding IsPressed, RelativeSource={RelativeSource Self}}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
     <Setter Property="Background" Value="{DynamicResource SurfaceRaised}" />
     <Setter Property="BorderBrush" Value="Transparent" />
@@ -79,35 +80,40 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="Button">
-          <Border x:Name="bd" Background="{TemplateBinding Background}"
-                  BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
-                  CornerRadius="{DynamicResource RadiusButton}">
-            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                              TextElement.Foreground="{TemplateBinding Foreground}"
-                              TextOptions.TextFormattingMode="Display"
-                              TextOptions.TextHintingMode="Fixed"
-                              TextOptions.TextRenderingMode="Grayscale"
-                              Margin="{TemplateBinding Padding}">
-              <!-- The app-wide TextBlock style would repaint the label TextPrimary, over the color picked
-                   for this fill. An empty style here stops that lookup. -->
-              <ContentPresenter.Resources>
-                <Style TargetType="TextBlock" />
-              </ContentPresenter.Resources>
-            </ContentPresenter>
-          </Border>
+          <Grid>
+            <Border x:Name="bd" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{DynamicResource RadiusButton}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                TextElement.Foreground="{TemplateBinding Foreground}"
+                                TextOptions.TextFormattingMode="Display"
+                                TextOptions.TextHintingMode="Fixed"
+                                TextOptions.TextRenderingMode="Grayscale"
+                                Margin="{TemplateBinding Padding}">
+                <!-- The app-wide TextBlock style would repaint the label TextPrimary, over the color picked
+                     for this fill. An empty style here stops that lookup. -->
+                <ContentPresenter.Resources>
+                  <Style TargetType="TextBlock" />
+                </ContentPresenter.Resources>
+              </ContentPresenter>
+            </Border>
+            <!-- Outside the fill: a frame on the fill itself would vanish in some accents. -->
+            <Border x:Name="ring" Margin="-2" BorderThickness="1" BorderBrush="Transparent" IsHitTestVisible="False"
+                    CornerRadius="{DynamicResource RadiusButton}" />
+          </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
               <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentHover}" />
               <!-- The label is re-picked for the lighter hover fill. -->
               <Setter Property="Foreground" Value="{DynamicResource OnAccentHover}" />
             </Trigger>
-            <!-- Pressed wins over hover (IsPressed implies IsMouseOver). -->
-            <Trigger Property="IsPressed" Value="True">
+            <!-- Below hover, so it wins over it. -->
+            <Trigger Property="controls:PressLook.IsDown" Value="True">
               <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentPressed}" />
               <Setter Property="Foreground" Value="{DynamicResource OnAccentPressed}" />
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
+              <Setter TargetName="ring" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <!-- Fading a filled button leaves its label near 2:1. Drop the fill and keep it readable. -->
@@ -134,27 +140,32 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="Button">
-          <Border x:Name="bd" Background="{TemplateBinding Background}"
-                  BorderBrush="{TemplateBinding BorderBrush}"
-                  BorderThickness="{TemplateBinding BorderThickness}"
-                  CornerRadius="{DynamicResource RadiusButton}">
-            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                              TextElement.Foreground="{TemplateBinding Foreground}"
-                              Margin="{TemplateBinding Padding}">
-              <!-- The app-wide TextBlock style would repaint the label TextPrimary, over the color picked
-                   for this fill. An empty style here stops that lookup. -->
-              <ContentPresenter.Resources>
-                <Style TargetType="TextBlock" />
-              </ContentPresenter.Resources>
-            </ContentPresenter>
-          </Border>
+          <Grid>
+            <Border x:Name="bd" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{DynamicResource RadiusButton}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                TextElement.Foreground="{TemplateBinding Foreground}"
+                                Margin="{TemplateBinding Padding}">
+                <!-- The app-wide TextBlock style would repaint the label TextPrimary, over the color picked
+                     for this fill. An empty style here stops that lookup. -->
+                <ContentPresenter.Resources>
+                  <Style TargetType="TextBlock" />
+                </ContentPresenter.Resources>
+              </ContentPresenter>
+            </Border>
+            <!-- Outside the fill: a frame on the fill itself would vanish in some accents. -->
+            <Border x:Name="ring" Margin="-2" BorderThickness="1" BorderBrush="Transparent" IsHitTestVisible="False"
+                    CornerRadius="{DynamicResource RadiusButton}" />
+          </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
               <!-- An outline, not a fade: the label leaves too little contrast to give any away. -->
               <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
+              <Setter TargetName="ring" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <!-- Fading a filled button leaves its label near 2:1. Drop the fill and keep it readable. -->
@@ -172,6 +183,7 @@
   <!-- Chrome icon button: square hit target sized by DensityIconButtonSize, transparent, hover surface, rounded.
        Set Content to a glyph (Segoe Fluent / MDL2) or short text. -->
   <Style TargetType="Button" x:Key="IconButton">
+    <Setter Property="controls:PressLook.IsHeld" Value="{Binding IsPressed, RelativeSource={RelativeSource Self}}" />
     <Setter Property="Width" Value="{DynamicResource DensityIconButtonSize}" />
     <Setter Property="Height" Value="{DynamicResource DensityIconButtonSize}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
@@ -260,6 +272,7 @@
 
   <!-- Pin/Fade toggle: active = configurable glyph + subtle tonal surface. -->
   <Style TargetType="ToggleButton" x:Key="PinToggle">
+    <Setter Property="controls:PressLook.IsHeld" Value="{Binding IsPressed, RelativeSource={RelativeSource Self}}" />
     <Setter Property="Width" Value="{DynamicResource DensityIconButtonSize}" />
     <Setter Property="Height" Value="{DynamicResource DensityIconButtonSize}" />
     <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
@@ -368,7 +381,8 @@
   </Style>
 
   <!-- Dark scrollbar (implicit): so an overflowing dropdown/popup never exposes the light
-       system scrollbar inside dark chrome (spec 5). Thin, rounded thumb, no arrow buttons. -->
+       system scrollbar inside dark chrome (spec 5). Thin, rounded thumb, no arrow buttons. A held thumb
+       lights up: this narrow it cannot show the shrink the other controls answer a press with. -->
   <Style TargetType="ScrollBar">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Width" Value="{DynamicResource DensityScrollbarThickness}" />
@@ -382,8 +396,13 @@
                 <Thumb>
                   <Thumb.Template>
                     <ControlTemplate TargetType="Thumb">
-                      <Border CornerRadius="{DynamicResource RadiusScrollbarThumb}" Margin="2,0"
+                      <Border x:Name="bar" CornerRadius="{DynamicResource RadiusScrollbarThumb}" Margin="2,0"
                               Background="{DynamicResource SurfaceHover}" />
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsDragging" Value="True">
+                          <Setter TargetName="bar" Property="Background" Value="{DynamicResource TextSecondary}" />
+                        </Trigger>
+                      </ControlTemplate.Triggers>
                     </ControlTemplate>
                   </Thumb.Template>
                 </Thumb>
@@ -414,8 +433,13 @@
                     <Thumb>
                       <Thumb.Template>
                         <ControlTemplate TargetType="Thumb">
-                          <Border CornerRadius="{DynamicResource RadiusScrollbarThumb}" Margin="0,2"
+                          <Border x:Name="bar" CornerRadius="{DynamicResource RadiusScrollbarThumb}" Margin="0,2"
                                   Background="{DynamicResource SurfaceHover}" />
+                          <ControlTemplate.Triggers>
+                            <Trigger Property="IsDragging" Value="True">
+                              <Setter TargetName="bar" Property="Background" Value="{DynamicResource TextSecondary}" />
+                            </Trigger>
+                          </ControlTemplate.Triggers>
                         </ControlTemplate>
                       </Thumb.Template>
                     </Thumb>
@@ -476,6 +500,7 @@
               </Track.IncreaseRepeatButton>
               <Track.Thumb>
                 <Thumb x:Name="Thumb" Focusable="False" Width="16" Height="16"
+                       controls:PressLook.IsHeld="{Binding IsDragging, RelativeSource={RelativeSource Self}}"
                        BorderBrush="{DynamicResource SurfaceBase}" BorderThickness="2"
                        Background="{DynamicResource AccentPrimary}">
                   <Thumb.Template>
@@ -500,7 +525,7 @@
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="Thumb" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
+              <Setter TargetName="Thumb" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Opacity" Value="0.4" />
@@ -516,6 +541,8 @@
 
   <!-- Dark checkbox (e.g. "Remember this Popout's window and pin"). -->
   <Style TargetType="CheckBox" x:Key="DarkCheckBox">
+    <Setter Property="controls:PressLook.IsHeld" Value="{Binding IsPressed, RelativeSource={RelativeSource Self}}" />
+    <Setter Property="controls:PressLook.Part" Value="bd" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
     <Setter Property="Background" Value="{DynamicResource SurfaceRaised}" />
     <Setter Property="BorderBrush" Value="{DynamicResource BorderStrong}" />
@@ -545,6 +572,8 @@
                     StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                     Visibility="Collapsed" />
             </Border>
+            <Border x:Name="ring" Margin="-2" Width="22" Height="22" BorderThickness="1" BorderBrush="Transparent"
+                    IsHitTestVisible="False" CornerRadius="{DynamicResource RadiusInput}" />
             <ContentPresenter Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center"
                               HorizontalAlignment="Left" RecognizesAccessKey="True" />
           </Grid>
@@ -566,7 +595,7 @@
               <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentHover}" />
             </MultiTrigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
+              <Setter TargetName="ring" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Opacity" Value="0.4" />
@@ -590,6 +619,7 @@
 
   <!-- A button that shows what it opens: the accent border stays while it is open. -->
   <Style TargetType="ToggleButton" x:Key="DisclosureButton">
+    <Setter Property="controls:PressLook.IsHeld" Value="{Binding IsPressed, RelativeSource={RelativeSource Self}}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
     <Setter Property="Background" Value="{DynamicResource SurfaceRaised}" />
     <Setter Property="FontFamily" Value="Segoe UI" />
@@ -600,11 +630,17 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ToggleButton">
-          <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="1"
-                  CornerRadius="{DynamicResource RadiusButton}">
-            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                              Margin="{TemplateBinding Padding}" />
-          </Border>
+          <Grid>
+            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="1"
+                    CornerRadius="{DynamicResource RadiusButton}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                Margin="{TemplateBinding Padding}" />
+            </Border>
+            <!-- Beside the border: that one is taken while the button is on, and another color of it is
+                 hard to tell from the accent. -->
+            <Border x:Name="ring" Margin="-2" BorderThickness="1" BorderBrush="Transparent" IsHitTestVisible="False"
+                    CornerRadius="{DynamicResource RadiusButton}" />
+          </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
               <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceHover}" />
@@ -613,7 +649,7 @@
               <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentPrimary}" />
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
+              <Setter TargetName="ring" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -622,6 +658,7 @@
   </Style>
 
   <Style TargetType="RadioButton" x:Key="SegmentButton">
+    <Setter Property="controls:PressLook.IsHeld" Value="{Binding IsPressed, RelativeSource={RelativeSource Self}}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
@@ -636,12 +673,17 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="RadioButton">
-          <Border x:Name="bd" Background="{TemplateBinding Background}"
-                  BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
-                  CornerRadius="{DynamicResource RadiusInput}">
-            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                              Margin="{TemplateBinding Padding}" RecognizesAccessKey="True" />
-          </Border>
+          <Grid>
+            <Border x:Name="bd" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{DynamicResource RadiusInput}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                Margin="{TemplateBinding Padding}" RecognizesAccessKey="True" />
+            </Border>
+            <!-- Beside the border: the choice with the keyboard is always the chosen one. -->
+            <Border x:Name="ring" Margin="-2" BorderThickness="1" BorderBrush="Transparent" IsHitTestVisible="False"
+                    CornerRadius="{DynamicResource RadiusInput}" />
+          </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
               <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceHover}" />
@@ -651,7 +693,7 @@
               <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
+              <Setter TargetName="ring" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Opacity" Value="0.5" />
@@ -665,6 +707,8 @@
 
   <!-- On or off: the whole row is the target, with its words on the left and the switch on the right. -->
   <Style TargetType="ToggleButton" x:Key="SwitchToggle">
+    <Setter Property="controls:PressLook.IsHeld" Value="{Binding IsPressed, RelativeSource={RelativeSource Self}}" />
+    <Setter Property="controls:PressLook.Part" Value="track" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
     <Setter Property="FontFamily" Value="Segoe UI" />
     <Setter Property="FontSize" Value="13" />
@@ -691,6 +735,8 @@
                       CornerRadius="{DynamicResource RadiusScrollbarThumb}"
                       Background="{DynamicResource TextSecondary}" />
             </Border>
+            <Border x:Name="ring" Grid.Column="1" Width="42" Height="24" Margin="-2" BorderThickness="1"
+                    BorderBrush="Transparent" IsHitTestVisible="False" CornerRadius="{DynamicResource RadiusInput}" />
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
@@ -703,7 +749,7 @@
               <Setter TargetName="knob" Property="HorizontalAlignment" Value="Right" />
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="track" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
+              <Setter TargetName="ring" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Opacity" Value="0.5" />

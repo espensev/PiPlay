@@ -9,15 +9,11 @@ The owner retained three presets, three Settings tabs, the accent dial and color
 | IDs | Open issue or decision | Evidence |
 |---|---|---|
 | L-1, L-33 | Selecting a playable profile can pop it out with Auto off. With a Popout open, Auto can be turned off only. | `MainWindow.OpenProfile`, `AutoToggle` |
-| L-7 | With a curated global accent, new profiles cycle after six distinct colors. | `ProfileAccentService.PickDistinctProfileAccent` |
-| L-10, L-11 | Returning an opacity slider to its preset still stores an override. Idle above active is accepted and clamped. Settings displays 45% for stored values of 10–44%. A change to those floors requires revisiting ADR-0006. | `SettingsWindow.OpacitySlider_ValueChanged`, `WindowOpacityPolicy` |
+| L-11 | Settings displays 45% for stored opacity values of 10–44%. A change to that floor requires revisiting ADR-0006. | `SettingsWindow.DisplayPercent`, `WindowOpacityPolicy` |
 | L-12 | Confirm whether 72% idle opacity suits Soft Glass. The preset comment calls 82% active “near-opaque.” | `ThemeCatalog.cs` |
 | L-16 | Focused forwards accent, fade, pin and maximized state. Other overlay colors and sizes are fixed. | `YouTubeDomBridge` |
-| L-19–L-21, L-38 | The hue disc takes mouse input only. Its “readability” check validates hex. Partial input warns and disables **Done** on every tab. The swatch shows the stored color even when contrast correction lightens the painted accent. | `AccentColorPicker.xaml`, `AccentReadabilityPolicy`, `SettingsWindow.xaml` |
-| L-25 | Check whether a repeat Settings request reaches the existing-dialog branch while `ShowDialog` is modal. | `MainWindow.OpenSettings` |
-| L-31, L-39 | `AccentAmber` has one fixed-color consumer. `DarkButton`, `IconButton`, `CloseIconButton` and `PinToggle` lack pressed states. | `MainWindow.xaml`, `src/PiPlay/Theme/ControlStyles.xaml` |
 | L-30 | At narrow widths the button shows no label while the video returns. Its tooltip and its accessible name still say it. | `MainWindow.ApplyPopoutActionState` |
-| L-34, L-36, L-52 | **Cancel** is the default in `AskConfirm`. Verify its initial keyboard focus. The confirm and info boxes keep their buttons inline, while the profile dialogs have a footer. Both files sit at the project root. | `Prompt.cs`, `ProfileDialogs.cs` |
+| L-52 | Both dialog files sit at the project root. | `Prompt.cs`, `ProfileDialogs.cs` |
 | L-66 | In a page's first moments an attempt to silence the main window can fail. Seen in two probe runs, cause unknown. PiPlay now tries for about a second and logs "attempts to go silent". If that is not enough, the launch still ends in a message box, and Auto skips that video. | `PopoutLaunchPolicy.RequireAcknowledgedSourceSuppressionAsync` |
 
 ## 4. Simplification plan

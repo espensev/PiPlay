@@ -166,6 +166,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         BorderlessWindowHelper.EnableExpandedResizeZones(this);
+        Controls.KeyboardPlace.KeepIn(this);
 
         _settings = initialSettings ?? _settingsService.Load();
         _saidNotSaved = _settings.IsStandIn;   // the question at start said it
@@ -1560,8 +1561,14 @@ public partial class MainWindow : Window
     {
         if (!ProfileCommandsAvailable) return;
         UpdateSourceCommandAvailability();   // the page may have moved since the last report
-        if (_savedProfile is { } saved) EditProfile(saved, dialogOwner);
-        else await SaveProfileCoreAsync(dialogOwner);
+        if (_savedProfile is null)
+        {
+            await SaveProfileCoreAsync(dialogOwner);
+            return;
+        }
+        EditProfile(_savedProfile, dialogOwner);
+        // Deleted, and the page cannot be saved again: the star is off, so its neighbour takes the keyboard.
+        if (IsActive && !SaveProfileButton.IsEnabled) ProfilesButton.Focus();
     }
 
     internal void SetLastUrlForTests(string url) => _settings.LastUrl = url;
@@ -1726,7 +1733,14 @@ public partial class MainWindow : Window
 
     private void EditProfile(Profile original, Window dialogOwner)
     {
-        if (!ProfileCommandsAvailable) return;
+        if (_savingProfile || !ProfileCommandsAvailable) return;
+        _savingProfile = true;   // a double click in the Focused view asks twice
+        try { AskAndApplyEdit(original, dialogOwner); }
+        finally { _savingProfile = false; }
+    }
+
+    private void AskAndApplyEdit(Profile original, Window dialogOwner)
+    {
         var isActive = ReferenceEquals(original, ActiveProfile);
 
         var choice = AskEditProfile(dialogOwner, new EditProfileRequest(

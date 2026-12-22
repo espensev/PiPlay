@@ -16,6 +16,8 @@
   <Window.Resources>
     <!-- Text tabs: the accent underline marks the selection, a frame around the words marks focus. -->
     <Style x:Key="SettingsTab" TargetType="RadioButton">
+      <Setter Property="controls:PressLook.IsHeld" Value="{Binding IsPressed, RelativeSource={RelativeSource Self}}" />
+      <Setter Property="controls:PressLook.Part" Value="ring" />
       <Setter Property="Height" Value="{DynamicResource DensityControlHeight}" />
       <Setter Property="Margin" Value="0,0,22,0" />
       <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
@@ -57,6 +59,7 @@
 
     <!-- A choice shown as a picture with words under it. -->
     <Style x:Key="PictureCard" TargetType="RadioButton">
+      <Setter Property="controls:PressLook.IsHeld" Value="{Binding IsPressed, RelativeSource={RelativeSource Self}}" />
       <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
       <Setter Property="Background" Value="{DynamicResource SurfaceRaised}" />
       <Setter Property="BorderBrush" Value="Transparent" />
@@ -76,6 +79,9 @@
                       CornerRadius="{DynamicResource RadiusPanel}" Padding="{TemplateBinding Padding}">
                 <ContentPresenter />
               </Border>
+              <!-- Beside the border: the card with the keyboard is always the chosen one. -->
+              <Border x:Name="ring" Margin="-2" BorderThickness="1" BorderBrush="Transparent"
+                      IsHitTestVisible="False" CornerRadius="{DynamicResource RadiusPanel}" />
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
@@ -86,7 +92,7 @@
                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
               </Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
+                <Setter TargetName="ring" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -95,6 +101,7 @@
     </Style>
 
     <Style x:Key="QuietButton" TargetType="Button">
+      <Setter Property="controls:PressLook.IsHeld" Value="{Binding IsPressed, RelativeSource={RelativeSource Self}}" />
       <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
       <Setter Property="FontFamily" Value="Segoe UI" />
       <Setter Property="FontSize" Value="13" />
@@ -234,7 +241,7 @@
 
           <!-- How far the accent reaches into the chrome: 0 paints only the primary action, 50 is the
                default, above 50 it spreads over the title bar, the window frame, the card and this header. -->
-          <Grid Margin="0,8,0,0">
+          <Grid Margin="0,4,0,0">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="74" />
               <ColumnDefinition Width="*" />
@@ -404,6 +411,9 @@
                     AutomationProperties.Name="Idle whole popout opacity" />
             <TextBlock x:Name="IdleOpacityValueText" Grid.Row="2" Grid.Column="2" Style="{StaticResource RowValue}" />
           </Grid>
+          <!-- Always takes its room, or a drag would move the slider under the pointer. -->
+          <TextBlock x:Name="IdleOpacityNote" Style="{StaticResource SectionNote}" MinHeight="16"
+                     AutomationProperties.LiveSetting="Polite" />
         </StackPanel>
 
         <!-- Privacy: distinct Reset app state vs Clear browser data wording/actions
@@ -443,8 +453,7 @@
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
             <Button x:Name="DoneButton" Style="{StaticResource AccentButton}"
                     Content="Done" MinWidth="84" MinHeight="{DynamicResource DensityControlHeight}"
-                    IsDefault="True" IsEnabled="{Binding IsSelectedReadable, ElementName=AccentPicker}"
-                    Click="DoneButton_Click"
+                    IsDefault="True" Click="DoneButton_Click"
                     ToolTip="Apply your changes and close Settings"
                     AutomationProperties.Name="Done" />
             <!-- Cancel is what closing does: the preview is undone. -->
