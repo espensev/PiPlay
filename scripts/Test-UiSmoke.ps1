@@ -186,10 +186,18 @@ try {
 
     function Test-Popout {
         $handOver = Start-PiPlay $VideoUrl
-        if (-not $handOver.WaitForExit(20000) -or $handOver.ExitCode -ne 0) { throw 'A second launch could not hand its link over.' }
+        try {
+            if (-not $handOver.WaitForExit(20000) -or $handOver.ExitCode -ne 0) { throw 'A second launch could not hand its link over.' }
+        }
+        finally {
+            # A launch that cannot hand over stays open behind its message box.
+            if (-not $handOver.HasExited) { $handOver.Kill($true); [void]$handOver.WaitForExit(5000) }
+        }
 
         $until = (Get-Date).AddSeconds(60)
-        while (-not ($viewSwitch = Find-Element $inPiPlay -id 'PresentationToggle' -timeoutSec 1)) {
+        # A Popout that opens in the Focused view has no top bar. The page's own button shows that it is there.
+        while (-not ($viewSwitch = Find-Element $inPiPlay -id 'PresentationToggle' -timeoutSec 1) -and
+            -not (Find-Element $inPage -name 'Switch to Standard view' -timeoutSec 0)) {
             if ((Get-Date) -ge $until) { throw 'Pop out video did not open a Popout.' }
             # The button is on as soon as the address names a video. Before the page has it, a press gives a message.
             $message = Find-Element $inPiPlay -name 'OK' -timeoutSec 0
@@ -199,7 +207,10 @@ try {
         }
         Write-Host 'OK  Pop out video opens the Popout' -ForegroundColor Green
 
-        $viewSwitch.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+        if ($viewSwitch) {
+            $view = $viewSwitch.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+            if ($view.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::Off) { $view.Toggle() }
+        }
         $back = Find-Element $inPage -name 'Switch to Standard view' -timeoutSec 30
         $refused = Select-String -LiteralPath (Join-Path $DataRoot 'logs\piplay.log') -SimpleMatch 'could not authorize the current document'
         if ($refused) { throw "YouTube's page refused PiPlay's script: $($refused[0].Line)" }

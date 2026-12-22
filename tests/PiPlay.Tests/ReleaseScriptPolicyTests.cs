@@ -218,6 +218,16 @@ public class ReleaseScriptPolicyTests
     }
 
     [Fact]
+    public void Ui_smoke_takes_either_first_view_and_leaves_no_second_launch_behind()
+    {
+        var script = Script("scripts/Test-UiSmoke.ps1");
+
+        Assert.Contains("-not (Find-Element $inPage -name 'Switch to Standard view' -timeoutSec 0)", script);
+        Assert.Contains("if ($view.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::Off) { $view.Toggle() }", script);
+        Assert.Contains("if (-not $handOver.HasExited) { $handOver.Kill($true)", script);
+    }
+
+    [Fact]
     public void Verify_stable_fails_closed_on_missing_source_commit()
     {
         var script = Script("scripts/Verify-StableDeploy.ps1");
