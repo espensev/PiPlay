@@ -15,7 +15,7 @@ internal static partial class Program
     static Action<WebView2>? s_beforeFirstPage;
 
     const string IsPlaying = "(()=>{const v=document.querySelector('#movie_player video');return !!v&&!v.paused&&v.currentTime>0})()";
-    const string DidNotLoad = "This page did not load. Check your connection.", IsSlow = "YouTube is taking long to answer.", Stopped = "The page stopped working.";
+    const string DidNotLoad = "This page did not load. Check your connection.", IsSlow = "YouTube is taking long to answer.", Stopped = "The page stopped working.", Hangs = "The page does not respond.";
     const string Held = """{"patterns":[{"urlPattern":"*://www.youtube.com/watch*"}]}""";
     static Button LineButton => (Button)Player!.FindName("PopoutNoticeButton");
     static string? LineAnswer => Player is not null && LineButton.IsVisible ? (string)LineButton.Content : null;
@@ -70,8 +70,10 @@ internal static partial class Program
 
     static async Task PressLine(string brings, WebView2? plays = null)
     {
-        await Click(LineButton); var browser = Named<WebView2>("Browser");
-        Check(brings, plays is not null ? await JsUntil(plays, IsPlaying, 15_000) && Line is null : await Until(() => Player is null, 8_000) && await JsUntil(browser, IsPlaying, 10_000), Told());
+        var pressed = Ms; await Click(LineButton); var browser = Named<WebView2>("Browser");
+        if (plays is not null) { Check(brings, await JsUntil(plays, IsPlaying, 15_000) && Line is null, Told()); return; }
+        var closed = await Until(() => Player is null, 8_000); var took = Ms - pressed;
+        Check(brings, closed && took < 1_500 && await JsUntil(browser, IsPlaying, 10_000), $"closed after {took} ms");
         if (Player is null) await Task.Delay(700);
     }
 
@@ -136,6 +138,18 @@ internal static partial class Program
 
         // A page that is stuck, and nobody has noticed yet.
         p = await OpenPopout(); if (p is null) return; page = PageOf(p); await Block(page, 12_000); await Task.Delay(1_000); await BringBack("a page that is stuck", within: 3_500);
+
+        // A page that hangs. The browser notices when the pointer moves over the page and nothing answers.
+        p = await OpenPopout(); if (p is null) return; page = PageOf(p);
+        async Task<long> Hang(int ms)
+        {
+            await Block(page, ms); var from = Ms;
+            for (var n = 0; Line is null && Ms - from < ms; n++) { await Hover(page, n % 2 == 0 ? 0.4 : 0.6, 0.6); await Task.Delay(250); }
+            return Ms - from;
+        }
+        after = await Hang(22_000); Check("a page that hangs: a line with the way back", await Tells(Hangs, "Bring video back", 100), $"after {after} ms: {Told()}"); await Seen("hang");
+        Check("the line goes when the page answers again", await Until(() => Line is null, 10_000) && await JsUntil(page, IsPlaying, 5_000) && Line is null, Told());
+        after = await Hang(40_000); Check("the next hang is told as well", await Tells(Hangs, "Bring video back", 100), $"after {after} ms: {Told()}"); await PressLine("its button brings the video back while it hangs");
 
         // The page's process ends, again and again.
         p = await OpenPopout(); if (p is null) return; page = PageOf(p); await Seek(page, 60); await Task.Delay(700);
