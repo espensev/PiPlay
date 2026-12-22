@@ -1,3 +1,5 @@
+using PiPlay.Models;
+
 namespace PiPlay.Services;
 
 /// <summary>
@@ -11,6 +13,7 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
 
     private int? _seconds = seconds;
     private (int? Place, long At) _last;
+    private YouTubeTarget? _page;
 
     internal Func<long> Clock { private get; init; } = () => Environment.TickCount64;
 
@@ -35,7 +38,7 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
     /// <summary>
     /// An ad holds the video where it stands, and playing only moves it on. Any other jump is somebody's
     /// own choice, and then the position that waits is out of date. A page that shows no place in between
-    /// is loading anew. That moves the video too, but nobody chose it.
+    /// is loading anew. That moves the video too, but it is a choice only if the address names another start.
     /// </summary>
     /// <returns>The state, or null when it is not one of this video.</returns>
     private PlayerState? Follow(PlayerState? state)
@@ -45,9 +48,22 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
         if (look.Place - _last.Place is { } moved)
         {
             var playedOn = 2 * (look.At - _last.At) / 1000;   // at twice the speed, should the page answer late
-            if (moved < -Near || moved > playedOn + Near) _seconds = null;
+            if (moved < -Near || moved > playedOn + Near) SomeonePicked();
         }
         _last = look;
+
+        if (own is not null && YouTubeUrlHelper.TryParse(own.DocumentUrl, out var page))
+        {
+            if (_page is not null && _page.StartSeconds != page.StartSeconds) SomeonePicked();
+            _page = page;
+        }
         return own;
+    }
+
+    private void SomeonePicked()
+    {
+        if (_seconds is null) return;
+        Log.Info("Returned video: another time was picked; the position no longer waits.");
+        _seconds = null;
     }
 }

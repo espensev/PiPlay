@@ -805,7 +805,6 @@ public partial class MainWindow : Window
     private void NavigateInternal(string? input, YouTubeTarget? profileTarget = null)
     {
         HideSourceNotice();
-        ForgetLateSeek();   // whatever opens now has a position of its own
         _pendingProfileTarget = profileTarget;
         _profileNavigationId = null;
         if (!_browserReady || Browser.CoreWebView2 is null)

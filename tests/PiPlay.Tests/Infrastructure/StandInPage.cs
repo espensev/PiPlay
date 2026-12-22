@@ -15,8 +15,11 @@ internal sealed class StandInPage
     public string Address { get; set; } = "about:blank";
     public bool Muted { get; private set; }
 
-    /// <summary>What a script returns, as the JSON that WebView2 hands over.</summary>
-    public Func<string, string> Answer { get; set; } = _ => "null";
+    /// <summary>What a script returns, as the JSON that WebView2 hands over. Null: no answer yet.</summary>
+    public Func<string, string?> Answer { get; set; } = _ => "null";
+
+    /// <summary>Asks again for the answer that the last script still waits for.</summary>
+    public Action AnswerNow { get; private set; } = () => { };
 
     /// <summary>Puts this page into a browser control that was never started.</summary>
     public void OpenIn(WebView2 control)
@@ -40,7 +43,11 @@ internal sealed class StandInPage
                 return null;
             case "ExecuteScript":
                 var (script, whenDone) = ((string)arguments[0]!, arguments[1]!);
-                whenDone.GetType().GetMethod("Invoke", Any)!.Invoke(whenDone, [0, Answer(script)]);
+                AnswerNow = () =>
+                {
+                    if (Answer(script) is { } answer) whenDone.GetType().GetMethod("Invoke", Any)!.Invoke(whenDone, [0, answer]);
+                };
+                AnswerNow();
                 return null;
             default:
                 return null;
