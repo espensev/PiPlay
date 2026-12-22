@@ -277,6 +277,31 @@ public class LateSeekTests
         Assert.Null(page.Late.Missed);
     }
 
+    [Fact]
+    public async Task A_place_just_before_the_target_is_not_mistaken_for_it_playing_on()
+    {
+        // Three seconds later both places could have played on to 202. It is there, so nothing jumps back.
+        var page = new Page(rate: null) { At = 195 };
+        Assert.False(await page.Look());
+
+        page.At = 202;
+        Assert.True(await page.Look(afterMs: 3000));
+
+        Assert.Single(page.Asked);
+    }
+
+    [Fact]
+    public async Task What_was_written_into_a_page_that_is_gone_says_nothing_about_the_next()
+    {
+        var page = new Page { At = 60 };
+        Assert.False(await page.Look());
+
+        (page.NewDocument, page.At, page.Speed) = (true, 90, 1.25);   // where YouTube starts it now
+        await page.Finish();
+
+        Assert.Equal((200, 1.5), (page.At, page.Speed));
+    }
+
     [Theory]
     [InlineData(200, 1.5)]
     [InlineData(null, 1.5)]   // the speed alone is as much a claim as the time

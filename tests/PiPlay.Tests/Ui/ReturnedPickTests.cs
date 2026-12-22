@@ -124,6 +124,50 @@ public class ReturnedPickTests : IDisposable
         Assert.Equal("true", source.Page.Does("page.media.muted"));
     });
 
+    [Fact]
+    public void A_page_that_does_not_start_its_video_is_started_when_it_has_loaded() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB();
+        source.Page.Does("(page.media.paused = true, page.media.played.length = 0)");
+
+        source.HasLoaded();
+        StaTestThread.PumpFor(150);
+
+        Assert.False(source.Page.Paused);
+        source.Expect(200, 1.5);
+    });
+
+    [Fact]
+    public void A_page_that_loads_itself_again_does_not_bring_back_what_a_pick_replaced() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB(at: 0, startsAt: 340);
+        source.Buffers(start: 340);
+        StaTestThread.PumpFor(100);
+        source.Page.Does("(page.press(['.ytp-progress-bar-container', '#movie_player']), page.pickSpeed(2))");
+        StaTestThread.PumpFor(100);
+
+        source.StartsLoadingAgain(B, at: 754);
+        StaTestThread.PumpFor(100);
+        source.HasLoaded();
+        StaTestThread.PumpFor(100);
+
+        Assert.Empty(source.Page.Writes);
+    });
+
+    [Fact]
+    public void A_page_that_loads_itself_again_is_no_jump_whoever_looks_first() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB(at: 0, startsAt: 340);
+        source.Buffers(start: 340);
+        StaTestThread.PumpFor(100);
+
+        source.StartsLoadingAgain(B, at: 90);
+        source.HasLoaded();   // so the first look at the new page is not the wait's own
+        StaTestThread.PumpFor(100);
+
+        source.Expect(0, 1.5);
+    });
+
     [Theory]
     [InlineData("nobody picks", "0", 0)]
     [InlineData("someone picks 754", "(page.press(['.ytp-progress-bar-container', '#movie_player']), page.values.currentTime = 754)", 754)]
@@ -170,6 +214,43 @@ public class ReturnedPickTests : IDisposable
         StaTestThread.PumpFor(150);
 
         Assert.False(source.Page.Paused);
+    });
+
+    [Theory]
+    [InlineData("a click on the video", "page.press(['#movie_player'])")]
+    [InlineData("the key k", "page.key('k')")]
+    [InlineData("Space", "page.key(' ')")]
+    [InlineData("Enter on a button of the player", "page.input('keydown', ['button', '#movie_player'], { key: 'Enter' })")]
+    public void A_paused_video_that_someone_plays_first_plays(string with, string press) => StaTestThread.Invoke(() =>
+    {
+        _ = with;
+        var source = ThatLoadsB(paused: true);
+        source.Page.Does("(page.media.paused = true, page.media.played.length = 0)");   // for once YouTube does not start it
+        StaTestThread.PumpFor(100);
+
+        source.Page.Does($"({press}, page.media.paused = false, page.media.played.length = 1)");
+        source.HasLoaded();
+        StaTestThread.PumpFor(150);
+
+        Assert.False(source.Page.Paused);
+    });
+
+    [Theory]
+    [InlineData("page.press(['.ytp-settings-menu', '#movie_player'])")]
+    [InlineData("page.press(['.ytp-mute-button', '.ytp-volume-area', '#movie_player'])")]
+    [InlineData("page.key('Enter')")]                                    // a link somewhere on the page
+    [InlineData("page.press(['#movie_player'], { button: 2 })")]
+    [InlineData("page.input('keydown', ['input'], { key: ' ' })")]       // typing a search
+    public void A_press_that_plays_nothing_leaves_the_pause_waiting(string press) => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB(paused: true);
+        source.Page.Does("(page.media.paused = true, page.media.played.length = 0)");
+        StaTestThread.PumpFor(100);
+
+        source.Page.Does($"({press}, page.media.paused = false, page.media.played.length = 1)");
+        StaTestThread.PumpFor(150);
+
+        Assert.True(source.Page.Paused);
     });
 
     [Fact]
@@ -308,6 +389,17 @@ public class ReturnedPickTests : IDisposable
         StaTestThread.PumpFor(150);
 
         source.Expect(200, stands);
+    });
+
+    [Fact]
+    public void A_slider_that_was_let_go_picks_nothing_any_more() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatBuffers();
+
+        source.Page.Does("(page.input('pointerdown', ['input', '.ytp-settings-menu', '.ytp-popup']), page.input('pointerup', []), page.now += 1500, page.youTubeSetsSpeed(1.25))");
+        Start(source);   // YouTube has started it at a speed of its own
+
+        source.Expect(200, 1.5);
     });
 
     // --- Presses that move nothing ---

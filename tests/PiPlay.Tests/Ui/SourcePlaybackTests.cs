@@ -80,6 +80,13 @@ public class SourcePlaybackTests : IDisposable
             _browser.ContentLoading();
         }
 
+        /// <summary>The page loads itself anew, before the last of it had loaded.</summary>
+        public void StartsLoadingAgain(string video, int at)
+        {
+            Page.Does($"page.load('{Opened}', '{video}', {at})");
+            _browser.ContentLoading();
+        }
+
         /// <summary>Everything on the page has loaded, which can be seconds after its video began to play.</summary>
         public void HasLoaded(bool succeeded = true) => _browser.NavigationCompleted(succeeded);
 

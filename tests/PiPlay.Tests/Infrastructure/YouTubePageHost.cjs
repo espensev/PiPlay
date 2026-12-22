@@ -67,7 +67,7 @@ class Page {
       paused: false, readyState: 4, played: { length: 1 }, duration: 635, volume: 0.4, muted: false,
       seekable: { length: 1, start: () => 0, end: () => page.media.duration },
       closest: () => page.player,
-      play() { this.paused = false; return { catch() {} }; },
+      play() { this.paused = false; if (this.readyState > 2) this.played.length = 1; return { catch() {} }; },
       pause() { this.paused = true; },
     });
     for (const name of Object.keys(values)) {
