@@ -392,7 +392,8 @@ public static class YouTubeDomBridge
         bool fadeEnabled,
         int fadeDelayMs,
         bool topmost = false,
-        bool maximized = false)
+        bool maximized = false,
+        bool pageSaved = false)
     {
         var nonceJson = JsonSerializer.Serialize(nonce);
         var accentJson = JsonSerializer.Serialize(accentColor);
@@ -408,7 +409,7 @@ public static class YouTubeDomBridge
   const STYLE_ID = "piplay-focused-surface-style";
   const ROOT_ID = "piplay-focused-overlay";
   const ACTIVE_CLASS = "piplay-focused-active";
-  const config = { accent: {{accentJson}}, fadeEnabled: {{fade}}, fadeDelayMs: {{delay}}, topmost: {{(topmost ? "true" : "false")}}, maximized: {{(maximized ? "true" : "false")}} };
+  const config = { accent: {{accentJson}}, fadeEnabled: {{fade}}, fadeDelayMs: {{delay}}, topmost: {{(topmost ? "true" : "false")}}, maximized: {{(maximized ? "true" : "false")}}, pageSaved: {{(pageSaved ? "true" : "false")}} };
   let root = null;
   let controls = null;
   let boundPlayer = null;
@@ -424,8 +425,10 @@ public static class YouTubeDomBridge
   // YouTube enforces Trusted Types (CSP require-trusted-types-for 'script'): assigning an HTML
   // string to innerHTML throws there. Every overlay node is created with DOM calls instead.
   const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+  const STAR = "M12 3.6l2.6 5.3 5.9.8-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.8z";
   const icons = {
-    save: [["path", { d: "M12 3.6l2.6 5.3 5.9.8-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.8z" }]],
+    save: [["path", { d: STAR }]],
+    saved: [["path", { d: STAR, fill: "currentColor" }]],
     settings: [["path", { d: "M18.4,10.3 L20.9,10.4 V13.6 L18.4,13.7 L17.7,15.3 L19.4,17.2 L17.2,19.4 L15.3,17.7 L13.7,18.4 L13.6,20.9 H10.4 L10.3,18.4 L8.7,17.7 L6.8,19.4 L4.6,17.2 L6.3,15.3 L5.6,13.7 L3.1,13.6 V10.4 L5.6,10.3 L6.3,8.7 L4.6,6.8 L6.8,4.6 L8.7,6.3 L10.3,5.6 L10.4,3.1 H13.6 L13.7,5.6 L15.3,6.3 L17.2,4.6 L19.4,6.8 L17.7,8.7 Z M12,9.2 A2.8,2.8 0 1 0 12,14.8 A2.8,2.8 0 1 0 12,9.2 Z" }]],
     standardView: [["path", { d: "M3.5,5 H20.5 V19 H3.5 Z M3.5,9.5 H20.5" }]],
     pin: [["path", { d: "M9 4h6l-1 6 3 3v2H7v-2l3-3zM12 15v5" }]],
@@ -606,6 +609,7 @@ public static class YouTubeDomBridge
   function cacheControls() {
     controls = root ? {
       title: root.querySelector(".piplay-focused-title"),
+      save: root.querySelector('[data-action="saveProfile"]'),
       pin: root.querySelector('[data-action="pinToggle"]'),
       fullscreenToggle: root.querySelector('[data-action="fullscreenToggle"]')
     } : null;
@@ -699,6 +703,12 @@ public static class YouTubeDomBridge
     if (!controls) cacheControls();
     bindMedia(video());
     updateTitle();
+    if (controls.save) {
+      const label = config.pageSaved ? "Saved. Edit this profile" : "Save as profile";
+      setIcon(controls.save, config.pageSaved ? "saved" : "save");
+      setAttribute(controls.save, "aria-label", label);
+      if (controls.save.title !== label) controls.save.title = label;
+    }
     if (controls.pin) {
       const label = config.topmost ? "Unpin popout from top" : "Pin popout on top";
       setAttribute(controls.pin, "aria-pressed", config.topmost);
@@ -835,13 +845,16 @@ public static class YouTubeDomBridge
       documentToken = null;
     },
     configure(next) {
+      const before = { ...config };
       if (next && typeof next.accent === "string") config.accent = next.accent;
       if (next && typeof next.fadeEnabled === "boolean") config.fadeEnabled = next.fadeEnabled;
       if (next && Number.isFinite(next.fadeDelayMs)) config.fadeDelayMs = Math.max(500, Math.min(10000, next.fadeDelayMs));
       if (next && typeof next.topmost === "boolean") config.topmost = next.topmost;
       if (next && typeof next.maximized === "boolean") config.maximized = next.maximized;
+      if (next && typeof next.pageSaved === "boolean") config.pageSaved = next.pageSaved;
       setAccent();
-      revealControls();
+      // The saved flag follows the page by itself, which is no reason to bring the controls up.
+      if (Object.keys(config).some(key => key !== "pageSaved" && config[key] !== before[key])) revealControls();
       updateControls();
     }
   };
@@ -896,18 +909,20 @@ public static class YouTubeDomBridge
         bool fadeEnabled,
         int fadeDelayMs,
         bool topmost,
-        bool maximized = false)
+        bool maximized = false,
+        bool pageSaved = false)
     {
         var accentJson = JsonSerializer.Serialize(accentColor);
         var delay = Math.Clamp(fadeDelayMs, 500, 10_000);
         var fade = fadeEnabled ? "true" : "false";
         var pin = topmost ? "true" : "false";
         var max = maximized ? "true" : "false";
+        var saved = pageSaved ? "true" : "false";
         return $$"""
 (() => {
   const surface = window.__piplayFocusedSurface;
   if (surface && typeof surface.configure === "function")
-    surface.configure({ accent: {{accentJson}}, fadeEnabled: {{fade}}, fadeDelayMs: {{delay}}, topmost: {{pin}}, maximized: {{max}} });
+    surface.configure({ accent: {{accentJson}}, fadeEnabled: {{fade}}, fadeDelayMs: {{delay}}, topmost: {{pin}}, maximized: {{max}}, pageSaved: {{saved}} });
 })()
 """;
     }

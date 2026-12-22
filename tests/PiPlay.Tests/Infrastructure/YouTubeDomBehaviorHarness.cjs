@@ -985,6 +985,60 @@ scenario("Focused surface buildRoot, configure, pause reveal, and idle-fade atte
   equal(environment.document.nativePlay.clickCount, 0, "nothing above may click YouTube's Play");
 });
 
+function expectStar(environment, saved, when) {
+  const star = environment.document.focused.controls.saveProfile;
+  const label = saved ? "Saved. Edit this profile" : "Save as profile";
+  equal(star.getAttribute("aria-label"), label, `${when}: star aria-label`);
+  equal(star.title, label, `${when}: star title`);
+  equal(star.children.length, 1, `${when}: one icon`);
+  const shape = star.children[0].children[0];
+  equal(shape.getAttribute("fill"), saved ? "currentColor" : null, `${when}: star fill`);
+  assert(/^M12 3\.6l/.test(shape.getAttribute("d")), `${when}: still the star`);
+}
+
+scenario("Focused star follows the saved flag without bringing the controls up", () => {
+  const environment = focusedEnvironment();
+  const { root } = environment.document.focused;
+  const visible = () => root.classList.contains("is-visible");
+  expectStar(environment, false, "a page that is not saved");
+  runNextTimeout(environment);
+  equal(visible(), false, "the controls have faded");
+
+  execute(environment, input.focusedConfigureSavedScript);
+  expectStar(environment, true, "a saved page");
+  equal(visible(), false, "a saved page alone must not show the controls");
+  execute(environment, input.focusedConfigureUnsavedScript);
+  expectStar(environment, false, "the next page");
+  equal(visible(), false, "leaving a saved page must not show them either");
+  equal(environment.timers.size, 0, "nor leave a fade to run");
+
+  execute(environment, input.focusedConfigureSavedPinnedScript);
+  expectStar(environment, true, "saved and pinned at once");
+  equal(visible(), true, "a Pin change still shows the controls");
+});
+
+scenario("Focused star keeps its answer through a page load, a rebuilt overlay and a view switch", () => {
+  const loaded = createEnvironment();
+  execute(loaded, input.focusedSavedScript);
+  authorizeFocused(loaded);
+  expectStar(loaded, true, "a new page");
+
+  const environment = focusedEnvironment();
+  const first = environment.document.focused.root;
+  execute(environment, input.focusedConfigureSavedScript);
+  environment.document.body.replaceChildren(environment.document.player);
+  environment.window.emit("yt-navigate-finish");
+  [...environment.timers.values()].filter(timer => timer.delay === 0).forEach(timer => timer.callback());
+  assert(environment.document.focused.root !== first, "the overlay must have been rebuilt");
+  expectStar(environment, true, "a rebuilt overlay");
+
+  const surface = environment.window.__piplayFocusedSurface;
+  surface.deactivate();
+  execute(environment, input.focusedConfigureUnsavedScript);
+  surface.activate();
+  expectStar(environment, false, "back from the Standard view");
+});
+
 scenario("Focused selector failure withdraws harmlessly and reports inactive", () => {
   const environment = createEnvironment({ includePlayer: false });
   execute(environment, input.focusedScript);

@@ -665,6 +665,7 @@ internal static class Program
             settings: Settings(themeId: "soft-glass"))));
         list.Add(("P09-popout-sharp-intensity-0", () => PlayerShot("P09-popout-sharp-intensity-0", settings: Settings(intensity: 0))));
         list.Add(("P10-popout-sharp-intensity-100", () => PlayerShot("P10-popout-sharp-intensity-100", settings: Settings(intensity: 100))));
+        list.Add(("P12-popout-sharp-page-saved", () => PlayerShot("P12-popout-sharp-page-saved", prepare: p => p.ShowPageSaved(true))));
         // A long title beside the bar's full, middle and smallest button sets, under each preset.
         foreach (var theme in Themes)
         {

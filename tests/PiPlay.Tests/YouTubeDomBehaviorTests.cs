@@ -57,6 +57,14 @@ public class YouTubeDomBehaviorTests
                 "#FF5500", fadeEnabled: true, fadeDelayMs: 1800, topmost: true, maximized: true),
             focusedConfigureUnpinnedRestoreScript = YouTubeDomBridge.BuildPlayerFirstConfigurationScript(
                 "#2BAED0", fadeEnabled: true, fadeDelayMs: 2500, topmost: false, maximized: false),
+            focusedSavedScript = YouTubeDomBridge.BuildPlayerFirstSurfaceScript(
+                Nonce, "#2BAED0", fadeEnabled: true, fadeDelayMs: 2500, pageSaved: true),
+            focusedConfigureSavedScript = YouTubeDomBridge.BuildPlayerFirstConfigurationScript(
+                "#2BAED0", fadeEnabled: true, fadeDelayMs: 2500, topmost: false, pageSaved: true),
+            focusedConfigureUnsavedScript = YouTubeDomBridge.BuildPlayerFirstConfigurationScript(
+                "#2BAED0", fadeEnabled: true, fadeDelayMs: 2500, topmost: false, pageSaved: false),
+            focusedConfigureSavedPinnedScript = YouTubeDomBridge.BuildPlayerFirstConfigurationScript(
+                "#2BAED0", fadeEnabled: true, fadeDelayMs: 2500, topmost: true, pageSaved: true),
             titleCases = TitleCases.Select(row => new[] { (string)((object[])row)[0], (string)((object[])row)[1] }),
             returnScripts = new
             {

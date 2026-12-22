@@ -173,4 +173,30 @@ public class ProfileHeaderTests
         player.TryRetargetForNewWindow(Watch(FirstId));
         Assert.False(Named<Button>(main, "SaveProfileButton").IsEnabled);   // back on the Source's Home
     });
+
+    [Fact]
+    public void The_Popouts_own_star_gives_the_same_answer() => StaTestThread.Invoke(() =>
+    {
+        var main = Window(null, new Profile { Name = "First", Url = Watch(FirstId) });
+        var player = new PlayerWindow(null!, Watch(FirstId), false, null, 960, 540);
+        var star = (Button)player.FindName("SaveProfileButton");
+        void Says(string expected)
+        {
+            Assert.Equal(expected, AutomationProperties.GetName(star));
+            Assert.Equal(expected, AutomationProperties.GetName(Named<Button>(main, "SaveProfileButton")));
+        }
+
+        main.HostPlayerForTests(player);
+        Says("Saved. Edit this profile");                        // right as it opens
+
+        Assert.True(player.TryRetargetForNewWindow(Watch(SecondId)));
+        Says("Save as profile");
+
+        // Saved, then deleted again, without the page moving.
+        main.ReplaceSettingsForTests(new AppSettings { Profiles = { new Profile { Name = "Second", Url = Watch(SecondId) } } });
+        Says("Saved. Edit this profile");
+        main.ReplaceSettingsForTests(new AppSettings());
+        Says("Save as profile");
+        player.Close();
+    });
 }

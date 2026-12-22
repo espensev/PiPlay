@@ -1368,6 +1368,8 @@ public partial class MainWindow : Window
         PlaceholderSaveProfileButton.IsEnabled = SaveProfileButton.IsEnabled;
         PlaceholderSaveProfileButton.ToolTip =
             _savedProfile is not null ? SavedProfileTooltip : refusal ?? PlaceholderSaveProfileTooltip;
+
+        _player?.ShowPageSaved(_savedProfile is not null);
     }
 
     /// <summary>The star, the card's button and the Popout's own Save button.</summary>

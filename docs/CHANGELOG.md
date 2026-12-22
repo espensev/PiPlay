@@ -23,6 +23,7 @@
 - YouTube changing the address of its page no longer overwrites what you are typing in the address box.
 - While the video plays in the Popout, the address box says so and no longer shows the address of the hidden page.
 - The card in the main window also shows the Popout's view and whether it stays on top. Bring video back now comes first.
+- When the video is already saved, the card offers Edit profile, and the Popout's star is filled in the top bar and in Focused view.
 - Opening or closing a Popout re-fits the header. At some window widths the address box was cut off until the window was resized.
 - In Settings, picking the same accent again after "Reset to theme defaults" shows it. It kept showing the default.
 - In Settings, moving Intensity after choosing a theme keeps the accent of that theme. The app showed the old accent until Done.
