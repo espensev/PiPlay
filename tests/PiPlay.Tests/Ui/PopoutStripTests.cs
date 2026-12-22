@@ -226,6 +226,9 @@ public class PopoutStripTests
             Assert.Equal(label, System.Windows.Automation.AutomationProperties.GetName(star));
             Assert.Equal(saved, Icon("SaveProfileButton").IsFilled);
             Assert.Same(AppIcons.Star, Icon("SaveProfileButton").Data);
+            // The Focused view's own star hears it through this script.
+            Assert.Contains($"pageSaved: {(saved ? "true" : "false")}",
+                PlayerFirstSurfaceBridge.ConfigurationScript(w.FocusedSurfaceAppearance));
             Assert.All(new[] { "SettingsButton", "ExpandButton", "CloseButton" }, name => Assert.False(Icon(name).IsFilled));
         }
 

@@ -70,6 +70,7 @@ public partial class MainWindow : Window
     private string? _sourceAddress;
     // What the box holds when nothing in it waits to be sent. Any other text was typed there since.
     private string _settledBoxText = string.Empty;
+    private bool _deactivated;
     private bool _placementRestored;
     // The profile that already holds the open page, which the star edits instead of saving again.
     private Profile? _savedProfile;
@@ -209,6 +210,8 @@ public partial class MainWindow : Window
         WireProfilePanel();
         RefreshProfiles();
         ApplyChannelTitle();
+        Activated += (_, _) => _deactivated = false;
+        Deactivated += (_, _) => _deactivated = true;
         ShowAddressInBox();
         UpdatePopoutActionState();
         ApplySourceToolbarLayout(Width);
@@ -466,11 +469,13 @@ public partial class MainWindow : Window
 
         e.Cancel = true;
         Log.Info($"Source navigation blocked, opening externally: {Log.RedactUrl(e.Uri)}");
+        SettleAddressBox();   // the page stays, whatever the box asked for
         ExternalLinks.Open(e.Uri);
     }
 
     private async void Core_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
+        SettleAddressBox();   // opening the page that is already open reports no new address
         if (await CompleteProfileNavigationAsync(e.NavigationId, e.IsSuccess,
                 () => TryGetSourceCore()?.Source, WaitForProfileVideoAsync, target => StartVideoPopoutAsync(target)))
             return;
@@ -664,9 +669,21 @@ public partial class MainWindow : Window
     private void ShowSourceAddress(string url)
     {
         _sourceAddress = url;
-        if (!UrlBox.IsKeyboardFocused || UrlBox.Text == _settledBoxText) ShowAddressInBox();
+        SettleAddressBox();
         UpdatePopoutActionState();
         UpdateSourceCommandAvailability();
+    }
+
+    /// <summary>Show the open page's address, unless someone is in the middle of typing another.</summary>
+    private void SettleAddressBox()
+    {
+        // Switching to another app takes the keyboard but not the box's place: the text is still wanted.
+        var inUse = UrlBox.IsKeyboardFocused || (_deactivated && UrlBox.IsFocused);
+        if (inUse && UrlBox.Text != _settledBoxText) return;
+        var shown = UrlBox.Text;
+        ShowAddressInBox();
+        // Typing must replace the new address like it would have replaced the old one.
+        if (inUse && UrlBox.Text != shown) UrlBox.SelectAll();
     }
 
     /// <summary>
@@ -732,7 +749,8 @@ public partial class MainWindow : Window
         if (e.Key == Key.Escape)
         {
             ShowAddressInBox();
-            Keyboard.ClearFocus();
+            // With nothing focused no key reaches the window, and F6 or Ctrl+L would be dead.
+            if (!Focus()) Keyboard.ClearFocus();
             e.Handled = true;
             return;
         }

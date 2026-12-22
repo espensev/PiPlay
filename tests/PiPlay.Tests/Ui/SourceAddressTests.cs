@@ -134,6 +134,7 @@ public class SourceAddressTests
         Assert.True(UiInput.Press(main, Key.F6, source));
         main.SourceAddressChangedForTests(Video);
         Assert.Equal(Video, Box(main).Text);
+        Assert.Equal(Video, Box(main).SelectedText);   // typing still replaces it
 
         // Typed and left: the text waits there until the page moves on.
         Type(main, "half typed", source);
@@ -157,6 +158,27 @@ public class SourceAddressTests
         main.ShowSourcePlaceholder(false);
         Assert.Equal((results, Takes), Says(main));
     });
+
+    [Fact]
+    public void Text_survives_a_visit_to_another_app() => StaTestThread.Invoke(() =>
+    {
+        var main = Window(Channel);
+        using var source = Keyboarded(main);
+        Type(main, "half typed", source);
+
+        RaiseWindowEvent(main, "OnDeactivated");
+        Keyboard.ClearFocus();   // the other app has the keyboard, the box keeps its place
+        main.SourceAddressChangedForTests(Video);
+        Assert.Equal("half typed", Box(main).Text);
+
+        RaiseWindowEvent(main, "OnActivated");
+        main.SourceAddressChangedForTests(OtherVideo);   // back, but the keyboard went elsewhere
+        Assert.Equal(OtherVideo, Box(main).Text);
+    });
+
+    private static void RaiseWindowEvent(MainWindow main, string name) =>
+        typeof(Window).GetMethod(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(main, [EventArgs.Empty]);
 
     [Fact]
     public void F6_and_Enter_work_in_the_box_except_while_the_Popout_has_the_video() => StaTestThread.Invoke(() =>

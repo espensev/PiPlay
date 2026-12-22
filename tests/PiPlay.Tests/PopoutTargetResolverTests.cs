@@ -71,8 +71,9 @@ public class PopoutTargetResolverTests
     [InlineData("https://www.youtube.com/@name/live")]
     [InlineData("https://www.youtube.com/@name/live/?si=x")]
     [InlineData("https://www.youtube.com/channel/UCabc/live")]
-    [InlineData("https://WWW.YouTube.com/c/name/Live")]
-    [InlineData("https://www.youtube.com/clip/UgkxAbc")]
+    [InlineData("https://WWW.YouTube.com/c/name/live")]
+    [InlineData("https://music.youtube.com/explore")]
+    [InlineData("https://music.youtube.com/")]
     public void A_page_that_plays_something_can_be_popped_out(string address) =>
         Assert.True(PopoutTargetResolver.HasVideo(address));
 
@@ -94,7 +95,8 @@ public class PopoutTargetResolverTests
     [InlineData("https://www.youtube.com/feed/live")]
     [InlineData("https://www.youtube.com/hashtag/live")]
     [InlineData("https://www.youtube.com/live")]
-    [InlineData("https://www.youtube.com/clip")]
+    [InlineData("https://www.youtube.com/clip/UgkxAbc")]
+    [InlineData("https://www.youtube.com/@name/Live")]   // YouTube shows the channel
     [InlineData("https://accounts.google.com/signin/live")]
     [InlineData("https://example.com/@name/live")]
     [InlineData("https://example.com/clip/UgkxAbc")]

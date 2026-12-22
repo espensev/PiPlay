@@ -20,7 +20,8 @@
 - A main button that cannot be used yet keeps a readable label instead of fading out.
 - Pop out video is off when the page has no video, and its tooltip says "Open a video first".
 - An empty address box says what it takes: "Search YouTube or paste a link". It stays empty on YouTube's home page.
-- YouTube changing the address of its page no longer overwrites what you are typing in the address box.
+- YouTube changing the address of its page no longer overwrites or mixes with what you are typing in the address box.
+- After Escape in the address box, Ctrl+L, F6 and Alt+D work straight away. They did nothing until you clicked.
 - While the video plays in the Popout, the address box says so and no longer shows the address of the hidden page.
 - The card in the main window also shows the Popout's view and whether it stays on top. Bring video back now comes first.
 - When the video is already saved, the card offers Edit profile, and the Popout's star is filled in the top bar and in Focused view.

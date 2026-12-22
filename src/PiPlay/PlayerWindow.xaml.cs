@@ -677,8 +677,7 @@ public partial class PlayerWindow : Window
     {
         try
         {
-            var bridge = await PlayerFirstSurfaceBridge.CreateAsync(core, _accentColor, _fadeEnabled,
-                (int)_idleTimer.Interval.TotalMilliseconds, Topmost, WindowState == WindowState.Maximized, _pageSaved);
+            var bridge = await PlayerFirstSurfaceBridge.CreateAsync(core, FocusedSurfaceAppearance);
             if (_closing)
             {
                 bridge.Dispose();
@@ -1124,10 +1123,13 @@ public partial class PlayerWindow : Window
         UpdatePopoutEdgeBorder();
     }
 
+    /// <summary>What the Focused view's page controls are told, on creation and on every change.</summary>
+    internal PlayerFirstSurfaceAppearance FocusedSurfaceAppearance => new(
+        _accentColor, _fadeEnabled, (int)_idleTimer.Interval.TotalMilliseconds, Topmost,
+        WindowState == WindowState.Maximized, _pageSaved);
+
     private void RefreshFocusedSurfaceAppearance() =>
-        _playerFirstSurfaceBridge?.ApplyAppearance(
-            _accentColor, _fadeEnabled, (int)_idleTimer.Interval.TotalMilliseconds, Topmost,
-            WindowState == WindowState.Maximized, _pageSaved);
+        _playerFirstSurfaceBridge?.ApplyAppearance(FocusedSurfaceAppearance);
 
     /// <summary>True when the effective idle opacity is a step below the active level, so the
     /// window has an idle dip to ease to. Independent of <see cref="_fadeEnabled"/>:

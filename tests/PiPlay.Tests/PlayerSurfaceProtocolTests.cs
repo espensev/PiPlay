@@ -93,9 +93,9 @@ public class PlayerSurfaceProtocolTests
     [Fact]
     public void Focused_appearance_updates_are_single_flight_and_latest_wins()
     {
-        var first = new PlayerFirstSurfaceAppearance("#111111", true, 1000, false);
-        var middle = new PlayerFirstSurfaceAppearance("#222222", false, 2000, false);
-        var latest = new PlayerFirstSurfaceAppearance("#333333", true, 3000, true);
+        var first = new PlayerFirstSurfaceAppearance("#111111", true, 1000, false, false, false);
+        var middle = new PlayerFirstSurfaceAppearance("#222222", false, 2000, false, false, false);
+        var latest = new PlayerFirstSurfaceAppearance("#333333", true, 3000, true, false, false);
         var firstGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var calls = new List<PlayerFirstSurfaceAppearance>();
         var callLock = new object();
@@ -125,8 +125,8 @@ public class PlayerSurfaceProtocolTests
     [Fact]
     public void Focused_appearance_updates_dedupe_identical_values_and_log_failure_once()
     {
-        var first = new PlayerFirstSurfaceAppearance("#111111", true, 1000, false);
-        var second = new PlayerFirstSurfaceAppearance("#222222", false, 2000, true);
+        var first = new PlayerFirstSurfaceAppearance("#111111", true, 1000, false, false, false);
+        var second = new PlayerFirstSurfaceAppearance("#222222", false, 2000, true, false, false);
         var calls = 0;
         var failures = 0;
         using var pump = new PlayerFirstSurfaceAppearancePump(
@@ -149,8 +149,8 @@ public class PlayerSurfaceProtocolTests
     [Fact]
     public void Focused_appearance_update_waits_for_the_replacement_navigation()
     {
-        var oldDocument = new PlayerFirstSurfaceAppearance("#111111", true, 1000, false);
-        var newDocument = new PlayerFirstSurfaceAppearance("#222222", false, 2000, true);
+        var oldDocument = new PlayerFirstSurfaceAppearance("#111111", true, 1000, false, false, false);
+        var newDocument = new PlayerFirstSurfaceAppearance("#222222", false, 2000, true, false, false);
         var firstGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var calls = new List<PlayerFirstSurfaceAppearance>();
         var callLock = new object();
@@ -190,8 +190,8 @@ public class PlayerSurfaceProtocolTests
         }, _ => { });
 
         pump.NavigationCompleted(succeeded: true);
-        pump.Enqueue(new PlayerFirstSurfaceAppearance("#111111", true, 1000, false));
-        pump.Enqueue(new PlayerFirstSurfaceAppearance("#222222", false, 2000, true));
+        pump.Enqueue(new PlayerFirstSurfaceAppearance("#111111", true, 1000, false, false, false));
+        pump.Enqueue(new PlayerFirstSurfaceAppearance("#222222", false, 2000, true, false, false));
         pump.Dispose();
         firstGate.SetResult();
 

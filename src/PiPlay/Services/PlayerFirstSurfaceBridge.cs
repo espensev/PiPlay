@@ -7,8 +7,8 @@ internal readonly record struct PlayerFirstSurfaceAppearance(
     bool FadeEnabled,
     int FadeDelayMs,
     bool Topmost,
-    bool Maximized = false,
-    bool PageSaved = false);
+    bool Maximized,
+    bool PageSaved);
 
 /// <summary>
 /// Serializes Focused-surface configuration IPC. While one WebView call is in flight, subsequent
@@ -206,16 +206,8 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
     }
 
     internal static async Task<PlayerFirstSurfaceBridge> CreateAsync(
-        CoreWebView2 core,
-        string accentColor,
-        bool fadeEnabled,
-        int fadeDelayMs,
-        bool topmost,
-        bool maximized = false,
-        bool pageSaved = false)
+        CoreWebView2 core, PlayerFirstSurfaceAppearance appearance)
     {
-        var appearance = new PlayerFirstSurfaceAppearance(
-            accentColor, fadeEnabled, fadeDelayMs, topmost, maximized, pageSaved);
         var bridge = new PlayerFirstSurfaceBridge(core, appearance);
         try
         {
@@ -234,17 +226,10 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
         }
     }
 
-    internal void ApplyAppearance(
-        string accentColor,
-        bool fadeEnabled,
-        int fadeDelayMs,
-        bool topmost,
-        bool maximized = false,
-        bool pageSaved = false)
+    internal void ApplyAppearance(PlayerFirstSurfaceAppearance appearance)
     {
         if (_disposed) return;
-        _latestAppearance = new PlayerFirstSurfaceAppearance(
-            accentColor, fadeEnabled, fadeDelayMs, topmost, maximized, pageSaved);
+        _latestAppearance = appearance;
         _appearancePump.Enqueue(_latestAppearance);
     }
 
@@ -274,13 +259,13 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
         }
     }
 
-    private Task ApplyAppearanceAsync(PlayerFirstSurfaceAppearance appearance)
-    {
-        var script = YouTubeDomBridge.BuildPlayerFirstConfigurationScript(
+    private Task ApplyAppearanceAsync(PlayerFirstSurfaceAppearance appearance) =>
+        _core.ExecuteScriptAsync(ConfigurationScript(appearance));
+
+    internal static string ConfigurationScript(PlayerFirstSurfaceAppearance appearance) =>
+        YouTubeDomBridge.BuildPlayerFirstConfigurationScript(
             appearance.AccentColor, appearance.FadeEnabled,
             appearance.FadeDelayMs, appearance.Topmost, appearance.Maximized, appearance.PageSaved);
-        return _core.ExecuteScriptAsync(script);
-    }
 
     private void Core_NavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {

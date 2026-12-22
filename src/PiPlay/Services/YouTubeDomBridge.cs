@@ -909,8 +909,8 @@ public static class YouTubeDomBridge
         bool fadeEnabled,
         int fadeDelayMs,
         bool topmost,
-        bool maximized = false,
-        bool pageSaved = false)
+        bool maximized,
+        bool pageSaved)
     {
         var accentJson = JsonSerializer.Serialize(accentColor);
         var delay = Math.Clamp(fadeDelayMs, 500, 10_000);
