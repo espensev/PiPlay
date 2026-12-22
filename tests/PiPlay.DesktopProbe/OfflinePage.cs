@@ -42,6 +42,7 @@ internal static partial class Program
           * { margin: 0 } body { font: 14px sans-serif } h1 { position: absolute; left: 700px; top: 10px; color: #c00 }
           #movie_player { position: absolute; left: 0; top: 0; width: 640px; height: 400px; background: #223; color: #fff } video { width: 640px; height: 250px; display: block }
           .ytp-progress-bar-container { position: absolute; left: 0; top: 260px; width: 600px; height: 20px; background: #456 } .ytp-progress-bar { height: 20px }
+          #cover { position: absolute; left: 0; top: 250px; width: 640px; height: 36px }
           .ytp-next-button { position: absolute; left: 0; top: 290px } .ytp-volume-panel { position: absolute; left: 0; top: 330px; width: 80px; height: 20px; background: #654 }
           .ytp-settings-menu { position: absolute; left: 120px; top: 285px; width: 300px; background: #333 } .ytp-menuitem { height: 22px } .ytp-speedslider { width: 260px }
           #related { position: absolute; left: 700px; top: 80px } #transcript, #chapter { position: absolute; left: 0; top: 420px; width: 200px; height: 20px } #chapter { left: 300px } #more { height: 3000px }
@@ -50,6 +51,7 @@ internal static partial class Program
         <div id="movie_player" class="html5-video-player" tabindex="-1">
           <video class="html5-main-video"></video>
           <div class="ytp-progress-bar-container"><div class="ytp-progress-bar" role="slider" tabindex="0"></div></div>
+          <div id="cover" hidden></div>
           <button class="ytp-next-button">Next</button>
           <div class="ytp-volume-panel" role="slider" tabindex="0">volume</div>
           <div class="ytp-popup ytp-settings-menu">

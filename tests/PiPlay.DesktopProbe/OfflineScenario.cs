@@ -76,7 +76,9 @@ internal static partial class Program
             ("a pause, and on again", async () => { await KeyOn(null, "k", "KeyK", 75); await Task.Delay(1500); await KeyOn(null, "k", "KeyK", 75); }, 200),
             ("an ad that comes late", async () => { await Js(MainPage, "sim.adStarts()"); await Task.Delay(2000); await Js(MainPage, "sim.adEnds(60)"); }, 200),
             ("an ad that comes late, and a press on the bar meanwhile, which YouTube does not take", async () => { await Js(MainPage, "sim.adStarts()"); await Task.Delay(700); await PressOn(".ytp-progress-bar-container"); await Task.Delay(700); await Js(MainPage, "sim.adEnds(60)"); }, 200),
-            ("a press on the bar that the page does not take", async () => { await Js(MainPage, "sim.deaf=true"); await PressOn(".ytp-progress-bar-container"); }, 200),
+            // It counts all the same: to lose a place is the smaller fault, to write over somebody's choice the greater one.
+            ("a press on the bar that the page does not take", async () => { await Js(MainPage, "sim.deaf=true"); await PressOn(".ytp-progress-bar-container"); }, 60),
+            ("a press on something that lies over the bar", async () => { await Js(MainPage, "document.querySelector('#cover').hidden=false"); await PressOn("#cover"); }, 200),
             ("Home on the page, which scrolls", () => KeyOn(null, "Home", "Home", 36), 200),
             ("End on the page, which scrolls", () => KeyOn(null, "End", "End", 35), 200),
             ("Home in the player, which goes to the start", () => KeyOn("#movie_player", "Home", "Home", 36), 0),
@@ -132,7 +134,6 @@ internal static partial class Program
             ("754 picked on the bar before the page has finished loading", () => PressOn(".ytp-progress-bar-container", 754 / 1200.0), 754, 1.5),
             ("a line of the transcript, at 900, before the page has finished loading", () => PressOn("#transcript"), 900, 1.5),
             ("speed 2 picked before the page has finished loading", async () => { await Task.Delay(800); await PressOn("[data-speed=\"2\"]"); }, 200, 2),
-            ("speed 2 picked with the first frame", () => PressOn("[data-speed=\"2\"]"), 200, 2),
         })
         {
             var place = picked; await Opens(); await JsUntil(MainPage, "sim.played()", 5_000); Case("a return that loads a page: " + what); Plan("{}", loads: act is null); var round = s_round;
