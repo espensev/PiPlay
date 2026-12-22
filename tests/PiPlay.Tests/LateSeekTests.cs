@@ -167,6 +167,24 @@ public class LateSeekTests
         Assert.Equal((200, 1.5), page.Asked[^1]);
     }
 
+    [Theory]
+    [InlineData("", "&t=900s", null)]   // a chapter opened as a new window, which PiPlay shows in this one
+    [InlineData("&t=60s", "", null)]
+    [InlineData("&t=60s", "&t=60s&pp=ygUEdGVzdA", 200)]
+    public async Task A_page_that_loads_anew_counts_if_its_address_names_another_start(string before, string after, int? seeksTo)
+    {
+        var watch = $"https://www.youtube.com/watch?v={A}";
+        var page = new Page { Address = watch + before, At = 60, TakesTime = false };
+        Assert.False(await page.Look());
+
+        (page.Address, page.Readable) = (watch + after, false);
+        Assert.False(await page.Look());
+        (page.Readable, page.At, page.TakesTime) = (true, 900, true);
+        Assert.True(await page.Look());
+
+        Assert.Equal((seeksTo, 1.5), page.Asked[^1]);
+    }
+
     [Fact]
     public void A_new_Popout_takes_over_the_position_that_was_still_waiting()
     {

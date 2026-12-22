@@ -60,11 +60,16 @@ public class SourcePlaybackTests : IDisposable
         public bool AdShows { get; set; }
         public bool Muted => _page.Muted;
 
+        /// <summary>The script that the page is slow to answer. PiPlay runs one at a time.</summary>
+        public string? SlowWith { get; set; }
+        public void AnswerNow() => _page.AnswerNow();
+
         /// <summary>What PiPlay ran in the page, and whether the page was silent by then.</summary>
         public List<(string Script, bool Silent)> Ran { get; } = [];
 
-        private string Answer(string script)
+        private string? Answer(string script)
         {
+            if (script == SlowWith) return null;
             if (script == YouTubeDomBridge.ReadStateScript)
             {
                 return JsonSerializer.Serialize(new
@@ -232,15 +237,37 @@ public class SourcePlaybackTests : IDisposable
     });
 
     [Fact]
-    public void An_address_that_someone_opens_ends_the_wait() => StaTestThread.Invoke(() =>
+    public void A_look_that_ends_after_the_pop_out_sets_nothing_any_more() => StaTestThread.Invoke(() =>
+    {
+        var source = Source.WithAPositionThatWaits();
+        source.SlowWith = YouTubeDomBridge.SuppressPlaybackScript;
+        var launch = source.Window.StartVideoPopoutForTests();
+        StaTestThread.PumpFor(400);   // the next look queues behind the launch
+
+        source.SlowWith = YouTubeDomBridge.ReadStateScript;
+        source.AnswerNow();
+        StaTestThread.PumpFor(100);
+        Assert.True(launch.IsCompletedSuccessfully);
+        Assert.NotNull(source.Popout);
+        source.Ran.Clear();
+
+        (source.SlowWith, source.AdShows) = (null, false);
+        source.AnswerNow();
+        StaTestThread.PumpFor(100);
+
+        Assert.Empty(source.Ran);
+    });
+
+    [Fact]
+    public void An_address_that_opens_in_the_browser_instead_leaves_the_position_waiting() => StaTestThread.Invoke(() =>
     {
         var source = Source.WithAPositionThatWaits();
 
-        source.Window.NavigateTo($"{Watch(A)}&t=900s");
+        source.Window.NavigateTo("https://example.org/");   // the page itself stays
         source.AdShows = false;
         StaTestThread.PumpFor(400);
 
-        Assert.Empty(source.Ran);
+        Assert.Equal(SetsThePosition, Assert.Single(source.Ran));
     });
 
     public void Dispose() => StaTestThread.Invoke(() =>
