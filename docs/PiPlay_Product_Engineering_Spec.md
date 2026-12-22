@@ -11,7 +11,7 @@ See [architecture decisions](DECISIONS.md), [theme values](Theme_Preset_Differen
 | Q-3 | Centralize DOM access. Treat missing elements and unexpected result schemas as recoverable. | `YouTubeDomBridge`, `YouTubeDomBehaviorTests` |
 | Q-4 | Use WebView2 Evergreen. | ADR-0003 |
 | Q-5 | Follow the [YouTube usage and page-script policy](YouTube_Compliance.md). | `NavigationPolicy`, `PlayerFirstSurfaceProtocol` |
-| Q-6 | Recover from URL, settings, navigation, network, runtime and script failures without crashes or stuck work. | `RuntimeFailurePolicyTests`, `SettingsServiceTests` |
+| Q-6 | Recover from URL, settings, navigation, network, runtime and script failures without crashes or stuck work. | `RuntimeFailurePolicyTests`, `PopoutTroubleTests`, `SettingsServiceTests` |
 | Q-7 | Keep move, resize, Pin, close/return, monitor restore and DPI behavior native and recoverable. | §16, `WindowPlacementServiceTests` |
 | Q-8 | Keep the visible player interactive at every fade and opacity level. | `WindowOpacityPolicyTests`, `PlayerSurfaceProtocolTests` |
 
@@ -111,7 +111,7 @@ Owns browsing, navigation, profiles, launch/return, placeholder and shared Setti
 
 ### 12.2 PlayerWindow / Popout Player
 
-Owns Popout playback, chrome, Pin, Fade, appearance, placement, state polling and the close report.
+Owns Popout playback, view, chrome, Pin, Fade, appearance, placement, state polling, the line about what does not work and the close report. It alone tells the two page bridges when a page has loaded and when one is left.
 
 ### 12.3 WebViewEnvironmentService
 
