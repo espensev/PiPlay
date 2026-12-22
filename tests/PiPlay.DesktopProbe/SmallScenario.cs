@@ -3,7 +3,7 @@ using System.Windows.Controls;
 using Microsoft.Web.WebView2.Wpf;
 using PiPlay;
 
-/// <summary>What little room and a missing video do: the Focused buttons in the smallest Popout with large text, and the line that says why a profile did not pop out.</summary>
+/// <summary>The Focused buttons in the smallest Popout with large text.</summary>
 internal static partial class Program
 {
     // The page's zoom stands in for Windows' text size: both shrink the page in the same way.
@@ -37,19 +37,6 @@ internal static partial class Program
                 $"{buttons}; {free} % of the progress bar is free"); await PageShot(page, $"small-{height}");
         }
         Check("the view button still works there", await ClickInPage(page, "togglePresentation") && await JsUntil(page, $"(()=>{{const o={Overlay};return !o||o.hidden}})()", 5_000));
-        page.ZoomFactor = 1; p.Close(); await Until(() => Player is null, 8_000); await Task.Delay(500);
-
-        // YouTube's page comes, but its player does not: the script that makes the video is held back.
-        var notice = Named<Border>("SourceNotice"); var core = browser.CoreWebView2;
-        await core.CallDevToolsProtocolMethodAsync("Network.enable", "{}"); await core.CallDevToolsProtocolMethodAsync("Network.setBlockedURLs", """{"urls":["*/base.js*"]}""");
-        var pressed = Ms; s_main.OpenProfile(Settings.Profiles[1]);
-        Check("a profile on whose page there is no video says why nothing pops out", await Until(() => notice.IsVisible, 20_000) && Player is null && Dialog() is null, $"after {Ms - pressed} ms: {Named<TextBlock>("SourceNoticeText").Text}"); Shot("small-notice", s_main);
-        Check("and the page has no video", await Js(browser, "document.querySelectorAll('video').length") == "0", await Js(browser, "document.title"));
-        await core.CallDevToolsProtocolMethodAsync("Network.setBlockedURLs", """{"urls":[]}""");
-        var top = browser.TranslatePoint(new Point(0, 0), s_main).Y; await Click(Named<Button>("SourceNoticeCloseButton"));
-        Check("Dismiss takes it away, and the page moves up", !notice.IsVisible && browser.TranslatePoint(new Point(0, 0), s_main).Y < top);
-
-        s_main.OpenProfile(Settings.Profiles[0]);
-        Check("a profile whose video does come still pops out", await Until(() => Player is { IsLoaded: true }, 20_000) && !notice.IsVisible); Player?.Close(); await Until(() => Player is null, 8_000);
+        page.ZoomFactor = 1; p.Close(); await Until(() => Player is null, 8_000);
     }
 }

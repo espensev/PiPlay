@@ -87,6 +87,13 @@ internal static partial class Program
         }, Dispatcher.CurrentDispatcher).Start();
     }
 
+    /// <summary>How long the player took to tell the new place after its video had been moved. PiPlay looks 250 ms after a write.</summary>
+    static void SayFollows()
+    {
+        foreach (var g in s_seen.Where(x => x.What.StartsWith("getCurrentTime()")).GroupBy(x => x.State.Contains(" LIVE") ? "a live stream" : "a video"))
+            Say($"     {g.Key}, moved {g.Count()} times: getCurrentTime() {string.Join(", ", g.GroupBy(x => x.What[17..]).OrderByDescending(x => x.Count()).Select(x => x.Count() == 1 ? x.Key : $"{x.Count()} x {x.Key}"))}");
+    }
+
     /// <summary>The record from a moment on, at most this many of its last lines. Times count from <paramref name="zero"/>.</summary>
     static void SayRecord(long from, int most = 60, long? zero = null)
     {

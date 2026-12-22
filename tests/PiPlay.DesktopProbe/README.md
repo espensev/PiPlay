@@ -28,6 +28,7 @@ Runs the real app in the real browser, on a desktop that is never shown. It clic
 | `race` | The Source stays silent when the Popout opens before the first frame, by a quick press and by Auto, and when its video starts again; it plays with sound after every way back |
 | `start` | With Auto on, PiPlay pops the last video out as it starts (review L-66) |
 | `position` | A video never gets the time of the one before it: a recommendation, **Next** and a Short in the Popout, a quick return, a quick press and Auto. A live stream has other clocks and counts by its distance to the live picture. The first pause in the Popout holds |
+| `watch` | What YouTube does by itself after a video has begun to play: no change of speed, sound or pause may come, because PiPlay takes one for somebody's pick. And ContentLoading comes before the first frame |
 | `live` | A stream goes out and comes back at the live picture: by the button after two minutes, by the button at once, and by Auto. The clocks of a stream differ by its kind: `live` takes one older than 13 hours in which viewers may go back, `live-locked` one in which they may not, `live-young` a younger one |
 | `live-back` | No checks, but numbers: what a time in the address does to a stream, and six ways to bring one back, side by side. Also `live-back-locked` and `live-back-young` |
 | `ad` | A video that comes back while the Source shows a real ad: the ad is left alone, the position follows it. First with an address without a time, then from 60 seconds; `real-ad` and `real-ad-60` run one of them |

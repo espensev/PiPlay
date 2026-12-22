@@ -79,6 +79,7 @@ internal static partial class Program
             ("a press on the bar that the page does not take", async () => { await Js(MainPage, "sim.deaf=true"); await PressOn(".ytp-progress-bar-container"); }, 200),
             ("Home on the page, which scrolls", () => KeyOn(null, "Home", "Home", 36), 200),
             ("End on the page, which scrolls", () => KeyOn(null, "End", "End", 35), 200),
+            ("Home in the player, which goes to the start", () => KeyOn("#movie_player", "Home", "Home", 36), 0),
             ("an arrow on the volume", () => KeyOn(".ytp-volume-panel", "ArrowRight", "ArrowRight", 39), 200),
             ("an arrow in the menu", () => KeyOn(".ytp-menuitem", "ArrowLeft", "ArrowLeft", 37), 200),
             ("a right click on the bar", () => PressOn(".ytp-progress-bar-container", button: "right"), 200),
@@ -89,15 +90,18 @@ internal static partial class Program
     static async Task Jumps()
     {
         // The line of a transcript, which PiPlay does not know: a real click where a moment can be hit, else the page's own jump in that moment.
-        foreach (var (what, plan, arms, place) in new[]
+        foreach (var (what, arms, place, speed) in new[]
         {
-            ("a jump to 900 between PiPlay's look and its write", "{}", "sim.onLook=()=>sim.seekTo(900)", 900.0),
-            ("a jump to 900 right after PiPlay's write", "{}", "sim.onWrite=()=>sim.seekTo(900)", 900),
-            ("a jump to 900 100 ms after PiPlay's write", "{}", "sim.onWrite=()=>setTimeout(()=>sim.seekTo(900),100)", 900),
-            ("the page itself takes the place back to 60 at once", "{}", "sim.onWrite=()=>sim.seekTo(60)", 200),
-            ("the page itself takes the place back to 60 after 100 ms", "{}", "sim.onWrite=()=>setTimeout(()=>sim.seekTo(60),100)", 200),
+            ("a jump to 900 between PiPlay's look and its write", "sim.onLook=()=>sim.seekTo(900)", 900.0, 1.5),
+            ("a jump to 900 right after PiPlay's write", "sim.onWrite=()=>sim.seekTo(900)", 900, 1.5),
+            ("a jump to 900 100 ms after PiPlay's write", "sim.onWrite=()=>setTimeout(()=>sim.seekTo(900),100)", 900, 1.5),
+            ("the page itself takes the place back to 60 at once", "sim.onWrite=()=>sim.seekTo(60)", 200, 1.5),
+            ("the page itself takes the place back to 60 after 100 ms", "sim.onWrite=()=>setTimeout(()=>sim.seekTo(60),100)", 200, 1.5),
+            ("speed 2 between PiPlay's look and its write", "sim.onLook=()=>sim.speed(2)", 200, 2),
+            ("speed 2 100 ms after PiPlay's write", "sim.onWrite=()=>setTimeout(()=>sim.speed(2),100)", 200, 2),
+            ("the page itself puts the speed back to 1 after 100 ms", "sim.onWrite=()=>setTimeout(()=>sim.speed(1),100)", 200, 1.5),
         })
-        { Case(what); await Opens(plan); await JsUntil(MainPage, "sim.played()&&sim.now().at>60.4", 5_000); await Js(MainPage, arms); await Returns(); await Stands(what, place, 1.5, 2500); }
+        { Case(what); await Opens(); await JsUntil(MainPage, "sim.played()&&sim.now().at>60.4", 5_000); await Js(MainPage, arms); await Returns(); await Stands(what, place, speed, 2500); }
 
         Case("a line of the transcript, at 900, while the video still starts"); await WhileItStarts(); await PressOn("#transcript"); await Js(MainPage, "sim.buffer=60"); await Stands("a line of the transcript while the video still starts", 900, 1.5, 3000);
         Case("a line of the transcript, at 900, while the returned place buffers"); await Opens(); await JsUntil(MainPage, "sim.played()", 5_000); await Js(MainPage, "sim.buffer=1500"); await Returns(); await Task.Delay(600); await PressOn("#transcript"); await Stands("a line of the transcript while the returned place buffers", 900, 1.5, 3500);
