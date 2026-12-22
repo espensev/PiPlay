@@ -13,10 +13,16 @@ public static class PopoutTargetResolver
         YouTubeUrlHelper.TryParse(uri, out var current) &&
         current.VideoId == expected.VideoId && current.PlaylistId == expected.PlaylistId;
 
-    public static YouTubeTarget? Resolve(string? currentSource, string? canonical)
+    /// <param name="loadedVideoId">
+    /// The video in the page's player. Where the address names none, it comes before the canonical link:
+    /// on YouTube Music that one can be a song behind.
+    /// </param>
+    public static YouTubeTarget? Resolve(string? currentSource, string? loadedVideoId, string? canonical)
     {
         if (YouTubeUrlHelper.TryParse(currentSource, out var fromSource))
             return fromSource;
+
+        if (loadedVideoId is not null) return new YouTubeTarget { VideoId = loadedVideoId };
 
         if (YouTubeUrlHelper.TryParse(canonical, out var fromCanonical))
             return fromCanonical;
@@ -27,7 +33,7 @@ public static class PopoutTargetResolver
     /// <summary>
     /// Whether the page at this address can have a video to pop out. A channel's live page plays one
     /// without naming it, and YouTube Music keeps a song playing under any page. <see cref="Resolve"/>
-    /// finds those through the canonical link. A clip's canonical link names the clip, not its video.
+    /// finds those through the player or the canonical link. A clip's canonical link names the clip.
     /// </summary>
     public static bool HasVideo(string? address)
     {
@@ -94,6 +100,13 @@ public static class PopoutTargetResolver
     public static int? ResolveLaunchSeconds(YouTubeTarget target, PlayerState? source) =>
         target.IsPlaylistOnly ? null
         : (source is not null && source.IsOf(target.VideoId) ? source.CurrentTime : null) ?? target.StartSeconds;
+
+    /// <summary>
+    /// Whether the video popped out plays in the Source. One that someone has just picked is about to,
+    /// also when the page still shows the video before, paused.
+    /// </summary>
+    public static bool IsPlaying(YouTubeTarget target, PlayerState? source) =>
+        source is not null && (!source.Paused || (!target.IsPlaylistOnly && !source.IsOf(target.VideoId)));
 
     /// <summary>
     /// A DOM read yields back to the dispatcher, so the YouTube SPA can advance the Source underneath

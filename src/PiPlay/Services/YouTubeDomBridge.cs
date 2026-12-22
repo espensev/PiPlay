@@ -23,13 +23,30 @@ public sealed record PlayerState(
     /// <summary>The video YouTube's player says it has loaded, or null when it does not say.</summary>
     internal string? VideoId { get; init; }
 
+    /// <summary>Whether any of it has played yet. A pause after that is somebody's own.</summary>
+    internal bool HasPlayed { get; init; }
+
     /// <summary>
     /// Whether this is a snapshot of that video. YouTube changes its address first and lets the player
     /// go on with the video before, for up to half a second, so the player's word comes before the address.
     /// </summary>
     internal bool IsOf(string? videoId) =>
-        (VideoId ?? (YouTubeUrlHelper.TryParse(DocumentUrl, out var page) ? page.VideoId : null)) is not { } own
-        || own == videoId;
+        (VideoId ?? VideoIn(DocumentUrl)) is not { } own || own == videoId;
+
+    /// <summary>
+    /// The player follows a new address within a second. A name that still differs long after that is no
+    /// video before, but another version of the same one, as a song and its video on YouTube Music can
+    /// be. From then on the address counts.
+    /// </summary>
+    internal PlayerState Settle(string? address, TimeSpan shownFor) =>
+        shownFor >= FollowsWithin && VideoIn(DocumentUrl) is { } named && named == VideoIn(address)
+            ? this with { VideoId = named }
+            : this;
+
+    internal static readonly TimeSpan FollowsWithin = TimeSpan.FromSeconds(10);   // slow lines included
+
+    private static string? VideoIn(string? address) =>
+        YouTubeUrlHelper.TryParse(address, out var target) ? target.VideoId : null;
 }
 
 /// <summary>
@@ -65,12 +82,14 @@ public static class YouTubeDomBridge
   {AskPlayer}
   const ask = question => {{ try {{ return question(); }} catch (e) {{ return null; }} }};
   // An ad plays in the same element, on its own clock. The player still knows the video's.
-  const time = adShowing ? ask(() => player.getCurrentTime()) : v.currentTime || 0;
+  // Before anything has loaded, zero is no position: the video may start elsewhere.
+  const time = adShowing ? ask(() => player.getCurrentTime()) : v.currentTime || (v.readyState > 0 ? 0 : null);
   return {{
     documentUrl: location.href,
     videoId: ask(() => player.getVideoData().video_id),
     currentTime: Number.isFinite(time) ? Math.floor(time) : null,
     paused: !!v.paused,
+    hasPlayed: v.played.length > 0,
     duration: Number.isFinite(v.duration) ? Math.floor(v.duration) : null,
     volume: Number.isFinite(v.volume) ? v.volume : null,
     muted: typeof v.muted === 'boolean' ? v.muted : null,
@@ -156,6 +175,7 @@ public static class YouTubeDomBridge
                     && YouTubeUrlHelper.IsVideoId(id.GetString())
                     ? id.GetString()
                     : null,
+                HasPlayed = root.GetProperty("hasPlayed").GetBoolean(),
             };
         }
         catch (Exception ex)

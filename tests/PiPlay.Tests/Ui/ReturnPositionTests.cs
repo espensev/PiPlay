@@ -17,8 +17,13 @@ public class ReturnPositionTests
         $"https://www.youtube.com/watch?v={id}{(list is null ? "" : $"&list={list}")}";
 
     private static PlayerState Sample(string address, string? inPlayer, int? seconds, bool paused = false,
-        double volume = 0.4, double? rate = 1.5) =>
-        new(seconds, paused, Duration: 635, volume, Muted: false, rate) { DocumentUrl = address, VideoId = inPlayer };
+        double volume = 0.4, double? rate = 1.5, bool played = true) =>
+        new(seconds, paused, Duration: 635, volume, Muted: false, rate)
+        {
+            DocumentUrl = address,
+            VideoId = inPlayer,
+            HasPlayed = played,
+        };
 
     /// <summary>A Popout that has played A for 200 seconds.</summary>
     private static PlayerWindow PopoutOnA(bool paused = false, string? list = null)
@@ -33,10 +38,11 @@ public class ReturnPositionTests
     private static PlayerReturnState Close(PlayerWindow popout) =>
         popout.CaptureReturnStateNowAsync().GetAwaiter().GetResult();
 
-    private static MainWindow Return(PlayerReturnState state)
+    private static MainWindow Return(PlayerReturnState state, bool wasPlaying = true, bool fromPlaylistPage = false)
     {
         var main = new MainWindow();
-        main.SeedPopoutReturnForTests(A, sourceWasPlayingAtPopout: true, sourceVolumeAtPopout: 1);
+        main.SeedPopoutReturnForTests(fromPlaylistPage ? null : A, wasPlaying, sourceVolumeAtPopout: 1,
+            popoutLaunchedWithoutVideo: fromPlaylistPage);
         main.ApplyReturnActionAsync(state).GetAwaiter().GetResult();
         return main;
     }
@@ -57,15 +63,49 @@ public class ReturnPositionTests
         Assert.False(main.PendingReturnReplayForTests!.Paused);
     });
 
-    [Fact]
-    public void Sound_and_speed_stay_as_they_were_set_in_the_Popout() => StaTestThread.Invoke(() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_video_opened_in_the_Popout_comes_back_playing_whatever_the_first_one_did(bool fromPlaylistPage) =>
+        StaTestThread.Invoke(() =>
+        {
+            var popout = PopoutOnA();
+            popout.TrackReturnIdentity(Watch(B));   // B is not loaded yet, so nobody knows about a pause
+
+            var main = Return(Close(popout), wasPlaying: false, fromPlaylistPage);
+
+            Assert.False(main.PendingReturnReplayForTests!.Paused);
+        });
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(Mix)]   // only the list is new
+    public void A_video_that_was_paused_when_it_was_popped_out_stays_paused(string? list) => StaTestThread.Invoke(() =>
+    {
+        var popout = new PlayerWindow(null!, Watch(A), false, null, 960, 540,
+            fallbackTarget: new YouTubeTarget { VideoId = A });
+        popout.TrackReturnIdentity(Watch(A, list));
+
+        var main = Return(Close(popout), wasPlaying: false);
+
+        if (list is null) Assert.Equal(ReturnAction.None, main.LastReturnActionForTests);
+        else Assert.True(main.PendingReturnReplayForTests!.Paused);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]   // a link that asks for a new window loads a page of its own
+    public void Sound_and_speed_stay_as_they_were_set_in_the_Popout(bool newPage) => StaTestThread.Invoke(() =>
     {
         var popout = PopoutOnA();
 
-        popout.TrackReturnIdentity(Watch(B));
+        if (newPage) Assert.True(popout.TryRetargetForNewWindow(Watch(B)));
+        else popout.TrackReturnIdentity(Watch(B));
         var replay = Return(Close(popout)).PendingReturnReplayForTests!;
 
         Assert.Equal((0.4, false, 1.5), (replay.Volume, replay.Muted, replay.PlaybackRate));
+        Assert.Null(replay.LastKnownSeconds);
+        Assert.False(replay.Paused);
     });
 
     [Fact]
@@ -147,10 +187,29 @@ public class ReturnPositionTests
     });
 
     [Fact]
+    public void A_pause_before_the_first_look_holds_too() => StaTestThread.Invoke(() =>
+    {
+        // PiPlay looks for the first time when the page has loaded, up to three seconds after it plays.
+        var popout = PopoutOnA();
+
+        Assert.False(popout.TakePlayNudge(Sample(Watch(A), A, 2, paused: true)));
+    });
+
+    [Fact]
+    public void A_video_that_gives_up_before_it_has_played_is_started() => StaTestThread.Invoke(() =>
+    {
+        var popout = PopoutOnA();
+
+        Assert.False(popout.TakePlayNudge(Sample(Watch(A), A, null, played: false)));   // still loading
+        Assert.True(popout.TakePlayNudge(Sample(Watch(A), A, 0, paused: true, played: false)));
+        Assert.False(popout.TakePlayNudge(Sample(Watch(A), A, 0, paused: true, played: false)));
+    });
+
+    [Fact]
     public void A_Popout_that_came_up_paused_is_started_once_per_page() => StaTestThread.Invoke(() =>
     {
         var popout = PopoutOnA();
-        var paused = Sample(Watch(A), A, 200, paused: true);
+        var paused = Sample(Watch(A), A, 200, paused: true, played: false);
 
         Assert.True(popout.TakePlayNudge(paused));
         Assert.False(popout.TakePlayNudge(paused));
@@ -164,7 +223,7 @@ public class ReturnPositionTests
     {
         var popout = new PlayerWindow(null!, Watch(A), false, null, 960, 540, nudgePlayOnInitialPause: false);
 
-        Assert.False(popout.TakePlayNudge(Sample(Watch(A), A, 200, paused: true)));
+        Assert.False(popout.TakePlayNudge(Sample(Watch(A), A, 200, paused: true, played: false)));
     });
 
     [Theory]

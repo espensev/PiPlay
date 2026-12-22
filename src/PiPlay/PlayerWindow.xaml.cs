@@ -490,12 +490,7 @@ public partial class PlayerWindow : Window
     {
         if (YouTubeUrlHelper.TryParse(source, out var t) && t.VideoId is not null)
         {
-            if (t.VideoId != _returnState.VideoId)
-            {
-                // Where the video before stood says nothing about this one. Sound and speed are the player's.
-                _returnState.LastKnownSeconds = null;
-                _returnState.Paused = null;
-            }
+            if (t.VideoId != _returnState.VideoId) ResetReturnMediaStateForNewTarget();
             _returnState.VideoId = t.VideoId;
             // Follows the video, including to null: a video OUTSIDE the list (recommendation
             // click) must not return wearing the stale playlist context.
@@ -578,13 +573,11 @@ public partial class PlayerWindow : Window
         ResetReturnMediaStateForNewTarget();
     }
 
+    // Where the video before stood says nothing about the next one. Sound and speed are the player's.
     private void ResetReturnMediaStateForNewTarget()
     {
         _returnState.LastKnownSeconds = null;
         _returnState.Paused = null;
-        _returnState.Volume = null;
-        _returnState.Muted = null;
-        _returnState.PlaybackRate = null;
     }
 
     private void PlayerFirstSurfaceBridge_ActionRequested(object? sender, string action)
@@ -817,14 +810,14 @@ public partial class PlayerWindow : Window
 
     /// <summary>
     /// The popout is the active surface now: whether it came up paused and gets one nudge to play
-    /// (play() is an allowed control under docs/YouTube_Compliance.md). The first read decides, because
-    /// any later pause is somebody's own. A popout launched from a paused source is never nudged.
+    /// (play() is an allowed control under docs/YouTube_Compliance.md). Once any of it has played, a pause
+    /// is somebody's own. A popout launched from a paused source is never nudged.
     /// </summary>
     internal bool TakePlayNudge(PlayerState state)
     {
-        if (!_nudgePlayOnInitialPause || _nudgedPlay) return false;
+        if (!_nudgePlayOnInitialPause || _nudgedPlay || !(state.Paused || state.HasPlayed)) return false;
         _nudgedPlay = true;
-        return state.Paused;
+        return !state.HasPlayed;
     }
 
     /// <summary>A watch page, or a Short someone opened in the Popout.</summary>
