@@ -224,7 +224,9 @@ No telemetry, analytics, crash upload, or credential collection (`PrivacyService
 
 - Give icon-only controls keyboard focus and accessible names. Name Pin and Pop out video for the next action.
 - While Source commands are available, focus the URL with `Ctrl+L` (Control only, excluding `AltGr+L`), `Alt+D` or unmodified `F6`. In `UrlBox`, `Escape` leaves the box and shows the address of the open page again, or nothing on Home.
-- Require 3:1 for toolbar glyphs on the title tint at every intensity. Require 4.5:1 for small accent text and for accent/destructive button labels on their state fills, disabled included.
+- Require 3:1 for glyphs, control edges and focus marks and 4.5:1 for text on every surface the accent tints. This holds for any accent at every intensity, also on hovered and checked controls. Require 4.5:1 for small accent text and for accent/destructive button labels on their state fills, disabled included.
+- Keep the smallest windows free of cut-off or overlapping controls at a display scale of 100 to 250%.
+- Limitation: Windows' text size does not reach the text of PiPlay's own windows, because WPF does not apply it. Only the display scale makes that text larger. YouTube's pages and the Focused view's buttons, which are part of the page, do follow it.
 
 ## 21. Packaging and release
 

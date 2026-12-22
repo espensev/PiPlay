@@ -53,6 +53,10 @@
 - A message or question of PiPlay no longer opens behind a pinned Popout.
 - The Settings button works again right after Reset app state.
 - Clear browser data no longer keeps a theme you were only trying out in Settings.
+- Accent intensity above 50% now has an effect you can see. The accent spreads over the title bar, the frame around the page, the card, the head of Settings and the Popout's top bar. Up to 50% nothing changes.
+- The Settings tabs, the buttons on the Privacy tab and the Dismiss button above the page have the size of the chosen theme.
+- The thin line before the Settings button can be seen.
+- At a display scale of 125, 150 or 175%, the lines between the parts of a window are sharp.
 
 ## 0.16.3 — 2026-12-03 (build 47)
 

@@ -244,7 +244,7 @@
             <Slider x:Name="AccentIntensitySlider" Grid.Column="1" Minimum="0" Maximum="100"
                     SmallChange="1" LargeChange="10" IsMoveToPointEnabled="True"
                     VerticalAlignment="Center" ValueChanged="AccentIntensitySlider_ValueChanged"
-                    ToolTip="0 keeps the accent on primary actions only; 50 is the default; above it the accent spreads over the whole window"
+                    ToolTip="0 keeps the accent on primary actions only; 50 is the default; above it the accent spreads over the window and the Popout's top bar"
                     AutomationProperties.Name="Accent intensity" />
             <TextBlock x:Name="AccentIntensityValueText" Grid.Column="2" Style="{StaticResource RowValue}" />
           </Grid>
