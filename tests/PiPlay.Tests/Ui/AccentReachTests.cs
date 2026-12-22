@@ -125,12 +125,13 @@ public class AccentReachTests : IDisposable
                 "ProfilesButton", "SourceNoticeCloseButton", "UrlBox"], raised.Select(c => c.Name).Order(StringComparer.Ordinal));
             Assert.All(raised, c => Assert.Equal(s.ShellOutline, Of(Shape(c)!.BorderBrush)));
         }
-        Use(themeId, 50);
-        Assert.All(raised, c => Assert.Equal(0, Of(Shape(c)!.BorderBrush).A));
 
-        // The panel that asks for WebView2 is not tinted.
+        // Still at 100. The panel that asks for WebView2 is not tinted.
         var retry = UiInput.Descendants<Button>(Named<Border>(main, "RuntimeErrorPanel")).Single(b => b.Content is "Retry");
         Assert.Equal(0, Of(Shape(retry)!.BorderBrush).A);
+
+        Use(themeId, 50);
+        Assert.All(raised, c => Assert.Equal(0, Of(Shape(c)!.BorderBrush).A));
     });
 
     [Theory]
