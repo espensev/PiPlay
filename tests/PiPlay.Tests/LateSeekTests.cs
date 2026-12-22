@@ -352,11 +352,30 @@ public class LateSeekTests
     public async Task A_stream_that_cannot_be_rewound_gets_the_speed_and_misses_nothing()
     {
         var page = new Page { At = null, Live = true };
-        Assert.False(await page.Look());
-        Assert.True(await page.Look());
+        while (!await page.Look()) Assert.InRange(page.Reads, 1, 10);
 
         Assert.Equal((null, 1.5), Assert.Single(page.Asked));
         Assert.Null(page.Late.Missed);
+    }
+
+    [Fact]
+    public async Task A_stream_whose_player_tells_no_place_for_a_moment_keeps_the_position()
+    {
+        var page = new Page(seconds: 8705, rate: null) { Live = true, At = 8800, Speed = null, TakesTime = false };
+        Assert.False(await page.Look());
+
+        for (var ads = 0; ads < 3; ads++)
+        {
+            (page.At, page.Speed) = (null, 1);      // the ad is over, and the player still tells of it
+            Assert.False(await page.Look());
+            Assert.False(await page.Look());
+            (page.At, page.Speed) = (8815, null);   // and here comes the next one
+            Assert.False(await page.Look());
+        }
+        (page.Speed, page.TakesTime) = (1, true);
+        await page.Finish();
+
+        Assert.Equal(8705, page.At);
     }
 
     [Theory]
@@ -513,9 +532,9 @@ public class LateSeekTests
     [Fact]
     public async Task A_pause_comes_once_the_video_plays_and_not_during_an_ad()
     {
-        var page = new Page(null, null, pause: true) { Started = false, Paused = true };
+        var page = new Page(null, null, pause: true) { NewDocument = true, Started = false, Paused = true };
         Assert.False(await page.Look());
-        (page.Started, page.Paused, page.Speed) = (true, false, null);   // an ad
+        (page.NewDocument, page.Started, page.Paused, page.Speed) = (false, true, false, null);   // an ad
         Assert.False(await page.Look());
         Assert.Equal(0, page.Pauses);
 
@@ -528,20 +547,34 @@ public class LateSeekTests
     [Fact]
     public async Task A_page_that_does_not_start_by_itself_has_the_pause_already()
     {
-        var page = new Page(null, null, pause: true) { Paused = true };   // it has a picture
+        var page = new Page(null, null, pause: true) { NewDocument = true, Paused = true };   // it has a picture
 
         Assert.True(await page.Look());
 
         Assert.Equal(0, page.Pauses);
     }
 
+    [Theory]
+    [InlineData(true, 1)]    // YouTube starts the video behind it
+    [InlineData(false, 0)]   // PiPlay has stopped it for the pop-out, and only somebody goes on with it
+    public async Task An_ad_that_stands_still_has_the_pause_already_if_it_did_so_at_the_pop_out(bool newPage, int pauses)
+    {
+        var page = new Page(null, null, pause: true) { NewDocument = newPage, Paused = true, Speed = null };
+        Assert.Equal(!newPage, await page.Look());
+
+        (page.NewDocument, page.Paused, page.Speed) = (false, false, 1);
+        Assert.True(await page.Look());
+
+        Assert.Equal(pauses, page.Pauses);
+    }
+
     [Fact]
     public async Task Someone_who_plays_it_first_is_not_paused()
     {
-        var page = new Page(null, null, pause: true) { Started = false, Paused = true };
+        var page = new Page(null, null, pause: true) { NewDocument = true, Started = false, Paused = true };
         Assert.False(await page.Look());
 
-        (page.Started, page.Paused, page.PlayPicked) = (true, false, true);
+        (page.NewDocument, page.Started, page.Paused, page.PlayPicked) = (false, true, false, true);
 
         Assert.True(await page.Look());
         Assert.Equal(0, page.Pauses);

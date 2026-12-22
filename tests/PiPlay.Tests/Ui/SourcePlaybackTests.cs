@@ -733,6 +733,24 @@ public class SourcePlaybackTests : IDisposable
         source.Expect(46200, 1);
     });
 
+    [Theory]
+    [InlineData("page.press(['.ytp-live-badge', '.ytp-button', 'button', '.ytp-chrome-bottom', '#movie_player'])")]
+    [InlineData("page.input('keydown', ['.ytp-live-badge', '.ytp-button', 'button', '.ytp-chrome-bottom', '#movie_player'], { key: 'Enter' })")]
+    public void LIVE_pressed_just_as_an_ad_ends_stays(string press) => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.Page.Does($"page.goesLive({StreamToElement}, 46800)");
+        source.PopOut();
+        source.Page.Does("page.ad(true)");
+        source.BringBack(at: StreamToElement + 46200, rate: 1);
+
+        source.Page.Does($"(page.ad(false), {press}, page.values.currentTime = 46930)");   // a jump that an ad can make as well
+        StaTestThread.PumpFor(150);
+
+        source.Expect(46930, 1);
+        Assert.Empty(source.Page.Writes);
+    });
+
     [Fact]
     public void A_live_stream_that_cannot_be_rewound_takes_no_place_either() => StaTestThread.Invoke(() =>
     {
