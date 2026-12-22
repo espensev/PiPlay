@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -28,5 +29,38 @@ internal static partial class Program
 
         p.Close(); await Until(() => Player is null, 8_000); await Task.Delay(500); await Click(pin); await Task.Delay(800);
         Check("it is said once", s_main.Topmost && Dialog() is null, $"pinned {s_main.Topmost}, {Dialog()?.Title ?? "no message"}");
+    }
+
+    /// <summary>Another program empties settings.json and still has it open while PiPlay closes.</summary>
+    static async Task EmptiedScenario()
+    {
+        Check("the browser starts", await Until(() => MainPage.CoreWebView2 is not null, 15_000)); Check("the window opens with the profiles", Settings.Profiles.Count == 3, Settings.Profiles.Count); await Task.Delay(1500);
+        var other = new FileStream(AppPaths.SettingsFile, FileMode.Truncate, FileAccess.ReadWrite, FileShare.None); await Click(Named<ToggleButton>("PinToggle")); await Task.Delay(1500);
+        Say($"     a change that cannot be saved: pinned {s_main.Topmost}, {Dialog()?.Title ?? "no message"}"); Dialog()?.Close();
+        s_afterwards = () =>
+        {
+            Say($"     PiPlay has closed. In its folder: {string.Join(", ", Directory.GetFiles(AppPaths.Root).Select(f => $"{Path.GetFileName(f)} {new FileInfo(f).Length}"))}"); other.Dispose();
+            var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false }; (start.Environment["PROBE_SCENARIO"], start.Environment["PROBE_DATA"]) = ("next-start", AppPaths.Root);
+            using var next = Process.Start(start)!; if (next.WaitForExit(90_000)) s_failed += next.ExitCode; else { next.Kill(true); Check("the next start comes up", false); }
+        };
+    }
+
+    /// <summary>PiPlay again, on the same data. A question would hold it up, so a second thread answers it and says so.</summary>
+    static void WatchForQuestions()
+    {
+        var ui = Native.GetCurrentThreadId();
+        new Thread(() =>
+        {
+            for (var i = 0; i < 1500 && !s_asked; i++)
+            {
+                Thread.Sleep(20); var box = Native.WindowsOf(ui).FirstOrDefault(w => Native.ClassOf(w) == "#32770" && Native.IsWindowVisible(w)); if (box == IntPtr.Zero) continue;
+                s_asked = true; Say("     it asks: " + string.Join(" / ", Native.ChildrenOf(box).Select(Native.TextOf))); Native.PostMessageW(box, 0x111, 11, Native.GetDlgItem(box, 11));   // go on without them
+            }
+        }) { IsBackground = true }.Start();
+    }
+
+    static async Task NextStartScenario()
+    {
+        await Task.Delay(1500); Check("the next start shows the profiles", Settings.Profiles.Count == 3, Settings.Profiles.Count); Check("and asks nothing", !s_asked && Dialog() is null, Dialog()?.Title); Say($"     pinned {s_main.Topmost}, which was the change that could not be saved");
     }
 }

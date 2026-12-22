@@ -40,6 +40,7 @@ Runs the real app in the real browser, on a desktop that is never shown. It clic
 | `small` | The Focused view's buttons in the smallest Popout with large text |
 | `locked-retry`, `locked-continue`, `locked-cancel` | PiPlay starts while another program has `settings.json`: the question, each answer to it, a second launch meanwhile, and what is left in the file |
 | `changed` | Another program edits `settings.json` while a pinned Popout lies over the main window: the message comes once and in front, and the edited file stays |
+| `emptied` | Another program empties `settings.json` and still has it open while PiPlay closes. PiPlay then starts again, on the same data: the profiles are there, and it asks nothing |
 
 ## Offline scenarios
 
