@@ -9,6 +9,9 @@ Runs the real app, with the real browser on live YouTube, on a desktop that is n
 | Scenario | Checks |
 |---|---|
 | `popout` | Pop out, pin, Focused view, its buttons, keyboard place behind a dialog, bring back |
+| `view` | The view button, its tooltip and the Source card name the view that is shown, and the top bar and the Focused buttons take turns. The probe makes the page refuse the Focused view, drop its buttons, hang and be busy. It also goes to the next video, to a channel and back, presses while a page loads, and double-clicks both view buttons |
+| `fail` | Each way the Popout can fail to play: the exact line, what its button does, and **Bring video back** from there, timed. An address outside YouTube, no network, no answer, a page that is stuck or crashes, a browser that does not start |
+| `hide` | How long the top bar and the Focused buttons stay after the pointer stops, for each hide delay, and after a click on Pin |
 | `shorts` | A Short stops in the Source, carries its position over and plays on after the return |
 | `settings` | Preview, tabs, cards and sliders, Cancel, Reset, Done |
 | `profiles` | The profile panel by mouse and keyboard, and each profile's own window (needs the profile panel) |
