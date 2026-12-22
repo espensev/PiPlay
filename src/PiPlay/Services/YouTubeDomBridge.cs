@@ -300,6 +300,9 @@ public static class YouTubeDomBridge
         catch { return null; }
     }
 
+    private const string DragRetireEvent = "piplay-drag-retire";
+    private const string FocusedWithdrawEvent = "piplay-focused-withdraw";
+
     /// <summary>
     /// Build the document-created script used by <see cref="PlayerSurfaceDragBridge"/>. Kept here
     /// with every other YouTube DOM selector (Q-3): the bridge owns WebView lifecycle/security,
@@ -317,8 +320,7 @@ public static class YouTubeDomBridge
         return $$"""
 (() => {
   "use strict";
-  if (window.top !== window || window.__piplaySurfaceDragInstalled) return;
-  window.__piplaySurfaceDragInstalled = true;
+  if (window.top !== window || window.__piplaySurfaceDrag) return;
 
   const nonce = {{nonceJson}};
   const thresholdX = {{horizontal}};
@@ -338,13 +340,19 @@ public static class YouTubeDomBridge
   let suppressClick = false;
   let documentToken = null;
 
-  window.__piplaySurfaceDrag = {
+  // A page that does not keep this gets no listeners either.
+  const surface = {
     authorizeDocument(nextToken) {
       documentToken = typeof nextToken === "string" && nextToken.length > 0 ? nextToken : null;
       clearGesture();
       clearSuppression();
     }
   };
+  window.__piplaySurfaceDrag = surface;
+  if (window.__piplaySurfaceDrag !== surface) return;
+  // One that lost it and gets it again must not have the older listeners take the gesture.
+  window.dispatchEvent(new Event("{{DragRetireEvent}}"));
+  window.addEventListener("{{DragRetireEvent}}", () => surface.authorizeDocument(null));
 
   function pathFor(event) {
     return typeof event.composedPath === "function" ? event.composedPath() : [event.target];
@@ -834,6 +842,20 @@ public static class YouTubeDomBridge
     postSurfaceState(false);
   }
 
+  // The window is in Standard view: nothing of the surface stays in the page, whatever state it is in.
+  function withdraw() {
+    enabled = false;
+    try { deactivateSurface(); }
+    catch (_) { /* it goes all the same */ }
+    for (const id of [ROOT_ID, STYLE_ID]) {
+      const left = document.getElementById(id);
+      if (left) left.remove();
+    }
+    root = null;
+    controls = null;
+    documentToken = null;
+  }
+
   // YouTube's page may refuse a part of this. Half a surface must not replace the native strip.
   function install() {
     mutationQueued = false;
@@ -898,23 +920,8 @@ public static class YouTubeDomBridge
     if (surfaceActive === true && root && !root.hidden && event.isTrusted) revealControls();
   }
 
-  document.addEventListener("pointermove", revealControlsFromPointer, true);
-  document.addEventListener("pointerdown", revealControlsFromInput, true);
-  document.addEventListener("keydown", revealControlsFromInput, true);
-  window.addEventListener("yt-navigate-finish", queueInstall);
-  new MutationObserver(mutations => {
-    // Ignore our own overlay construction. While active, only reconnect when the tracked
-    // player/media/root is replaced; normal page churn is handled by its media events.
-    if (root && mutations.every(mutation => root.contains(mutation.target))) return;
-    if (surfaceActive === true) {
-      if (!isWatchPage() || !root || !root.isConnected || !boundPlayer || !boundPlayer.isConnected ||
-          !boundMedia || !boundMedia.isConnected) queueInstall();
-      return;
-    }
-    if (isWatchPage()) queueInstall();
-  }).observe(document.documentElement || document, { childList: true, subtree: true });
-
-  window.__piplayFocusedSurface = {
+  // A page that does not keep this gets no listeners either.
+  const surface = {
     authorizeDocument(nextToken) {
       documentToken = typeof nextToken === "string" && nextToken.length > 0 ? nextToken : null;
       surfaceActive = null;
@@ -933,11 +940,6 @@ public static class YouTubeDomBridge
       enabled = true;
       install();
     },
-    deactivate() {
-      enabled = false;
-      deactivateSurface();
-      documentToken = null;
-    },
     configure(next) {
       const before = { ...config };
       if (next && typeof next.accent === "string") config.accent = next.accent;
@@ -952,6 +954,26 @@ public static class YouTubeDomBridge
       updateControls();
     }
   };
+  window.__piplayFocusedSurface = surface;
+  if (window.__piplayFocusedSurface !== surface) return;
+  // Not a part of the above: a page that loses it can still be told to take everything away.
+  window.addEventListener("{{FocusedWithdrawEvent}}", withdraw);
+
+  document.addEventListener("pointermove", revealControlsFromPointer, true);
+  document.addEventListener("pointerdown", revealControlsFromInput, true);
+  document.addEventListener("keydown", revealControlsFromInput, true);
+  window.addEventListener("yt-navigate-finish", queueInstall);
+  new MutationObserver(mutations => {
+    // Ignore our own overlay construction. While active, only reconnect when the tracked
+    // player/media/root is replaced; normal page churn is handled by its media events.
+    if (root && mutations.every(mutation => root.contains(mutation.target))) return;
+    if (surfaceActive === true) {
+      if (!isWatchPage() || !root || !root.isConnected || !boundPlayer || !boundPlayer.isConnected ||
+          !boundMedia || !boundMedia.isConnected) queueInstall();
+      return;
+    }
+    if (isWatchPage()) queueInstall();
+  }).observe(document.documentElement || document, { childList: true, subtree: true });
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", install, { once: true });
   else install();
@@ -998,14 +1020,15 @@ public static class YouTubeDomBridge
 """;
     }
 
-    /// <summary>Withdraw the Focused surface on an already-loaded watch document (live switch back to Standard).</summary>
+    /// <summary>
+    /// Withdraw the Focused surface from an already-loaded watch document: for Standard view, and for a
+    /// Focused view that did not open. Returns whether the page is free of it.
+    /// </summary>
     internal static string BuildDeactivatePlayerFirstSurfaceScript() =>
-        """
+        $$"""
 (() => {
-  const surface = window.__piplayFocusedSurface;
-  if (!surface || typeof surface.deactivate !== "function") return false;
-  surface.deactivate();
-  return true;
+  window.dispatchEvent(new Event("{{FocusedWithdrawEvent}}"));
+  return !document.getElementById("piplay-focused-overlay");
 })()
 """;
 

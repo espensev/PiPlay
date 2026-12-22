@@ -13,7 +13,8 @@ internal enum PopoutViewProblem
 /// <summary>
 /// The Popout's view as two facts: what was asked for, and what is shown (spec 10.4). YouTube's page decides
 /// whether the Focused view opens, so asking for it proves nothing. Everything that names the view follows
-/// <see cref="Shown"/>; <see cref="Asked"/> only says what the next page tries.
+/// <see cref="Shown"/>, which changes when the page has answered or has had its time; <see cref="Asked"/>
+/// only says what the next page tries.
 /// </summary>
 internal sealed class PopoutViewState(PopoutPresentation asked)
 {
@@ -37,6 +38,12 @@ internal sealed class PopoutViewState(PopoutPresentation asked)
 
     /// <summary>The Focused view was asked for, and this page has not failed to open it.</summary>
     internal bool IsWanted => Asked == PopoutPresentation.Focused && Problem == PopoutViewProblem.None;
+
+    /// <summary>
+    /// The page may have the Focused controls: it opens them now, or it keeps them until the next page takes
+    /// its place. At any other time they must go.
+    /// </summary>
+    internal bool MayBeInPage => IsWanted && (!IsPageLoading || Shown == PopoutPresentation.Focused);
 
     /// <summary>Someone, or a profile, asks for this view. Asking for Focused again is another try.</summary>
     internal void Ask(PopoutPresentation view, long now)
@@ -85,10 +92,17 @@ internal sealed class PopoutViewState(PopoutPresentation asked)
         Shown = PopoutPresentation.Standard;
     }
 
-    /// <summary>The page, or the way to move the window by it, reports that the Focused view works, or that it is gone.</summary>
+    /// <summary>
+    /// The page says that its Focused controls are there, or gone. Without them the bar is back, and that is
+    /// Standard at once. The page still has its time to bring them back.
+    /// </summary>
     internal void Report(bool open, long now)
     {
-        if (IsOpen && !open) _waitingSince = now;
+        if (IsOpen && !open)
+        {
+            _waitingSince = now;
+            Shown = PopoutPresentation.Standard;
+        }
         IsOpen = open;
         Settle(now);
     }
@@ -96,7 +110,9 @@ internal sealed class PopoutViewState(PopoutPresentation asked)
     /// <summary>This page cannot open it, however long one waits.</summary>
     internal void Refuse()
     {
-        if (IsWanted && !IsOpen && !IsPageLoading) GiveUp(PopoutViewProblem.DidNotOpen);
+        if (!IsWanted || IsPageLoading) return;
+        IsOpen = false;
+        GiveUp(PopoutViewProblem.DidNotOpen);
     }
 
     /// <summary>Time has passed.</summary>

@@ -198,6 +198,13 @@ class FakeElement extends EventHub {
     for (const child of children) this.appendChild(child);
   }
 
+  remove() {
+    if (!this.parentNode) return;
+    this.parentNode.children = this.parentNode.children.filter(child => child !== this);
+    this.parentNode = null;
+    this.disconnect();
+  }
+
   contains(candidate) {
     if (candidate === this) return true;
     return this.children.some(child => child.contains(candidate));
@@ -474,6 +481,7 @@ function createEnvironment(options = {}) {
     return id;
   };
   window.clearInterval = id => timers.delete(id);
+  window.dispatchEvent = event => window.emit(event.type, event);
 
   const observers = [];
   const sandbox = {
@@ -482,6 +490,7 @@ function createEnvironment(options = {}) {
     location: window.location,
     Node: { ELEMENT_NODE: 1 },
     MutationObserver: observerClass(observers),
+    Event: class { constructor(type) { this.type = type; } },
     performance: { now: () => 1000 },
     console,
   };
@@ -542,6 +551,11 @@ function authorizeFocused(environment) {
     "Focused document authorization script must return true");
   equal(execute(environment, input.focusedStateRequestScript), true,
     "Focused state request script must return true");
+}
+
+// What the window sends for the Standard view, and after a Focused view that did not open.
+function withdrawFocused(environment) {
+  equal(execute(environment, input.focusedWithdrawScript), true, "the withdrawal must say that the page is free of it");
 }
 
 scenario("passive drag preserves clicks until one trusted threshold crossing", () => {
@@ -627,7 +641,7 @@ scenario("passive drag rejects synthetic, touch, non-primary, child-frame, and n
   const child = createEnvironment({ topLevel: false });
   execute(child, input.passiveScript);
   equal(child.window.listenerCount("pointerdown"), 0, "child frame must not install drag listeners");
-  equal(child.window.__piplaySurfaceDragInstalled, undefined, "child frame must not mark drag installed");
+  equal(child.window.__piplaySurfaceDrag, undefined, "child frame must not get the drag handle");
 });
 
 scenario("passive drag excludes every declared interactive YouTube and PiPlay surface", () => {
@@ -827,7 +841,7 @@ scenario("Focused overlay gives up the keyboard when it hides", () => {
   environment.document.pageFocused = true;
 
   environment.document.activeElement = close;
-  environment.window.__piplayFocusedSurface.deactivate();
+  withdrawFocused(environment);
   equal(close.blurCount, 2, "a withdrawn overlay must not keep the keyboard");
   equal(blurredWhileVisible, true, "focus is released before the overlay is hidden");
 
@@ -1034,12 +1048,12 @@ scenario("Focused title follows a late title change and never becomes markup", (
   renameDocument(environment, "YouTube");
   equal(title.textContent, "", "the bare site name is not a video title");
 
-  environment.window.__piplayFocusedSurface.deactivate();
+  withdrawFocused(environment);
   equal(environment.observers.filter(observer => observer.target === environment.document.head).length, 0,
     "a withdrawn overlay must stop watching the title");
   environment.document.title = "Third video - YouTube";
   environment.window.__piplayFocusedSurface.activate();
-  equal(title.textContent, "Third video", "reactivation reads the current title");
+  equal(environment.document.focused.title.textContent, "Third video", "reactivation reads the current title");
 });
 
 scenario("Focused surface buildRoot, configure, pause reveal, and idle-fade attention gating", () => {
@@ -1052,7 +1066,7 @@ scenario("Focused surface buildRoot, configure, pause reveal, and idle-fade atte
 
   const focused = environment.document.focused;
   assert(focused && focused.root, "buildRoot() must create and attach #piplay-focused-overlay");
-  const { root, controls, title } = focused;
+  let { root, controls, title } = focused;
   assert(title && title.isConnected, "buildRoot() must attach the title");
 
   const assertPaintsIcon = (name, when) => {
@@ -1080,13 +1094,14 @@ scenario("Focused surface buildRoot, configure, pause reveal, and idle-fade atte
   assert(!style.textContent.toLowerCase().includes("object-fit: cover"),
     "Focused style must never crop with object-fit: cover");
 
-  environment.window.__piplayFocusedSurface.deactivate();
+  withdrawFocused(environment);
   assert(!environment.document.documentElement.classList.contains("piplay-focused-active"),
-    "deactivate() must withdraw Focused surface classes immediately");
+    "the withdrawal must take the Focused surface classes away immediately");
   environment.window.__piplayFocusedSurface.activate();
   assert(environment.document.documentElement.classList.contains("piplay-focused-active"),
     "activate() must restore Focused surface classes");
   authorizeFocused(environment);
+  ({ root, controls, title } = environment.document.focused);   // the withdrawal took the first ones away
 
   execute(environment, input.focusedConfigurePinnedMaxScript);
   equal(root.style.getPropertyValue("--piplay-accent"), "#FF5500", "configured accent color");
@@ -1190,10 +1205,9 @@ scenario("Focused star keeps its answer through a page load, a rebuilt overlay a
   assert(environment.document.focused.root !== first, "the overlay must have been rebuilt");
   expectStar(environment, true, "a rebuilt overlay");
 
-  const surface = environment.window.__piplayFocusedSurface;
-  surface.deactivate();
+  withdrawFocused(environment);
   execute(environment, input.focusedConfigureUnsavedScript);
-  surface.activate();
+  environment.window.__piplayFocusedSurface.activate();
   expectStar(environment, false, "back from the Standard view");
 });
 
@@ -1211,13 +1225,135 @@ scenario("Focused selector failure withdraws harmlessly and reports inactive", (
   equal(environment.timers.size, 0, "selector failure must not leave a timer running");
 });
 
+// --- What the window sends to open the Focused view and to take it away again ---
+
+function leftovers(environment) {
+  const { document } = environment;
+  return [
+    document.getElementById("piplay-focused-overlay") && "overlay",
+    document.getElementById("piplay-focused-surface-style") && "style",
+    document.documentElement.classList.contains("piplay-focused-active") && "class",
+    [...environment.timers.values()].some(timer => timer.delay > 0) && "timer",
+    environment.observers.some(observer => observer.target === document.head) && "title observer",
+    environment.document.media.listenerCount("play") > 0 && "video listener",
+  ].filter(Boolean).join(",");
+}
+
+// YouTube goes on changing its page: it navigates, and it replaces its player.
+function pageGoesOn(environment) {
+  environment.window.emit("yt-navigate-finish");
+  for (const observer of environment.observers) {
+    if (observer.target === environment.document.documentElement) observer.callback([{ target: environment.document.body }]);
+  }
+  for (const [id, timer] of [...environment.timers]) {
+    if (timer.delay === 0) { environment.timers.delete(id); timer.callback(); }
+  }
+}
+
+const states = environment => environment.messages.map(message => JSON.parse(message))
+  .filter(message => message.type === "state").map(message => message.active).join(",");
+
+scenario("One script opens the Focused surface, and one leaves nothing of it in the page", () => {
+  const environment = createEnvironment();
+  equal(leftovers(environment), "", "before");
+  equal(execute(environment, input.focusedOpenScript), true, "the page takes it");
+  equal(leftovers(environment), "overlay,style,class,timer,title observer,video listener", "open");
+  equal(states(environment), "true", "the page says so once");
+
+  withdrawFocused(environment);
+  equal(leftovers(environment), "", "withdrawn");
+  pageGoesOn(environment);
+  equal(leftovers(environment), "", "and it stays away while YouTube's page goes on");
+
+  equal(execute(environment, input.focusedOpenScript), true, "the page takes it again");
+  equal(leftovers(environment), "overlay,style,class,timer,title observer,video listener", "open again");
+  assertPlaybackUntouched(environment, "after opening twice");
+});
+
+scenario("An opening that the page gets to late is gone with the withdrawal behind it", () => {
+  // The browser runs scripts in the order they were sent, however long the page was busy.
+  const environment = createEnvironment();
+  for (const script of [input.focusedOpenScript, input.focusedWithdrawScript, input.focusedOpenScript, input.focusedWithdrawScript]) {
+    execute(environment, script);
+  }
+  equal(leftovers(environment), "", "given up twice");
+  equal(execute(environment, input.focusedShownScript), false, "a late question brings nothing back");
+  equal(leftovers(environment), "", "still nothing");
+  execute(environment, input.focusedOpenScript);
+  assert(leftovers(environment).startsWith("overlay"), "the last word holds the other way round too");
+});
+
+scenario("A page that has lost PiPlay's handle still gives the Focused surface back", () => {
+  for (const lose of [window => { window.__piplayFocusedSurface = undefined; }, window => {
+    Object.defineProperty(window, "__piplayFocusedSurface", { value: undefined, writable: false, configurable: true });
+  }]) {
+    const environment = createEnvironment();
+    execute(environment, input.focusedOpenScript);
+    lose(environment.window);
+    equal(execute(environment, input.focusedShownScript), false, "nothing to talk to counts as not shown");
+    withdrawFocused(environment);
+    equal(leftovers(environment), "", "withdrawn without the handle");
+    pageGoesOn(environment);
+    equal(leftovers(environment), "", "for good");
+  }
+});
+
+scenario("The buttons come up as things are, not as they were when the page got the script", () => {
+  const environment = createEnvironment();
+  execute(environment, input.focusedScript);   // with the page, when it was neither saved nor pinned
+  let atFirstSight = null;
+  environment.window.chrome.webview.postMessage = () => {
+    const { controls } = environment.document.focused;
+    atFirstSight = `${controls.saveProfile.title}; ${controls.pinToggle.title}; ${controls.pinToggle.getAttribute("aria-pressed")}`;
+  };
+  equal(execute(environment, input.focusedOpenSavedPinnedScript), true, "the page takes it");
+  equal(atFirstSight, "Saved. Edit this profile; Unpin popout from top; true", "the star and the Pin at first sight");
+});
+
+scenario("A page that does not take PiPlay's scripts says so and gets no listeners", () => {
+  const listening = environment => ["pointerdown", "pointermove", "keydown", "click", "yt-navigate-finish"]
+    .reduce((sum, type) => sum + environment.window.listenerCount(type) + environment.document.listenerCount(type), 0) +
+    environment.observers.length;
+  const refusals = {
+    locked: (window, name) => Object.defineProperty(window, name, { value: undefined, writable: false, configurable: true }),
+    swallowed: (window, name) => Object.defineProperty(window, name, { get: () => null, set() {}, configurable: true }),
+  };
+  for (const [how, refuse] of Object.entries(refusals)) {
+    for (const [name, script] of [["__piplaySurfaceDrag", input.passiveOpenScript], ["__piplayFocusedSurface", input.focusedOpenScript]]) {
+      const environment = createEnvironment();
+      refuse(environment.window, name);
+      let answer;
+      try { answer = execute(environment, script); } catch (_) { answer = null; }   // the browser's answer to an error
+      assert(answer !== true, `${name}, ${how}: not taken`);
+      equal(listening(environment), 0, `${name}, ${how}: listeners`);
+      equal(leftovers(environment), "", `${name}, ${how}: nothing in the page`);
+
+      delete environment.window[name];
+      equal(execute(environment, script), true, `${name}, ${how}: the next try can succeed`);
+      assert(listening(environment) > 0, `${name}, ${how}: now it listens`);
+    }
+  }
+});
+
+scenario("A page that lost the drag handle and gets it again moves the window once", () => {
+  const environment = createEnvironment();
+  execute(environment, input.passiveOpenScript);
+  environment.window.__piplaySurfaceDrag = undefined;
+  equal(execute(environment, input.passiveReopenScript), true, "taken again");
+  const { media, player } = environment.document;
+  environment.window.emit("pointerdown", pointerEvent(media, player));
+  environment.window.emit("pointermove", pointerEvent(media, player, { clientX: 20 }));
+  equal(environment.messages.map(message => JSON.parse(message).documentToken).join(","), input.replacementDocumentToken,
+    "one request, with the token that counts");
+});
+
 scenario("Standard stays Standard on a later playlist track", () => {
   const environment = createEnvironment();
   execute(environment, input.focusedScript);
   authorizeFocused(environment);
   const active = () => environment.document.documentElement.classList.contains("piplay-focused-active");
   equal(active(), true, "Focused before switching");
-  environment.window.__piplayFocusedSurface.deactivate();
+  withdrawFocused(environment);
   equal(active(), false, "Standard immediately after switching");
   environment.window.emit("yt-navigate-finish");
   const installs = [...environment.timers.values()].filter(timer => !timer.interval && timer.delay === 0);

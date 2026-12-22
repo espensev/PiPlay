@@ -12,6 +12,8 @@ public class YouTubeDomBehaviorTests
     private const string Nonce = "0123456789abcdef0123456789abcdef";
     private const string DocumentToken = "fedcba9876543210fedcba9876543210";
     private const string ReplacementDocumentToken = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    private static readonly PlayerFirstSurfaceAppearance AsNew = new("#2BAED0", true, 2500, false, false, false);
+    private static readonly string Drag = YouTubeDomBridge.BuildPassiveSurfaceDragScript(Nonce, 4, 4);
 
     // Page title, and what both the Popout's top bar and the Focused overlay show for it.
     public static TheoryData<string, string> TitleCases => new()
@@ -56,6 +58,14 @@ public class YouTubeDomBehaviorTests
                 Nonce, "#2BAED0", fadeEnabled: true, fadeDelayMs: 2500),
             focusedAuthorizeScript = YouTubeDomBridge.BuildPlayerFirstDocumentTokenScript(DocumentToken),
             focusedStateRequestScript = YouTubeDomBridge.BuildPlayerFirstStateRequestScript(),
+            focusedWithdrawScript = YouTubeDomBridge.BuildDeactivatePlayerFirstSurfaceScript(),
+            focusedShownScript = YouTubeDomBridge.BuildPlayerFirstShownScript(DocumentToken),
+            // Whole, as the window sends them.
+            focusedOpenScript = PlayerFirstSurfaceBridge.OpeningScript(Nonce, AsNew, DocumentToken),
+            focusedOpenSavedPinnedScript = PlayerFirstSurfaceBridge.OpeningScript(
+                Nonce, AsNew with { PageSaved = true, Topmost = true }, DocumentToken),
+            passiveOpenScript = PlayerSurfaceDragBridge.OpeningScript(Drag, DocumentToken),
+            passiveReopenScript = PlayerSurfaceDragBridge.OpeningScript(Drag, ReplacementDocumentToken),
             focusedConfigurePinnedMaxScript = YouTubeDomBridge.BuildPlayerFirstConfigurationScript(
                 "#FF5500", fadeEnabled: true, fadeDelayMs: 1800, topmost: true, maximized: true, pageSaved: false),
             focusedConfigureUnpinnedRestoreScript = YouTubeDomBridge.BuildPlayerFirstConfigurationScript(

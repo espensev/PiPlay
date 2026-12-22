@@ -67,7 +67,6 @@ public partial class PlayerWindow : Window
     private readonly DispatcherTimer _pointerLeaveTimer;
 
     private bool _navCompleted;
-    private bool _navigating;                        // YouTube's page is loading (one inside a page does not count)
     private long? _waitingForPageSince;              // no answer yet: from YouTube, or before that from the browser
     private bool _browserStarted;
     private LoadedPage _page;
@@ -89,15 +88,17 @@ public partial class PlayerWindow : Window
 
     private PlayerSurfaceDragBridge? _surfaceDragBridge;
     private PlayerFirstSurfaceBridge? _playerFirstSurfaceBridge;
+    private Task? _surfaceDragBridgeSetup;
+    private Task? _focusedBridgeSetup;
     private bool _surfaceDragQueued;
-    private bool _surfaceDragAvailable;
-    private bool _focusedOverlayReady;
-    private bool _focusedSurfaceActive;
     private bool _pageSaved;
 
-    // What was asked for and what is shown (spec 10.4). Everything here that names the view reads Shown.
+    // What was asked for and what is shown (spec 10.4). ShowView carries every change of it to the button,
+    // the bar, the line and the main window's card at once.
     private readonly PopoutViewState _view;
-    private PopoutPresentation _namedView;           // what the button and the card were last told
+    private int _viewTry;                            // what an older try or page still hears does not count
+    private bool _focusedSurfaceActive;              // the bar has made way for the page's own buttons
+    private PopoutPresentation _namedView;           // what the card was last told
     private int _timesGivenUpTold;
     private string? _viewPage;                       // the video of the page the view was last tried on
 
@@ -133,8 +134,6 @@ public partial class PlayerWindow : Window
     /// <summary>The page changed: YouTube moved within it, or the Popout was given another target.</summary>
     internal event EventHandler? AddressChanged;
     private YouTubeTarget? _profilePlaylist;
-    private Task? _focusedBridgeSetup;
-    private Task? _surfaceDragBridgeSetup;
 
     // Normal watch-page minimum (spec 10.1 / 16.1); the XAML MinWidth/MinHeight seeds match.
     internal const int NormalMinWidth = 320;
@@ -302,9 +301,8 @@ public partial class PlayerWindow : Window
             // Register document-created scripts before Navigate. Each setup fails independently to
             // the native strip/ordinary watch page so a selector or WebView feature failure cannot
             // make the Popout unusable.
-            await EnsureSurfaceDragBridgeAsync(core);
-            if (_view.Asked == PopoutPresentation.Focused)
-                await EnsureFocusedBridgeAsync(core);
+            await DragBridgeAsync(core);
+            if (_view.Asked == PopoutPresentation.Focused) await FocusedBridgeAsync(core);
 
             // Registration awaits above may pump a close or a replacement initialization. Never
             // navigate from work that no longer owns this window's initialization generation.
@@ -380,6 +378,16 @@ public partial class PlayerWindow : Window
         return true;
     }
 
+    /// <summary>Null before the browser has started. Once it is gone, the control's own getter throws.</summary>
+    private CoreWebView2? LiveCore
+    {
+        get
+        {
+            try { return Player.CoreWebView2; }
+            catch { return null; }
+        }
+    }
+
     internal string CurrentLiveUrl
     {
         get
@@ -446,7 +454,6 @@ public partial class PlayerWindow : Window
     {
         if (_closing) return;
         var pinChanged = Topmost != topmost;
-        var shown = _view.Shown;
         Topmost = topmost;
         SeedToggleChecked(PinToggle, topmost);
         UpdatePinAffordance(topmost);
@@ -461,18 +468,9 @@ public partial class PlayerWindow : Window
             WindowPlacementService.Restore(this, safeBounds);
             ApplyCornerModeToHwnd(forceRegionRefresh: true, applyDwmAttributes: false);
         }
-        if (presentation == PopoutPresentation.Focused)
-        {
-            _view.PageLoading();   // it is for the page that loads now, not for the one before
-            _view.Ask(presentation, Clock());
-        }
-        else if (_view.Asked != presentation)
-        {
-            _view.Ask(presentation, Clock());
-            _namedView = _view.Shown;   // told below, together with the Pin
-            _ = AskForViewAsync(presentation);
-        }
-        if (pinChanged || shown != _view.Shown) ViewOrPinChanged?.Invoke(this, EventArgs.Empty);
+        LeavePage();   // the view is for the page that loads now, not for the one before
+        _view.Ask(presentation, Clock());
+        ShowView(pinChanged);
         RetargetTo(target, profileSelection: true);
     }
 
@@ -551,19 +549,13 @@ public partial class PlayerWindow : Window
         // It also ends as failed when YouTube answers with an error in a page of its own, or sends PiPlay
         // elsewhere while the page before is still here and still plays.
         var hasPage = e.IsSuccess || _page == LoadedPage.There;
+        if (hasPage && !e.IsSuccess) FollowAddress(LiveCore?.Source);
         if (!CompleteNavigation(_navigationGeneration, hasPage)) return;
         if (!hasPage)
         {
             Log.Error($"The Popout's page did not load ({e.WebErrorStatus}).");
             Tell(_sentToBrowser == e.NavigationId ? SentToBrowser() : PageDidNotLoad());
             return;
-        }
-        if (!e.IsSuccess)
-        {
-            FollowAddress(Player.CoreWebView2?.Source);
-            // The page bridges hear the same event after this window, and withdraw at a failure.
-            var generation = _navigationGeneration;
-            _ = Dispatcher.BeginInvoke(() => { if (IsNavigationCurrent(generation)) _ = ReviveSurfacesAsync(); });
         }
 
         if (_profilePlaylist is not null && Player.CoreWebView2 is { } core)
@@ -589,20 +581,27 @@ public partial class PlayerWindow : Window
     private int BeginNavigation()
     {
         if (_closing) return _navigationGeneration;
-        _navigating = true;
         _waitingForPageSince = Clock();
-        _view.PageLoading();
         if (_trouble is { Passing: false }) _trouble = null;
-        // Any full navigation destroys the injected overlay. Restore native recovery chrome now;
-        // only the new document's positive, source-gated handshake may hide it again.
-        if (_focusedOverlayReady || _focusedSurfaceActive) ApplyFocusedSurfaceActive(false);
+        LeavePage();
         SetStageTitle(null);
         _navigationGeneration++;
         _navCompleted = false;
         _syncTimer.Stop();
-        if (_view.Asked == PopoutPresentation.Focused) _ = OpenFocusedAsync();   // once that page has loaded
         ShowView();
         return _navigationGeneration;
+    }
+
+    /// <summary>
+    /// Another page is on its way, or this one is gone, and PiPlay's controls go with it. The bar stands in
+    /// at once; only the new page's own, source-gated answer may hide it again.
+    /// </summary>
+    private void LeavePage()
+    {
+        _viewTry++;
+        _surfaceDragBridge?.Revoke();
+        _playerFirstSurfaceBridge?.Revoke();
+        _view.PageLoading();
     }
 
     /// <summary>
@@ -616,7 +615,6 @@ public partial class PlayerWindow : Window
         if (!IsNavigationCurrent(generation)) return false;
 
         _navCompleted = succeeded;
-        _navigating = false;
         _waitingForPageSince = null;
         if (!succeeded)
         {
@@ -653,14 +651,14 @@ public partial class PlayerWindow : Window
         _returnState.Paused = null;
     }
 
+    // --- The view (spec 10.4) ---
+
     private void PlayerFirstSurfaceBridge_ActionRequested(object? sender, string action)
     {
-        if (!_view.IsWanted || !_focusedOverlayReady) return;
-        var generation = _navigationGeneration;
+        var heard = _viewTry;
         Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
         {
-            if (IsNavigationCurrent(generation) && _focusedOverlayReady)
-                HandleWindowAction(action);
+            if (!_closing && heard == _viewTry && _view.IsWanted) HandleWindowAction(action);
         }));
     }
 
@@ -668,99 +666,57 @@ public partial class PlayerWindow : Window
     {
         // Changing the WebView row while inside WebMessageReceived risks reentrancy. Until this
         // deferred positive handshake runs, the native strip remains the recovery surface.
-        var generation = _navigationGeneration;
+        var heard = _viewTry;
         Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
         {
-            if (IsNavigationCurrent(generation)) ApplyFocusedSurfaceActive(active);
+            if (heard == _viewTry) ReportFocused(active);
         }));
     }
 
-    private void ApplyFocusedSurfaceActive(bool active)
+    /// <summary>The page has its Focused controls, or has lost them.</summary>
+    private void ReportFocused(bool open)
     {
-        if (_closing || (active && !_view.IsWanted)) return;
-        _focusedOverlayReady = active;
-        // Full-client Focused removes the native drag strip, so it is allowed only after both the
-        // overlay and whole-surface drag bridges are live. Either failure keeps recovery chrome.
-        _focusedSurfaceActive = active && _surfaceDragAvailable;
-        if (_focusedSurfaceActive)
-        {
-            ChromeStrip.BeginAnimation(OpacityProperty, null);
-            ChromeStrip.Visibility = Visibility.Collapsed;
-            ChromeStrip.IsHitTestVisible = false;
-            _controlsVisible = false;
-        }
-        else
-        {
-            ChromeStrip.BeginAnimation(OpacityProperty, null);
-            ChromeStrip.Opacity = 1;
-            ChromeStrip.Visibility = Visibility.Visible;
-            ChromeStrip.IsHitTestVisible = true;
-            _controlsVisible = true;
-            ApplyFadeState();
-        }
-        UpdatePlayerResizeInset();
-        UpdatePlayerCanvasBackground();
-        UpdatePopoutEdgeBorder();
-        _view.Report(_focusedSurfaceActive, Clock());
+        if (_closing || !_view.IsWanted) return;
+        _view.Report(open, Clock());
         ShowView();
     }
 
     /// <summary>The button asks for the view it names. It turns once that view is there.</summary>
-    private void PresentationToggle_Asked(object? sender, EventArgs e) => _ = AskForViewAsync(
+    private void PresentationToggle_Asked(object? sender, EventArgs e) => AskForView(
         _view.Shown == PopoutPresentation.Focused ? PopoutPresentation.Standard : PopoutPresentation.Focused);
 
-    internal async Task AskForViewAsync(PopoutPresentation view)
+    private void AskForView(PopoutPresentation view)
     {
         if (_closing) return;
         _view.Ask(view, Clock());
-        if (view == PopoutPresentation.Focused)
-        {
-            ShowView();
-            await OpenFocusedAsync();
-            return;
-        }
-
-        ApplyFocusedSurfaceActive(false);
-        if (_playerFirstSurfaceBridge is not null)
-            await _playerFirstSurfaceBridge.DeactivateLiveDocumentAsync();
+        ShowView();
         OnUserActivity();
+        if (_view.IsWanted) _ = TryFocusedAsync();
     }
 
     /// <summary>
-    /// Have the page open the Focused view: the loaded one now, one that still loads once it has. The
-    /// Focused view has no bar to drag the window by, so it needs the drag script as much as its own.
+    /// One try to open the Focused view on the loaded page; one that still loads gets its own try once it
+    /// has. The drag script goes first: without the bar the window moves only by its video, so a page that
+    /// does not take that script gets no buttons either. After every answer the try looks whether it is
+    /// still the one that counts.
     /// </summary>
-    private async Task OpenFocusedAsync()
+    private async Task TryFocusedAsync()
     {
-        CoreWebView2? core = null;
-        try { core = Player.CoreWebView2; } catch { /* the browser is gone; its recovery closes the Popout */ }
-        if (core is null) return;
+        var mine = ++_viewTry;
+        bool Counts() => !_closing && mine == _viewTry && _view.IsWanted && !_view.IsPageLoading;
+        if (!Counts() || LiveCore is not { } core) return;
 
-        await EnsureSurfaceDragBridgeAsync(core);
-        await EnsureFocusedBridgeAsync(core);
-        if (_closing || !_view.IsWanted) return;
-        if (_surfaceDragBridge is not { } drag || _playerFirstSurfaceBridge is not { } focused)
-        {
-            RefuseFocused();
-            return;
-        }
-        focused.OpensOnNextPage = true;
-        if (_navigating) return;
-        await Task.WhenAll(drag.AuthorizeLiveDocumentAsync(), focused.ActivateLiveDocumentAsync());
-    }
-
-    /// <summary>The page before stayed. Its scripts lost their right to speak when the other navigation began.</summary>
-    private async Task ReviveSurfacesAsync()
-    {
-        if (_surfaceDragBridge is not null) await _surfaceDragBridge.AuthorizeLiveDocumentAsync();
-        if (!_closing && _view.IsWanted) await OpenFocusedAsync();
-    }
-
-    private void RefuseFocused()
-    {
-        if (_closing) return;
+        var opens = await DragBridgeAsync(core) is { } drag && Counts() && await drag.AuthorizeAsync() && Counts() &&
+            await FocusedBridgeAsync(core) is { } focused && Counts() && await focused.OpenAsync();
+        if (opens || !Counts()) return;
         _view.Refuse();
         ShowView();
+    }
+
+    /// <summary>In Standard view too, the window moves by its video.</summary>
+    private async Task LetPageDragAsync()
+    {
+        if (LiveCore is { } core && await DragBridgeAsync(core) is { } drag && !_closing) await drag.AuthorizeAsync();
     }
 
     /// <summary>The page has loaded, so from here the Focused view has its time to open.</summary>
@@ -769,6 +725,7 @@ public partial class PlayerWindow : Window
         _viewPage = VideoOfWatchPage(_currentUrl);
         _view.PageLoaded(_viewPage is not null, Clock());
         ShowView();
+        _ = _view.IsWanted ? TryFocusedAsync() : LetPageDragAsync();
     }
 
     /// <summary>YouTube goes from page to page without loading one. Another video is another try.</summary>
@@ -777,18 +734,17 @@ public partial class PlayerWindow : Window
         var page = VideoOfWatchPage(_currentUrl);
         if (_view.IsPageLoading || page == _viewPage) return;
         _viewPage = page;
-        var gaveUp = _view.Problem != PopoutViewProblem.None;
         _view.PageMoved(page is not null, Clock());
         ShowView();
-        if (gaveUp && _view.IsWanted) _ = OpenFocusedAsync();
+        if (_view.IsWanted && !_view.IsOpen) _ = TryFocusedAsync();
     }
 
     /// <summary>The same question as the page script's own: only a watch page has a Focused view.</summary>
     private static string? VideoOfWatchPage(string? url) =>
         YouTubeUrlHelper.IsWatchUrl(url) && YouTubeUrlHelper.TryParse(url, out var target) ? target.VideoId ?? "" : null;
 
-    /// <summary>Everything that names the view, after anything that can have changed it.</summary>
-    private void ShowView()
+    /// <summary>Everything that is or names the view, after anything that can have changed it.</summary>
+    private void ShowView(bool pinChanged = false)
     {
         if (_closing) return;
         if (_view.Problem == PopoutViewProblem.None) _viewNotice = null;
@@ -799,18 +755,45 @@ public partial class PlayerWindow : Window
             _viewNotice = _view.Problem == PopoutViewProblem.NoVideoPage
                 ? new Notice("The Focused view works on video pages only.", Clock(), Passing: true)
                 : new Notice("The Focused view did not open.", Clock(), "Try again",
-                    () => _ = AskForViewAsync(PopoutPresentation.Focused), Passing: true);
-            // What the page did open goes too, or it would come up later over a bar that says Standard.
-            _focusedOverlayReady = false;
-            _ = _playerFirstSurfaceBridge?.DeactivateLiveDocumentAsync();
+                    () => AskForView(PopoutPresentation.Focused), Passing: true);
         }
 
+        // Whatever the page has opened, or still will: in Standard view nothing of it may stay there.
+        if (!_view.MayBeInPage && _playerFirstSurfaceBridge is { MayBeInPage: true } focused)
+            _ = focused.WithdrawAsync();
+        ShowBarForView();
         UpdatePresentationAffordance();
         ShowNotice();
         UpdateWatch();
-        if (_namedView == _view.Shown) return;
+        if (_namedView == _view.Shown && !pinChanged) return;
         _namedView = _view.Shown;
         ViewOrPinChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>The bar and the page's own buttons take turns: one of them is always there.</summary>
+    private void ShowBarForView()
+    {
+        if (_focusedSurfaceActive == _view.IsOpen) return;
+        _focusedSurfaceActive = _view.IsOpen;
+        ChromeStrip.BeginAnimation(OpacityProperty, null);
+        if (_focusedSurfaceActive)
+        {
+            HandKeyboardToVideo();
+            ChromeStrip.Visibility = Visibility.Collapsed;
+            ChromeStrip.IsHitTestVisible = false;
+            _controlsVisible = false;
+        }
+        else
+        {
+            ChromeStrip.Opacity = 1;
+            ChromeStrip.Visibility = Visibility.Visible;
+            ChromeStrip.IsHitTestVisible = true;
+            _controlsVisible = true;
+            ApplyFadeState();
+        }
+        UpdatePlayerResizeInset();
+        UpdatePlayerCanvasBackground();
+        UpdatePopoutEdgeBorder();
     }
 
     // --- A line about what does not work here (spec 15.4) ---
@@ -910,16 +893,21 @@ public partial class PlayerWindow : Window
     private async Task CheckFocusedAsync()
     {
         if (_playerFirstSurfaceBridge is not { } bridge) return;
-        var generation = _navigationGeneration;
-        if (await bridge.IsShownAsync() is { } shown && IsNavigationCurrent(generation) && shown != _focusedOverlayReady)
-            ApplyFocusedSurfaceActive(shown);
+        var asked = _viewTry;
+        if (await bridge.IsShownAsync() is { } shown && asked == _viewTry && shown != _view.IsOpen)
+            ReportFocused(shown);
     }
 
-    private async Task EnsureSurfaceDragBridgeAsync(CoreWebView2 core)
+    /// <summary>Null when the browser does not take scripts; the next one who needs it tries again.</summary>
+    private async Task<PlayerSurfaceDragBridge?> DragBridgeAsync(CoreWebView2 core)
     {
-        if (_surfaceDragBridge is not null) return;
-        await (_surfaceDragBridgeSetup ??= CreateSurfaceDragBridgeAsync(core));
-        _surfaceDragBridgeSetup = null;
+        if (_surfaceDragBridge is null)
+        {
+            if (_surfaceDragBridgeSetup is null or { IsCompleted: true })
+                _surfaceDragBridgeSetup = CreateSurfaceDragBridgeAsync(core);
+            await _surfaceDragBridgeSetup;
+        }
+        return _surfaceDragBridge;
     }
 
     private async Task CreateSurfaceDragBridgeAsync(CoreWebView2 core)
@@ -927,45 +915,43 @@ public partial class PlayerWindow : Window
         try
         {
             var bridge = await PlayerSurfaceDragBridge.CreateAsync(
-                core, SystemParameters.MinimumHorizontalDragDistance,
-                SystemParameters.MinimumVerticalDragDistance, _navigating ? _activeNavigationId : null);
+                core, SystemParameters.MinimumHorizontalDragDistance, SystemParameters.MinimumVerticalDragDistance);
             if (_closing)
             {
                 bridge.Dispose();
                 return;
             }
-            _surfaceDragBridge = bridge;
             bridge.DragRequested += SurfaceDragBridge_DragRequested;
-            bridge.AvailabilityChanged += SurfaceDragBridge_AvailabilityChanged;
-            bridge.Refused += RefuseFocused;
+            _surfaceDragBridge = bridge;
         }
         catch (Exception ex) { Log.Error("Passive player-surface dragging could not be initialized.", ex); }
     }
 
-    private async Task EnsureFocusedBridgeAsync(CoreWebView2 core)
+    private async Task<PlayerFirstSurfaceBridge?> FocusedBridgeAsync(CoreWebView2 core)
     {
-        if (_playerFirstSurfaceBridge is not null) return;
-        await (_focusedBridgeSetup ??= CreateFocusedBridgeAsync(core));
-        _focusedBridgeSetup = null;
+        if (_playerFirstSurfaceBridge is null)
+        {
+            if (_focusedBridgeSetup is null or { IsCompleted: true })
+                _focusedBridgeSetup = CreateFocusedBridgeAsync(core);
+            await _focusedBridgeSetup;
+        }
+        return _playerFirstSurfaceBridge;
     }
 
     private async Task CreateFocusedBridgeAsync(CoreWebView2 core)
     {
         try
         {
-            var bridge = await PlayerFirstSurfaceBridge.CreateAsync(
-                core, FocusedSurfaceAppearance, _navigating ? _activeNavigationId : null);
+            var bridge = await PlayerFirstSurfaceBridge.CreateAsync(core, FocusedSurfaceAppearance);
             if (_closing)
             {
                 bridge.Dispose();
                 return;
             }
-            _playerFirstSurfaceBridge = bridge;
-            RefreshFocusedSurfaceAppearance();   // what changed while the bridge was being made
             bridge.ActionRequested += PlayerFirstSurfaceBridge_ActionRequested;
             bridge.ActiveChanged += PlayerFirstSurfaceBridge_ActiveChanged;
-            bridge.Refused += RefuseFocused;
-            if (_view.Asked == PopoutPresentation.Standard) await bridge.DeactivateLiveDocumentAsync();
+            _playerFirstSurfaceBridge = bridge;
+            RefreshFocusedSurfaceAppearance();   // what changed while the bridge was being made
         }
         catch (Exception ex) { Log.Error("Focused popout controls could not be initialized.", ex); }
     }
@@ -1017,7 +1003,7 @@ public partial class PlayerWindow : Window
             case PlayerFirstSurfaceProtocol.ActionTogglePresentation:
                 Dispatcher.BeginInvoke(() =>
                 {
-                    if (!_closing) _ = AskForViewAsync(PopoutPresentation.Standard);
+                    AskForView(PopoutPresentation.Standard);
                 });
                 break;
         }
@@ -1595,8 +1581,7 @@ public partial class PlayerWindow : Window
             _page = LoadedPage.Dead;
             _navCompleted = false;
             _syncTimer.Stop();
-            _view.PageLoading();
-            ApplyFocusedSurfaceActive(false);   // its buttons died with the page
+            LeavePage();
             // One automatic reload only: a renderer that crashes again on reload must not loop
             // crash -> reload -> crash for as long as the Popout stays open. After that, WebView2's
             // own crash page stays and the user decides.
@@ -1662,15 +1647,6 @@ public partial class PlayerWindow : Window
             () => BorderlessWindowHelper.TryBeginWindowMove(this));
     }
 
-    private void SurfaceDragBridge_AvailabilityChanged(bool available)
-    {
-        if (_closing) return;
-        _surfaceDragAvailable = available;
-        // Focused may hide its native recovery strip only when both page capabilities are live for
-        // this exact document. A failed/rotating drag token immediately restores the strip.
-        if (_view.IsWanted) ApplyFocusedSurfaceActive(_focusedOverlayReady);
-    }
-
     private void ExecuteSurfaceDragRequest(Func<bool> leftButtonDown, Func<bool> beginWindowMove)
     {
         try
@@ -1729,11 +1705,7 @@ public partial class PlayerWindow : Window
         HandleNativeMoveSizeStateChanged(active);
     internal PopoutPresentation AskedViewForTests => _view.Asked;
     internal bool IsFocusedSurfaceActiveForTests => _focusedSurfaceActive;
-    internal void ApplyFocusedSurfaceActiveForTests(bool active)
-    {
-        _surfaceDragAvailable = true;
-        ApplyFocusedSurfaceActive(active);
-    }
+    internal void ApplyFocusedSurfaceActiveForTests(bool active) => ReportFocused(active);
 
     /// <summary>Live re-apply seam for both the DWM fallback and the large Popout frame radius.</summary>
     internal void ApplyCornerAppearance(DwmCornerMode mode, double popoutCornerRadiusDip)
@@ -1915,8 +1887,7 @@ public partial class PlayerWindow : Window
     {
         if (_controlsVisible) return;   // re-shown mid-fade: leave it interactive
         if (KeyboardFocusWithinChromeStrip()) return;   // focus moved in mid-fade: keep it interactive
-        // A click left the keyboard on a button. On one that nobody sees, Space would still press it.
-        if (ChromeStrip.IsKeyboardFocusWithin) Keyboard.Focus(null);
+        HandKeyboardToVideo();
         ChromeStrip.IsHitTestVisible = false;
         // Strip auto-hide: once fully faded, also height-collapse so the video fills
         // the window; the top-edge hover band or any reveal path restores the row.
@@ -1938,6 +1909,15 @@ public partial class PlayerWindow : Window
     {
         _stripFocusFromMouse = true;
         base.OnPreviewMouseDown(e);
+    }
+
+    /// <summary>
+    /// The bar goes, so the keyboard goes on to the video, as after a click on it. On a button that nobody
+    /// sees, Space would still press it. Escape still comes back here from the page.
+    /// </summary>
+    private void HandKeyboardToVideo()
+    {
+        if (ChromeStrip.IsKeyboardFocusWithin && !Player.Focus()) Keyboard.ClearFocus();
     }
 
     private void AnimateStripOpacity(double to, Action? onCompleted = null)

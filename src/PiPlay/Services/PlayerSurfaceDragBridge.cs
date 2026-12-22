@@ -5,54 +5,42 @@ namespace PiPlay.Services;
 /// <summary>
 /// WebView2 lifecycle/security side of threshold dragging from passive YouTube player pixels.
 /// The injected script observes gestures; this bridge validates top-document messages and exposes a
-/// capability-free event. Native movement remains owned by <see cref="PlayerWindow"/>.
+/// capability-free event. Native movement remains owned by <see cref="PlayerWindow"/>, which also says
+/// when a page has loaded and when one is left.
 /// </summary>
 internal sealed class PlayerSurfaceDragBridge : IDisposable
 {
     private readonly CoreWebView2 _core;
     private readonly string _nonce;
     private readonly string _script;
-    private ulong? _activeNavigationId;
-    private bool _navigating;
-    private int _documentGeneration;
-    private string? _pendingDocumentToken;
-    private string? _activeDocumentToken;
+    private string? _documentToken;   // of the page that may ask
+    private Task<bool>? _answer;       // of the page that is loaded, for everyone who waits for it
+    private int _page;
     private string? _scriptId;
-    private bool _available;
     private bool _configurationFailureLogged;
     private bool _disposed;
 
     internal event EventHandler? DragRequested;
-    internal event Action<bool>? AvailabilityChanged;
-    /// <summary>The document that has loaded does not take the drag script.</summary>
-    internal event Action? Refused;
 
     private PlayerSurfaceDragBridge(
-        CoreWebView2 core, double horizontalThresholdDip, double verticalThresholdDip, ulong? runningNavigation)
+        CoreWebView2 core, double horizontalThresholdDip, double verticalThresholdDip)
     {
         _core = core;
         _nonce = Guid.NewGuid().ToString("N");
         _script = YouTubeDomBridge.BuildPassiveSurfaceDragScript(_nonce, horizontalThresholdDip, verticalThresholdDip);
-        _activeNavigationId = runningNavigation;
-        _navigating = runningNavigation is not null;
-        _pendingDocumentToken = Guid.NewGuid().ToString("N");
         _core.WebMessageReceived += Core_WebMessageReceived;
-        _core.NavigationStarting += Core_NavigationStarting;
-        _core.NavigationCompleted += Core_NavigationCompleted;
     }
 
-    /// <param name="runningNavigation">The navigation under way, whose start this bridge has not heard.</param>
     internal static async Task<PlayerSurfaceDragBridge> CreateAsync(
         CoreWebView2 core,
         double horizontalThresholdDip,
-        double verticalThresholdDip,
-        ulong? runningNavigation = null)
+        double verticalThresholdDip)
     {
-        var bridge = new PlayerSurfaceDragBridge(
-            core, horizontalThresholdDip, verticalThresholdDip, runningNavigation);
+        var bridge = new PlayerSurfaceDragBridge(core, horizontalThresholdDip, verticalThresholdDip);
         try
         {
-            // Await registration before navigating so the script is present when that document is created.
+            // Await registration before navigating so the script is present when that document is created,
+            // ahead of YouTube's own listeners.
             bridge._scriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(bridge._script);
             return bridge;
         }
@@ -63,78 +51,51 @@ internal sealed class PlayerSurfaceDragBridge : IDisposable
         }
     }
 
-    private void Core_WebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e) =>
-        HandleMessage(e);
-
-    private void Core_NavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+    /// <summary>Another page is on its way, or this one is gone: what it still says does not count.</summary>
+    internal void Revoke()
     {
-        // PlayerWindow's allowlist handler is registered first and marks rejected navigations.
-        if (_disposed || e.Cancel) return;
-        _documentGeneration++;
-        _activeNavigationId = e.NavigationId;
-        _navigating = true;
-        _activeDocumentToken = null;
-        _pendingDocumentToken = Guid.NewGuid().ToString("N");
-        SetAvailability(false);
+        _page++;
+        _documentToken = null;
+        _answer = null;
     }
 
-    private void Core_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
+    /// <summary>
+    /// Let the loaded page move the window by its video. False when it does not take the script; whoever
+    /// asks after that asks the page again.
+    /// </summary>
+    internal Task<bool> AuthorizeAsync()
     {
-        if (_disposed || _activeNavigationId != e.NavigationId) return;
-        _navigating = false;
-        _ = AuthorizeCompletedDocumentAsync(e.NavigationId, e.IsSuccess);
+        if (_documentToken is not null) return Task.FromResult(true);
+        if (_answer is { IsCompleted: false } running) return running;
+        return _answer = AskPageAsync();
     }
 
-    /// <summary>Make dragging work in the loaded document, if it does not yet.</summary>
-    internal async Task AuthorizeLiveDocumentAsync()
+    private async Task<bool> AskPageAsync()
     {
-        if (_disposed || _navigating || _available) return;
-        _pendingDocumentToken = Guid.NewGuid().ToString("N");
-        await AuthorizeCompletedDocumentAsync(_activeNavigationId, succeeded: true);
-    }
-
-    private async Task AuthorizeCompletedDocumentAsync(ulong? navigationId, bool succeeded)
-    {
-        var generation = _documentGeneration;
-        var token = _pendingDocumentToken;
-        if (!succeeded || string.IsNullOrEmpty(token) || !IsCurrentTrustedDocument())
-        {
-            if (IsDocumentCurrent(navigationId, generation, token)) _pendingDocumentToken = null;
-            return;
-        }
-
+        if (_disposed || !IsCurrentTrustedDocument()) return false;
+        var page = _page;
+        var token = Guid.NewGuid().ToString("N");
+        string? answer = null;
+        Exception? failure = null;
         try
         {
-            // A document older than this bridge does not have the script; in any other it does nothing.
-            await _core.ExecuteScriptAsync(_script);
-            if (!IsDocumentCurrent(navigationId, generation, token)) return;
-            var result = await _core.ExecuteScriptAsync(
-                YouTubeDomBridge.BuildPassiveSurfaceDocumentTokenScript(token));
-            if (!IsDocumentCurrent(navigationId, generation, token)) return;
-
-            if (!IsCurrentTrustedDocument() || !ScriptReturnedTrue(result))
-            {
-                Refuse(null);
-                return;
-            }
-
-            _activeDocumentToken = token;
-            _pendingDocumentToken = null;
-            SetAvailability(true);
+            answer = await _core.ExecuteScriptAsync(OpeningScript(_script, token));
         }
-        catch (Exception ex)
+        catch (Exception ex) { failure = ex; }
+
+        if (_disposed || page != _page) return false;
+        if (ScriptReturnedTrue(answer) && IsCurrentTrustedDocument())
         {
-            if (!IsDocumentCurrent(navigationId, generation, token)) return;
-            Refuse(ex);
+            _documentToken = token;
+            return true;
         }
+        LogConfigurationFailureOnce(failure);
+        return false;
     }
 
-    private bool IsDocumentCurrent(ulong? navigationId, int generation, string? token) =>
-        !_disposed
-        && _activeNavigationId == navigationId
-        && _documentGeneration == generation
-        && !string.IsNullOrEmpty(token)
-        && string.Equals(_pendingDocumentToken, token, StringComparison.Ordinal);
+    /// <summary>The script itself for a page older than this bridge (in any other it does nothing), and the token.</summary>
+    internal static string OpeningScript(string script, string token) =>
+        $"{script};\n{YouTubeDomBridge.BuildPassiveSurfaceDocumentTokenScript(token)}";
 
     private bool IsCurrentTrustedDocument()
     {
@@ -145,30 +106,9 @@ internal sealed class PlayerSurfaceDragBridge : IDisposable
     private static bool ScriptReturnedTrue(string? result) =>
         string.Equals(result, "true", StringComparison.OrdinalIgnoreCase);
 
-    private void RevokeCurrentDocument()
-    {
-        _activeDocumentToken = null;
-        _pendingDocumentToken = null;
-        SetAvailability(false);
-    }
-
-    private void Refuse(Exception? exception)
-    {
-        RevokeCurrentDocument();
-        LogConfigurationFailureOnce(exception);
-        Refused?.Invoke();
-    }
-
-    private void SetAvailability(bool available)
-    {
-        if (_available == available) return;
-        _available = available;
-        AvailabilityChanged?.Invoke(available);
-    }
-
     private void LogConfigurationFailureOnce(Exception? exception)
     {
-        if (_configurationFailureLogged || _disposed) return;
+        if (_configurationFailureLogged) return;
         _configurationFailureLogged = true;
         if (exception is null)
             Log.Error("Passive player-surface dragging could not authorize the current document.");
@@ -176,7 +116,7 @@ internal sealed class PlayerSurfaceDragBridge : IDisposable
             Log.Error("Passive player-surface dragging could not authorize the current document.", exception);
     }
 
-    private void HandleMessage(CoreWebView2WebMessageReceivedEventArgs e)
+    private void Core_WebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         if (_disposed) return;
 
@@ -189,22 +129,17 @@ internal sealed class PlayerSurfaceDragBridge : IDisposable
         catch { return; }
 
         if (PlayerSurfaceDragProtocol.TryParse(
-                json, e.Source, currentSource, _nonce, _activeDocumentToken))
+                json, e.Source, currentSource, _nonce, _documentToken))
             DragRequested?.Invoke(this, EventArgs.Empty);
     }
 
     public void Dispose()
     {
         if (_disposed) return;
-        _documentGeneration++;
-        _activeDocumentToken = null;
-        _pendingDocumentToken = null;
-        SetAvailability(false);
+        Revoke();
         _disposed = true;
 
         try { _core.WebMessageReceived -= Core_WebMessageReceived; } catch { /* core teardown */ }
-        try { _core.NavigationStarting -= Core_NavigationStarting; } catch { /* core teardown */ }
-        try { _core.NavigationCompleted -= Core_NavigationCompleted; } catch { /* core teardown */ }
 
         if (_scriptId is not null)
         {
