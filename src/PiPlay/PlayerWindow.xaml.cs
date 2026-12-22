@@ -363,7 +363,7 @@ public partial class PlayerWindow : Window
         if (_page == LoadedPage.There)
         {
             _unfinishedSince = Clock();
-            if (_trouble is { Passing: false }) _trouble = null;
+            ForgetPageBefore();
         }
         ShowView();
     }
@@ -600,7 +600,7 @@ public partial class PlayerWindow : Window
         if (_closing) return _navigationGeneration;
         _waitingForPageSince = Clock();
         _unfinishedSince = null;
-        if (_trouble is { Passing: false }) _trouble = null;
+        ForgetPageBefore();
         LeavePage();
         SetStageTitle(null);
         _navigationGeneration++;
@@ -839,6 +839,13 @@ public partial class PlayerWindow : Window
     private Notice PageStopped() => new("The page stopped working.", Clock(), "Reload", () => Reload());
     private Notice PageHangs() => new(HangsText, Clock(), "Reload", () => Reload(), Passing: true);
     private const string HangsText = "The page does not respond.";
+    private bool IsPageHanging => _trouble?.Text == HangsText;
+
+    /// <summary>What was wrong with one page is no news on the next. What passes by itself may stay that long.</summary>
+    private void ForgetPageBefore()
+    {
+        if (_trouble is { Passing: false } || IsPageHanging) _trouble = null;
+    }
 
     /// <summary>So long without an answer that nobody should wait for one any more.</summary>
     private bool IsPageOverdue => _waitingForPageSince is { } since && Clock() - since >= SlowPageMs;
@@ -1132,7 +1139,7 @@ public partial class PlayerWindow : Window
     {
         // A page that is dead or hangs says nothing, and until the next one comes the browser holds every
         // question back. The wait for an answer would only hold up the video.
-        if (_page == LoadedPage.Dead || IsPageOverdue || _trouble?.Text == HangsText) return;
+        if (_page == LoadedPage.Dead || IsPageOverdue || IsPageHanging) return;
         try
         {
             if (Player.CoreWebView2 is not { } core) return;
@@ -1522,6 +1529,7 @@ public partial class PlayerWindow : Window
         _idleTimer.Stop();
         HideControls();
         EnterWindowOpacityIdle();
+        if (_controlsVisible) RestartIdleTimer();   // the keyboard is on the bar; it will leave
     }
 
     private void RestartIdleTimer() => RestartIdleTimer(_idleDelay);
@@ -1610,7 +1618,7 @@ public partial class PlayerWindow : Window
         if (kind == CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)
         {
             // WebView2 repeats this until the page answers again, and says nothing then. The line stays as long.
-            if (_trouble?.Text == HangsText) _trouble.Since = Clock();
+            if (IsPageHanging) _trouble!.Since = Clock();
             else if (_trouble is null) Tell(PageHangs());
         }
         if (!BrowserFailurePolicy.IsPageGone(kind)) return;

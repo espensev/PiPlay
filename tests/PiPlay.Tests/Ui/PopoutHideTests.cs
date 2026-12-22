@@ -81,7 +81,8 @@ public class PopoutHideTests
         for (var i = 0; i < 5; i++)
         {
             p.Pass(1200);
-            p.Window.TriggerIdleTickForTests();
+            if (i == 2) p.Window.TriggerPointerLeaveTickForTests();   // the pointer has left the window
+            else p.Window.TriggerIdleTickForTests();
             p.Window.CompleteHideFadeForTests();
             Assert.True(p.HasBar);
             Assert.True(p.Window.IsIdleTimerRunningForTests);   // it goes on looking

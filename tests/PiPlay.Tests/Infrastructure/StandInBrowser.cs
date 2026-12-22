@@ -175,9 +175,14 @@ internal sealed class StandInBrowser : StandInPage
         Settle();
     }
 
-    /// <summary>The page's process ends in the given way.</summary>
+    /// <summary>The page's process ends in the given way, and everything that was in the page with it.</summary>
     public void Fail(CoreWebView2ProcessFailedKind kind)
     {
+        if (kind == CoreWebView2ProcessFailedKind.RenderProcessExited)
+        {
+            _page = new Page();
+            while (_toRun.TryDequeue(out var lost)) _answers.Enqueue(() => Call(lost.WhenDone, unchecked((int)0x80004005), "null"));
+        }
         Raise("ProcessFailed", "ICoreWebView2ProcessFailedEventArgs", (member, _) => member == "get_ProcessFailedKind"
             ? Enum.ToObject(typeof(CoreWebView2).Assembly.GetType("Microsoft.Web.WebView2.Core.Raw.COREWEBVIEW2_PROCESS_FAILED_KIND", throwOnError: true)!, (int)kind)
             : null);

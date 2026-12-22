@@ -21,7 +21,8 @@ internal sealed class StandInPopout
 
     public readonly StandInBrowser Browser = new();
     public readonly PlayerWindow Window;
-    private readonly MainWindow _main = new(new Models.AppSettings());
+    public readonly Models.AppSettings Settings = new();
+    public readonly MainWindow Main;
 
     /// <summary>What the main window's card was told, in order.</summary>
     public readonly List<PopoutPresentation> Told = [];
@@ -44,7 +45,8 @@ internal sealed class StandInPopout
             WindowStartupLocation = WindowStartupLocation.Manual, Left = -30_000, Top = -30_000, ShowActivated = false,
         };
         Window.ViewOrPinChanged += (_, _) => Told.Add(Window.Presentation);
-        _main.AttachPlayerForTests(Window);
+        Main = new MainWindow(Settings);
+        Main.AttachPlayerForTests(Window);
         page?.Invoke(Browser);
         _ = Window.InitializePlayerAsync();
         Browser.Settle();
@@ -62,8 +64,8 @@ internal sealed class StandInPopout
     public void Close()
     {
         Window.Close();
-        _main.AttachPlayerForTests(null);
-        _main.Close();
+        Main.AttachPlayerForTests(null);
+        Main.Close();
     }
 
     public void Press()
@@ -126,7 +128,7 @@ internal sealed class StandInPopout
         Assert.Equal(
             (view, focused, label, label, focused ? ToggleState.On : ToggleState.Off, view.ToString(), !focused || barStandsIn, line),
             (Window.Presentation, button.IsChecked, button.ToolTip, reader.GetName(), ((IToggleProvider)reader).ToggleState,
-             ((TextBlock)_main.FindName("PlaceholderStateText")).Text.Split(' ')[0], HasBar, Line));
+             ((TextBlock)Main.FindName("PlaceholderStateText")).Text.Split(' ')[0], HasBar, Line));
         if (Told.Count > 0) Assert.Equal(view, Told[^1]);
     }
 

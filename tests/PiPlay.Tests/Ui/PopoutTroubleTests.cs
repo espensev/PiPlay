@@ -286,6 +286,16 @@ public class PopoutTroubleTests
         }
         p.After(10_000);
         p.EndsIn(Standard);
+
+        p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive);
+        p.PressOnLine();
+        p.Browser.Start();
+        Assert.Null(p.Line);   // that was the page before
+        p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive);
+        Tells(p, hangs, "Reload");   // and it still does, before the next one comes
+        p.Browser.ShowContent();
+        p.Browser.Finish();
+        p.EndsIn(Standard);
     });
 
     [Fact]

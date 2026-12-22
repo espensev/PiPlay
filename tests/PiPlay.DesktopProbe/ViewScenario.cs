@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Text.Json;
 using Microsoft.Web.WebView2.Wpf;
 using PiPlay;
 
@@ -32,6 +33,23 @@ internal static partial class Program
         await busy; if (said[^1] != CardView) said.Add(CardView); return string.Join(" > ", said);
     }
 
+    const string OverlayGone = $"(()=>{{const o={Overlay};return !o||o.hidden}})()";
+
+    /// <summary>The page's thread is taken for a while, from the next moment on.</summary>
+    static Task Block(WebView2 page, int ms) => Js(page, $"setTimeout(()=>{{const e=performance.now()+{ms};while(performance.now()<e);}},0);1");
+
+    static async Task<Native.POINT> PlaceInPage(WebView2 page, string selector)
+    {
+        var n = JsonSerializer.Deserialize<double[]>(await Js(page, $"(()=>{{const r=document.querySelector({JsonSerializer.Serialize(selector)}).getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2,devicePixelRatio]}})()"))!; var o = page.PointToScreen(new Point(0, 0));
+        return new Native.POINT { X = (int)(o.X + n[0] * n[2]), Y = (int)(o.Y + n[1] * n[2]) };
+    }
+
+    static async Task DoubleClickAt(Native.POINT at, int gap)
+    {
+        await Mouse(at, 0x200, 0, false); await Task.Delay(120); await Mouse(at, 0x201, 1, true); await Mouse(at, 0x202, 0, false); var first = s_target;
+        await Task.Delay(gap); await Mouse(at, 0x201, 1, true); await Mouse(at, 0x202, 0, false); Say($"     {gap} ms between the clicks: the first went to {first}, the second to {s_target}");
+    }
+
     static async Task ViewScenario()
     {
         const string Refuse = "Object.defineProperty(window,'__piplayFocusedSurface',{value:undefined,writable:false,configurable:true})";
@@ -47,6 +65,27 @@ internal static partial class Program
         Check("the page refuses the Focused view: everything says Standard, and a line says why", await Until(() => Says("Standard") && Line is not null, 9_000) && BarShown, $"after {Ms - pressed} ms: {View()}"); Shot("view-refused", (FrameworkElement)p.Content);
         await Js(page, "delete window.__piplayFocusedSurface"); pressed = Ms; await PressView();
         Check("the next press opens it", await OverlayShows() && await Until(() => Says("Focused") && Line is null, 2_000), $"after {Ms - pressed} ms: {View()}");
+
+        // The second click of a double click meets what the first one has brought up.
+        var fade = (ToggleButton)p.FindName("FadeToggle");
+        foreach (var gap in new[] { 20, 80, 160 })
+        {
+            await Hover(page, 0.5, 0.5); await Task.Delay(700); await DoubleClickAt(await PlaceInPage(page, "[data-action=togglePresentation]"), gap); await Task.Delay(1_200);
+            Check($"a double click on Standard view in the page leaves the bar alone ({gap} ms)", Says("Standard") && BarShown && fade.IsChecked == true && !p.Topmost && Player is not null && await Js(page, OverlayGone) == "true", View());
+            var c = ViewButton.PointToScreen(new Point(ViewButton.ActualWidth / 2, ViewButton.ActualHeight / 2)); await DoubleClickAt(new Native.POINT { X = (int)c.X, Y = (int)c.Y }, gap); await Task.Delay(1_200);
+            Check($"a double click on the bar's view button opens the Focused view ({gap} ms)", await OverlayShows(3_000) && Says("Focused") && Dialog() is null, View()); if (Dialog() is { } d) { d.Close(); await Task.Delay(400); }
+            if (!Says("Focused")) { await Task.Delay(700); await PressView(); await OverlayShows(); }
+        }
+
+        await Block(page, 8_000); pressed = Ms;
+        Check("a page that hangs gets the top bar back", await Until(() => BarShown && Says("Standard"), 8_000), $"after {Ms - pressed} ms: {View()}");
+        Check("and the Focused view when it answers again", await OverlayShows(9_000) && await Until(() => Says("Focused") && Line is null, 2_000), $"after {Ms - pressed} ms: {View()}");
+        await ClickInPage(page, "[data-action=togglePresentation]"); await Until(() => BarShown, 5_000); await Task.Delay(700);
+        await Hover(page, 0.5, 0.0); await Hover(page, 0.5, 12 / page.ActualHeight); await Block(page, 9_000); pressed = Ms; await Click(ViewButton);
+        Check("a page too busy to open it: a line within six seconds", await Until(() => Says("Standard") && Line is not null, 7_000) && Ms - pressed is > 4_500 and < 6_500, $"after {Ms - pressed} ms: {View()}");
+        await JsUntil(page, "true", 100); await Task.Delay(1_500);
+        Check("and nothing of it in the page when it gets to it", Says("Standard") && BarShown && await Js(page, OverlayGone) == "true", $"after {Ms - pressed} ms: {View()}");
+        await PressView(); Check("and the next press opens it", await OverlayShows() && await Until(() => Says("Focused"), 2_000), View());
 
         await Js(page, $"{Overlay}.remove()"); await Task.Delay(300);
         Check("a page that drops the buttons once gets them back", await OverlayShows(3_000) && Says("Focused"), View());
@@ -65,13 +104,13 @@ internal static partial class Program
         Check("a video from there is Focused again by itself", await OverlayShows() && await Until(() => Says("Focused"), 2_000), $"{page.CoreWebView2.Source}: {View()}");
 
         await ClickInPage(page, "[data-action=togglePresentation]");
-        Check("Standard view comes back", await Until(() => BarShown && Says("Standard") && Line is null, 5_000), View());
+        Check("Standard view comes back", await Until(() => BarShown && Says("Standard") && Line is null, 5_000), View()); await Task.Delay(700);   // what has just come up takes no click
         p.TryRetargetForNewWindow(Watch(Sintel)); await Task.Delay(150); await PressView(); Say("     pressed while the page loads: " + View());
         Check("a press while the page loads opens it once loaded", await OverlayShows(15_000) && await Until(() => Says("Focused") && Line is null, 2_000), View());
 
         await page.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("window.__piplaySurfaceDrag=null;Object.defineProperty(window,'__piplaySurfaceDrag',{get:()=>null,set(){}})");
         p.TryRetargetForNewWindow(Watch(Bunny)); await Until(() => page.CoreWebView2.Source.Contains(Bunny), 10_000);
-        Check("without a way to move the window by its video it stays Standard", await Until(() => Says("Standard") && Line is not null, 20_000) && BarShown && await JsUntil(page, $"(()=>{{const o={Overlay};return !o||o.hidden}})()", 3_000), View());
+        Check("without a way to move the window by its video it stays Standard", await Until(() => Says("Standard") && Line is not null, 20_000) && BarShown && await JsUntil(page, OverlayGone, 3_000), View());
         await BringBack("after a refused view");
     }
 }

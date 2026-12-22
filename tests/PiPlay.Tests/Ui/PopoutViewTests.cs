@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using Microsoft.Web.WebView2.Core;
 using PiPlay.Models;
 using PiPlay.Services;
 using static PiPlay.Tests.StandInPopout;
@@ -237,6 +238,9 @@ public class PopoutViewTests
             ("content", () => { if (b.IsWaitingForPage) b.ShowContent(); }),
             ("loaded", () => { if (b.IsLoading && !b.IsWaitingForPage) b.Finish(); }),
             ("nothing came", () => { if (b.IsWaitingForPage) b.Finish(succeeded: false); }),
+            ("an error page", () => { if (b.IsWaitingForPage) { b.ShowContent(errorPage: true); b.Finish(succeeded: false); } }),
+            ("the page crashes", () => { if (!b.IsWaitingForPage) b.Fail(CoreWebView2ProcessFailedKind.RenderProcessExited); }),
+            ("the page hangs", () => b.Fail(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)),
             ("to another video", () => { if (!b.IsLoading) b.MoveTo(chance.Next(2) == 0 ? First : Second); }),
             ("to a channel", () => { if (!b.IsLoading) b.MoveTo(Channel); }),
             ("the buttons go", () => { b.DropOverlay(says: chance.Next(2) == 0); b.ShowsFocused = true; }),
@@ -271,14 +275,16 @@ public class PopoutViewTests
                 if (b.NotStarted is not null) b.Start(b.NotStarted);
                 if (b.IsWaitingForPage) b.ShowContent();
                 if (b.IsLoading) b.Finish();
-                p.After(7_000);
+                p.After(17_000);   // five to open it, ten for a line that passes by itself, and a little
                 p.EndsIn(p.Window.Presentation, p.Line);
+                Assert.True(p.Line is null || p.LineAnswer == "Reload" && p.Window.Presentation == Standard, "What is left to say is that there is no page.");
 
                 // And from there a press can open it, whatever went before.
                 happened.Add("| a page that can");
                 (b.TakesDrag, b.TakesFocused, b.ShowsFocused) = (true, true, true);
                 if (p.Window.Presentation == Focused) { p.EndsIn(Focused); ends[Focused]++; continue; }
                 ends[Standard]++;
+                if (p.LineAnswer == "Reload") { p.PressOnLine(); b.Load(); }
                 if (b.Address == Channel) b.MoveTo(First);
                 if (p.Window.Presentation == Standard) p.Press();
                 p.EndsIn(Focused);
@@ -550,6 +556,32 @@ public class PopoutViewTests
         p.EndsIn(Standard);
         Assert.Equal([Standard], p.Told);
     });
+
+    /// <summary>The view in a profile is a choice of its own, made in Edit profile. What the Popout shows is not one.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Saving_a_profile_takes_no_view_from_the_Popout(bool opens) => Run(p =>
+    {
+        p.Press();
+        p.EndsIn(opens ? Focused : Standard, opens ? null : DoesNotWork);
+
+        p.Main.AskSaveProfile = (_, _) => new SaveProfileChoice(false, "New", "#2CAECF", ColorPicked: false, RememberWindow: true);
+        void Saves(string page, string? view)
+        {
+            UiInput.Click((Button)p.Main.FindName("SaveProfileButton"));
+            var saved = Assert.Single(p.Settings.Profiles);
+            Assert.Equal((page, view, (bool?)false), (saved.Url, saved.Presentation, saved.Topmost));   // it did take the Pin
+        }
+        Saves(First, view: null);
+
+        foreach (var (view, next) in new[] { ("focused", Second), ("standard", First) })
+        {
+            p.Settings.Profiles[0].Presentation = view;
+            p.Browser.MoveTo(next);   // a page that is not saved: the star puts it into the profile of that name
+            Saves(next, view);
+        }
+    }, page: browser => browser.TakesFocused = opens);
 
     [Fact]
     public void A_playlist_profile_shows_its_view_on_its_first_video() => Run(p =>
