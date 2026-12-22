@@ -312,15 +312,20 @@ public class SettingsWindowAppearanceTests : IDisposable
             bitmap.CopyPixels(new Int32Rect(x, y, 1, 1), bgra, 4, 0);
             return Color.FromRgb(bgra[2], bgra[1], bgra[0]);
         }
+        var stripes = new[] { "TextSecondary", "BorderStrong" }
+            .Select(key => ((SolidColorBrush)Application.Current.FindResource(key)).Color).ToArray();
+        // The surface at the preset's opacity, over either stripe or the seam between them.
         void AssertPaints(string hex, int x, int y)
         {
-            var expected = ThemeColors.ParseColor(hex);
+            var color = ThemeColors.ParseColor(hex);
             var actual = Pixel(x, y);
-            var solid = Math.Abs(expected.R - actual.R) + Math.Abs(expected.G - actual.G)
-                + Math.Abs(expected.B - actual.B) <= 3;
-            // A see-through window lets the stripes behind it tint every surface.
-            Assert.True(solid == (preset.DefaultActiveWindowOpacity >= 1),
-                $"{themeId} at {x},{y}: {actual} against {expected}");
+            var opacity = preset.DefaultActiveWindowOpacity;
+            foreach (var channel in new Func<Color, byte>[] { c => c.R, c => c.G, c => c.B })
+            {
+                var own = opacity * channel(color);
+                var behind = stripes.Select(stripe => (1 - opacity) * channel(stripe)).ToArray();
+                Assert.InRange(channel(actual), own + behind.Min() - 3, own + behind.Max() + 3);
+            }
         }
 
         // The window sits at 10,8: its top bar, the accent button in it and the body below.
