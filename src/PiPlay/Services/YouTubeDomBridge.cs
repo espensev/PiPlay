@@ -5,9 +5,12 @@ using Microsoft.Web.WebView2.Core;
 
 namespace PiPlay.Services;
 
-/// <summary>A snapshot of the YouTube &lt;video&gt; element. Duration is nullable (live/unknown).</summary>
+/// <summary>
+/// A snapshot of the YouTube &lt;video&gt; element. Duration is nullable (live/unknown). While an ad shows,
+/// time and speed are the video's own where the player tells them, and null where it does not.
+/// </summary>
 public sealed record PlayerState(
-    int CurrentTime,
+    int? CurrentTime,
     bool Paused,
     int? Duration,
     double? Volume,
@@ -16,6 +19,34 @@ public sealed record PlayerState(
 {
     // Captured in the same script evaluation as the media state. Never persisted or logged.
     internal string? DocumentUrl { get; init; }
+
+    /// <summary>The video YouTube's player says it has loaded, or null when it does not say.</summary>
+    internal string? VideoId { get; init; }
+
+    /// <summary>Whether any of it has played yet. A pause after that is somebody's own.</summary>
+    internal bool HasPlayed { get; init; }
+
+    /// <summary>
+    /// Whether this is a snapshot of that video. YouTube changes its address first and lets the player
+    /// go on with the video before, for up to half a second, so the player's word comes before the address.
+    /// </summary>
+    internal bool IsOf(string? videoId) =>
+        (VideoId ?? VideoIn(DocumentUrl)) is not { } own || own == videoId;
+
+    /// <summary>
+    /// The player follows a new address within a second. A name that still differs long after that is no
+    /// video before, but another version of the same one, as a song and its video on YouTube Music can
+    /// be. From then on the address counts.
+    /// </summary>
+    internal PlayerState Settle(string? address, TimeSpan shownFor) =>
+        shownFor >= FollowsWithin && VideoIn(DocumentUrl) is { } named && named == VideoIn(address)
+            ? this with { VideoId = named }
+            : this;
+
+    internal static readonly TimeSpan FollowsWithin = TimeSpan.FromSeconds(10);   // slow lines included
+
+    private static string? VideoIn(string? address) =>
+        YouTubeUrlHelper.TryParse(address, out var target) ? target.VideoId : null;
 }
 
 /// <summary>
@@ -35,24 +66,34 @@ public static class YouTubeDomBridge
         "||document.querySelector('video.html5-main-video')" +
         "||document.querySelector('video'))";
 
-    // Moving or speeding up playback can skip an ad. Scripts that write either first ask the video's
-    // player; with an ad showing, or no player to ask, they leave time and speed alone.
-    private const string MayRetime =
+    private const string AskPlayer =
         "const player = v.closest('#movie_player,.html5-video-player');" +
-        "const mayRetime = !!player && !player.classList.contains('ad-showing') && !player.classList.contains('ad-interrupting');";
+        "const adShowing = !!player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));";
+
+    // Moving or speeding up playback can skip an ad. Scripts that write either first ask the video's
+    // player; with an ad showing, or no player to ask, they leave time and speed alone. So they do
+    // while nothing is loaded, as between an ad and the video: YouTube's own start would undo it.
+    private const string MayRetime = AskPlayer + "const mayRetime = !!player && !adShowing && v.readyState > 0;";
 
     internal static readonly string ReadStateScript = $@"
 (() => {{
   const v = {VideoSelector};
   if (!v) return null;
+  {AskPlayer}
+  const ask = question => {{ try {{ return question(); }} catch (e) {{ return null; }} }};
+  // An ad plays in the same element, on its own clock. The player still knows the video's.
+  // Before anything has loaded, zero is no position: the video may start elsewhere.
+  const time = adShowing ? ask(() => player.getCurrentTime()) : v.currentTime || (v.readyState > 0 ? 0 : null);
   return {{
     documentUrl: location.href,
-    currentTime: Math.floor(v.currentTime || 0),
+    videoId: ask(() => player.getVideoData().video_id),
+    currentTime: Number.isFinite(time) ? Math.floor(time) : null,
     paused: !!v.paused,
+    hasPlayed: v.played.length > 0,
     duration: Number.isFinite(v.duration) ? Math.floor(v.duration) : null,
     volume: Number.isFinite(v.volume) ? v.volume : null,
     muted: typeof v.muted === 'boolean' ? v.muted : null,
-    playbackRate: Number.isFinite(v.playbackRate) ? v.playbackRate : null
+    playbackRate: !adShowing && Number.isFinite(v.playbackRate) ? v.playbackRate : null
   }};
 }})()";
 
@@ -100,14 +141,20 @@ public static class YouTubeDomBridge
     public static async Task<PlayerState?> ReadPlayerStateAsync(CoreWebView2 webView)
     {
         var raw = await ExecuteAsync(webView, ReadStateScript, "player-state read");
-        if (raw is null) return null;
+        return raw is null ? null : ParsePlayerState(raw);
+    }
+
+    internal static PlayerState? ParsePlayerState(string raw)
+    {
         try
         {
             using var doc = JsonDocument.Parse(raw);
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return null;
 
-            var currentTime = root.GetProperty("currentTime").GetInt32();
+            int? currentTime = root.TryGetProperty("currentTime", out var t) && t.ValueKind == JsonValueKind.Number
+                ? t.GetInt32()
+                : null;
             var paused = root.GetProperty("paused").GetBoolean();
             int? duration = root.TryGetProperty("duration", out var d) && d.ValueKind == JsonValueKind.Number
                 ? d.GetInt32()
@@ -123,7 +170,12 @@ public static class YouTubeDomBridge
                 : null;
             return new PlayerState(currentTime, paused, duration, volume, muted, playbackRate)
             {
-                DocumentUrl = root.GetProperty("documentUrl").GetString()
+                DocumentUrl = root.GetProperty("documentUrl").GetString(),
+                VideoId = root.TryGetProperty("videoId", out var id) && id.ValueKind == JsonValueKind.String
+                    && YouTubeUrlHelper.IsVideoId(id.GetString())
+                    ? id.GetString()
+                    : null,
+                HasPlayed = root.GetProperty("hasPlayed").GetBoolean(),
             };
         }
         catch (Exception ex)
@@ -165,26 +217,35 @@ public static class YouTubeDomBridge
             $"(() => {{ const v = {VideoSelector}; if (v) {{ const p = v.play(); if (p && p.catch) p.catch(() => {{}}); }} }})()",
             "play");
 
-    public static Task SeekAsync(CoreWebView2 webView, int seconds) =>
-        ExecuteVoidAsync(webView, BuildSeekScript(seconds), "seek");
+    // The three below answer whether the page could take the time (see MayRetime). If not, it is still owed.
 
-    public static Task SeekAndPauseAsync(CoreWebView2 webView, int seconds) =>
-        ExecuteVoidAsync(webView, BuildSeekAndPauseScript(seconds), "seek-and-pause");
+    public static Task<bool> SeekAndPauseAsync(CoreWebView2 webView, int seconds) =>
+        ExecuteBoolAsync(webView, BuildSeekAndPauseScript(seconds), "seek-and-pause");
 
-    public static Task SeekAndPlayAsync(CoreWebView2 webView, int seconds) =>
-        ExecuteVoidAsync(webView, BuildSeekAndPlayScript(seconds), "seek-and-play");
+    public static Task<bool> SeekAndPlayAsync(CoreWebView2 webView, int seconds) =>
+        ExecuteBoolAsync(webView, BuildSeekAndPlayScript(seconds), "seek-and-play");
 
-    internal static string BuildSeekScript(int seconds) =>
-        $"(() => {{ const v = {VideoSelector}; if (v) {{ {BuildGuardedSeek(seconds)} }} }})()";
+    public static Task<bool> RetimeAsync(CoreWebView2 webView, int? seconds, double? playbackRate) =>
+        ExecuteBoolAsync(webView, BuildRetimeScript(seconds, playbackRate), "retime");
 
     internal static string BuildSeekAndPauseScript(int seconds) =>
-        $"(() => {{ const v = {VideoSelector}; if (v) {{ {BuildGuardedSeek(seconds)} v.pause(); }} }})()";
+        $"(() => {{ const v = {VideoSelector}; if (!v) return false; {MayRetime} {Seek(seconds)} v.pause(); return mayRetime; }})()";
 
     internal static string BuildSeekAndPlayScript(int seconds) =>
-        $"(() => {{ const v = {VideoSelector}; if (v) {{ {BuildGuardedSeek(seconds)} const p = v.play(); if (p && p.catch) p.catch(() => {{}}); }} }})()";
+        $"(() => {{ const v = {VideoSelector}; if (!v) return false; {MayRetime} {Seek(seconds)} const p = v.play(); if (p && p.catch) p.catch(() => {{}}); return mayRetime; }})()";
 
-    private static string BuildGuardedSeek(int seconds) =>
-        $"{MayRetime} if (mayRetime) {{ try {{ v.currentTime = {seconds}; }} catch (e) {{}} }}";
+    internal static string BuildRetimeScript(int? seconds, double? playbackRate) =>
+        $"(() => {{ const v = {VideoSelector}; if (!v) return false; {MayRetime} {Seek(seconds)} {SetRate(playbackRate)} return mayRetime; }})()";
+
+    private static string Seek(int? seconds) => seconds is null
+        ? string.Empty
+        : $"if (mayRetime) {{ try {{ v.currentTime = {seconds}; }} catch (e) {{}} }}";
+
+    private static string SetRate(double? playbackRate) => playbackRate is null
+        ? string.Empty
+        : $"const rate = {Js(playbackRate.Value)}; if (mayRetime && Number.isFinite(rate) && rate > 0) {{ try {{ v.playbackRate = rate; }} catch (e) {{}} }}";
+
+    private static string Js(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 
     public static Task ApplyPlaybackSettingsAsync(
         CoreWebView2 webView, double? volume, bool? muted, double? playbackRate)
@@ -196,16 +257,13 @@ public static class YouTubeDomBridge
 
     internal static string BuildApplyPlaybackSettingsScript(double? volume, bool? muted, double? playbackRate)
     {
-        static string Js(double value) => value.ToString("R", CultureInfo.InvariantCulture);
         var volumeScript = volume is null
             ? string.Empty
             : $"const volume = {Js(Math.Clamp(volume.Value, 0.0, 1.0))}; if (Number.isFinite(volume)) v.volume = volume;";
         var mutedScript = muted is null
             ? string.Empty
             : $"v.muted = {(muted.Value ? "true" : "false")};";
-        var rateScript = playbackRate is null
-            ? string.Empty
-            : $"{MayRetime} const rate = {Js(playbackRate.Value)}; if (mayRetime && Number.isFinite(rate) && rate > 0) {{ try {{ v.playbackRate = rate; }} catch (e) {{}} }}";
+        var rateScript = $"{MayRetime} {SetRate(playbackRate)}";
 
         return $@"
 (() => {{
@@ -510,7 +568,7 @@ public static class YouTubeDomBridge
       .piplay-focused-button svg { width: 17px; max-width: 100%; height: 17px; min-width: 0; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
       .piplay-focused-overlay.is-visible .piplay-focused-plate,
       .piplay-focused-overlay.is-visible .piplay-focused-button { pointer-events: auto; }
-      /* This overlay replaces the native strip, so every button, Close included, must stay on screen
+      /* This overlay replaces the native strip, so its buttons, Close above all, must stay on screen
          in the smallest Popout. Windows text scaling shrinks the page further: the buttons shrink
          with it, and the title gives up its room first. */
       @media (max-width: 360px) {
@@ -526,6 +584,12 @@ public static class YouTubeDomBridge
         .piplay-focused-top { top: 2px; }
         .piplay-focused-plate { padding: 1px; }
         .piplay-focused-button { height: 22px; }
+      }
+      /* Shorter still, that bar lies under the plate. Three narrow buttons leave part of it free:
+         Standard view, which has the other three, Pin and Close. */
+      @media (max-height: 90px) {
+        .piplay-focused-button { flex-basis: 22px; }
+        .piplay-focused-button:is([data-action="saveProfile"], [data-action="settings"], [data-action="fullscreenToggle"]) { display: none; }
       }
     `;
     document.head.appendChild(style);
@@ -946,6 +1010,9 @@ public static class YouTubeDomBridge
         if (!result.Succeeded || string.IsNullOrEmpty(result.Value) || result.Value == "null") return null;
         return result.Value;
     }
+
+    private static async Task<bool> ExecuteBoolAsync(CoreWebView2 webView, string script, string operation) =>
+        IsTrue(await ExecuteAsync(webView, script, operation));
 
     private static async Task ExecuteVoidAsync(CoreWebView2 webView, string script, string operation)
     {

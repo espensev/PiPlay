@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
@@ -169,6 +170,48 @@ public class ProfilePlaybackTests
         main.ObserveProfileNavigation(3, first.Url);
         Assert.True(Complete(3, false, first.Url).GetAwaiter().GetResult());
         Assert.Single(launches);
+    });
+
+    [Fact]
+    public void A_profile_whose_video_does_not_come_says_so_until_the_page_changes() => StaTestThread.Invoke(() =>
+    {
+        var profile = new Profile { Name = "First", Url = Watch(FirstId) };
+        var main = new MainWindow();
+        main.ReplaceSettingsForTests(new AppSettings { Profiles = [profile] });
+        main.SetBrowserReadyForTests(true);
+        var notice = (Border)main.FindName("SourceNotice");
+        ulong id = 0;
+        bool Says(bool loaded = true, Action? meanwhile = null)
+        {
+            main.OpenProfile(profile);
+            main.ObserveProfileNavigation(++id, profile.Url);
+            Assert.True(main.CompleteProfileNavigationAsync(id, loaded, () => profile.Url,
+                _ =>
+                {
+                    meanwhile?.Invoke();
+                    return Task.FromResult(false);
+                },
+                _ => throw new InvalidOperationException("There was no video.")).GetAwaiter().GetResult());
+            return notice.Visibility == Visibility.Visible;
+        }
+
+        Assert.False(Says(loaded: false));                                    // the page says it itself
+        Assert.False(Says(meanwhile: () => main.OpenProfile(null)));          // no longer wanted
+        foreach (var end in new Action[]
+                 {
+                     () => UiInput.Click((Button)main.FindName("SourceNoticeCloseButton")),
+                     () => main.SourceAddressChangedForTests(Watch(SecondId)),
+                     () => main.NavigateTo("https://www.youtube.com/"),
+                     () => main.ShowSourcePlaceholder(true),
+                 })
+        {
+            Assert.True(Says());
+            Assert.Equal(MainWindow.ProfileDidNotPopOut, ((TextBlock)main.FindName("SourceNoticeText")).Text);
+            end();
+            Assert.Equal(Visibility.Collapsed, notice.Visibility);
+        }
+        main.ShowSourcePlaceholder(false);
+        Assert.False(Says(meanwhile: () => main.BeginPopoutLaunchForTests()));   // it is popping out already
     });
 
     [Fact]

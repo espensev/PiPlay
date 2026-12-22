@@ -6,7 +6,7 @@ See [architecture decisions](DECISIONS.md), [theme values](Theme_Preset_Differen
 
 | ID | Contract | Evidence |
 |---|---|---|
-| Q-1 | Keep Source playback muted and paused while the Popout owns it. | `YouTubeDomBridge.SuppressPlaybackAsync`, Source suppression guard |
+| Q-1 | Keep Source playback muted and paused while the Popout owns it. | `MainWindow.MuteSource`, `YouTubeDomBridge.SuppressPlaybackAsync`, Source suppression guard |
 | Q-2 | Preserve playback, playlist/Mix context and window state on return (§14). | `PlayerReturnState`, `ReturnPolicyTests` |
 | Q-3 | Centralize DOM access. Treat missing elements and unexpected result schemas as recoverable. | `YouTubeDomBridge`, `YouTubeDomBehaviorTests` |
 | Q-4 | Use WebView2 Evergreen. | ADR-0003 |
@@ -19,7 +19,7 @@ See [architecture decisions](DECISIONS.md), [theme values](Theme_Preset_Differen
 
 - Source controls cover navigation, URL/search, the profile button and its panel, the Save as profile star, Pin, Auto, Settings, Pop out video and Show Popout.
 - The address box shows the address of the open page, in-page navigation included. On Home it is empty and says what it takes. An address that arrives while someone types there leaves the text alone, also while they visit another app. An address PiPlay opens in the browser instead leaves the box showing the open page. While the video plays in the Popout the box is empty and off, and says so. (`SourceAddressTests`.)
-- Pop out video is on when the address names a video or playlist, on a channel's `/live` page, and on YouTube Music, where a song plays on under any page. There the canonical link names the video. Elsewhere, clips included, it is off and its tooltip says why. Auto and profile launches do not go through this rule. (`PopoutTargetResolver`, `PopoutTargetResolverTests`.)
+- Pop out video is on when the address names a video or playlist, on a channel's `/live` page, on a clip, and on YouTube Music, where a song plays on under any page. Where the address names neither, the page's player names the video, or else the canonical link. Elsewhere it is off and its tooltip says why. Auto and profile launches do not go through this rule. (`PopoutTargetResolver`, `PopoutTargetResolverTests`.)
 - The Popout strip offers move, the video title, Save as profile, Settings, view, Fade, Pin, Expand/Restore and Close. The title trims with an ellipsis and hovering the drag area shows all of it. To keep the title at least `200 DIP` wide, Save and Settings go first, then Fade; view, Pin, Expand and Close always stay.
 - Focused view shows the video title and Save as profile, Settings, Standard view, Pin, Expand/Restore and Close. Play, seek, volume, captions and next are YouTube's own controls.
 - Apply the dark theme to popups, menus, dropdowns, item containers and tooltips.
@@ -28,7 +28,7 @@ See [architecture decisions](DECISIONS.md), [theme values](Theme_Preset_Differen
 
 ### 6.1 Auto
 
-Auto defaults off. Only a playing `/watch` video qualifies. Reuse the launch identity on return to prevent immediate re-popout. (`AutoPopoutPolicyTests`.)
+Auto defaults off. Only a playing `/watch` video qualifies, once YouTube's player has the video that the address names (§14). Reuse the launch identity on return to prevent immediate re-popout. (`AutoPopoutPolicyTests`.)
 
 ### 6.2 Fade
 
@@ -75,7 +75,7 @@ Play the real YouTube watch page. Preserve valid `PL...` and `RD...` list IDs in
 
 ### 10.4 Standard and Focused
 
-Default to Standard. Focused view replaces the strip with one row over the video: the video title and PiPlay's six window buttons. It adds no playback control and never changes playback. The title follows YouTube's document title, and drops out at page widths of `360 px` or less. At page heights under about `90 px` (large Windows text in a small Popout) the buttons sit over YouTube's progress bar until they fade. Selecting it as the default disables only the Settings switch **Hide the top bar**. The hide delay stays available because it also times the Focused view's buttons. (`SettingsWindowAppearanceTests`.) See the [Focused overlay policy](YouTube_Compliance.md#allowed-surface).
+Default to Standard. Focused view replaces the strip with one row over the video: the video title and PiPlay's six window buttons. It adds no playback control and never changes playback. The title follows YouTube's document title, and drops out at page widths of `360 px` or less. At page heights of `90 px` or less (large Windows text in a small Popout) the row lies over YouTube's progress bar until it fades, so only Standard view, Pin and Close stay, and part of that bar is free. Selecting it as the default disables only the Settings switch **Hide the top bar**. The hide delay stays available because it also times the Focused view's buttons. (`SettingsWindowAppearanceTests`.) See the [Focused overlay policy](YouTube_Compliance.md#allowed-surface).
 
 ## 11. Runtime coordination
 
@@ -118,7 +118,7 @@ Sanitize and persist schema `5` atomically (§26.4).
 - Upgrading schema `3`/`4` clears `StripAutoHide = false`. Disabling auto-hide again on schema `5` persists.
 - Quarantine corrupt `settings.json` with a timestamp. Delete it 30 days after that. (`SettingsServiceTests`.)
 - Replace the file only while it holds what PiPlay last read or wrote. One that does not open, a damaged one that cannot be moved aside, and one that was put there or changed while PiPlay runs all stay as they are. The session then writes nothing more, except for a confirmed **Reset app state**. (`SettingsServiceTests`, `SettingsFileTests`.)
-- At start, try to read it for two seconds, then ask: cancel the start, try again, or continue on defaults. When the file changed later, say once that nothing is saved. (`SettingsServiceTests`, `SettingsFileTests`.)
+- At start, try to read it for two seconds, then ask: cancel the start, try again, or continue on defaults. When the file changed later, say once, at the next change, that nothing is saved. (`SettingsServiceTests`, `SettingsFileTests`.)
 - Try a write for half a second. When it fails, say so. A profile that was saved, updated, edited or deleted, and a reset, then stay as they were. What **Done** accepted stays in use and is written with the next save, at the latest on close. Pin, Auto, the active profile and window places do the same without a message, and wait only once while writes keep failing. (`ProfileGuardTests`, `SettingsFileTests`, `SettingsDialogTransactionTests`.)
 - Only **Done** keeps what was tried in Settings. A privacy action also closes it, and undoes the preview. (`SettingsDialogTransactionTests`.)
 
@@ -128,9 +128,11 @@ Sanitize and persist schema `5` atomically (§26.4).
 
 Require a ready browser, a supported video or playlist, and no existing Popout, launch, return, clear or shutdown.
 
+A profile's page has five seconds after loading to show its video. If it does not, the page stays open, and one line above it says why nothing popped out. The line goes with **Dismiss**, another page or a Popout. (`ProfilePlaybackTests`.)
+
 ### 13.2 Launch
 
-Capture the Source state and target. For a video, require acknowledged mute and pause. Show the placeholder and open the Popout with the shared environment. On a playlist-only page, start the first rendered playable item at zero, ignoring any miniplayer timestamp.
+Capture the Source state and target. Use the captured time only if it belongs to the target (§14); otherwise start at the time in the address, or at the beginning. Mute the Source's browser as a whole until the Popout closes or the launch fails, because YouTube can start a paused video again and undo a mute of the video itself. For a video, also require acknowledged mute and pause, and ask the page again for about a second before failing. Show the placeholder and open the Popout with the shared environment. If the video comes up paused although it played in the Source, start it once, unless any of it has played already: then the pause is the user's. On a playlist-only page, start the first rendered playable item at zero, ignoring any miniplayer timestamp. (`PopoutTargetResolverTests`, `ReturnPositionTests`, `RuntimeFailurePolicyTests`, `MainWindowClearDataTests`.)
 
 ### 13.3 Source Placeholder
 
@@ -146,7 +148,9 @@ Hide the placeholder, restore Source and recover captured playback where possibl
 
 ## 14. Return and close
 
-Prefer live Popout state to launch fallback. A null timestamp is unknown and zero is valid. Navigate for a different video or a new playlist/Mix. Otherwise seek when time is known. While YouTube shows an ad the seek is skipped and the Popout position is lost; after a pre-roll the video starts from its beginning. Restore play state, volume/mute and rate where YouTube permits. Restore Source placement and Pin and arm Auto de-duplication before asynchronous replay. (`ReturnPolicyTests`.)
+A position belongs to the video that YouTube's player has loaded. YouTube changes its address first and plays the video before for up to about half a second, so ask the player for its video ID and ignore a time that belongs to another. If the player does not say, the address counts. In the Source it also counts when the ID still differs after ten seconds: on YouTube Music a song and its video can have two. Before anything has loaded, zero is no position. When the Popout moves to another video, forget the time and the pause; keep volume, mute and rate. A video that was opened there, or picked in the Source just before the pop-out, counts as playing until its player says otherwise. A Source page that has no player yet counts as paused. This holds for Shorts opened in the Popout too. (`ReturnPositionTests`, `PopoutTargetResolverTests`, `SourcePlaybackTests`, `YouTubeDomBehaviorTests`.)
+
+Prefer live Popout state to launch fallback. A null timestamp is unknown and zero is valid. Navigate for a different video or a new playlist/Mix. Otherwise seek when time is known. If YouTube then shows an ad in the Source, or has not loaded the video yet, that time waits, and the rate with it. Set both once, as soon as the video itself plays. Drop both when the address names another video, or when someone opens an address, Home or a profile. Drop only the time when someone picks another one in the page: the video jumps, which neither an ad nor playing on explains. A reload is no such choice. A new Popout takes both over; if it does not open, they go on waiting. (`LateSeekTests`, `SourcePlaybackTests`.) Restore play state, volume/mute and rate where YouTube permits. Restore Source placement and Pin and arm Auto de-duplication before asynchronous replay. (`ReturnPolicyTests`.)
 
 ## 15. WebView and navigation
 
@@ -258,6 +262,8 @@ Alternate main-window layouts, chrome-only/video-opaque transparency, curve-foll
 ### 26.3 Video selector
 
 In `YouTubeDomBridge`, try `#movie_player video.html5-main-video`, then `video.html5-main-video`, then `video`. On a `/shorts/` page try `#shorts-player video.html5-main-video` before these, because YouTube also keeps a hidden `#movie_player` there.
+
+Reads also ask the player around that video for its video ID, and during an ad for the video's own time: an ad plays in the same element, on its own clock. Without an answer the ID or time is unknown; the rate during an ad always is. (`YouTubeDomBehaviorTests`.)
 
 ### 26.4 Atomic settings save
 

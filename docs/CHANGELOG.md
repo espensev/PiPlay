@@ -16,7 +16,7 @@
 - A selected card stays readable when the accent is a very pale color of your own.
 - The hide delay can be set while Focused is chosen. It times the Focused view's buttons, but Settings had it greyed out.
 - Popping out a Short stops it in the main window and keeps its position. It could keep playing there, with sound.
-- Bringing a video back no longer seeks while YouTube shows an ad; after a pre-roll ad, the video starts from its beginning.
+- Bringing a video back while YouTube shows an ad leaves the ad alone. When it is over, the video goes on where the Popout was.
 - The Popout title no longer starts with YouTube's unread notification count.
 - Focused view works again. YouTube blocked the way PiPlay added its controls, so a Focused Popout kept the top bar.
 - Focused view now adds only the video title and one row of window buttons: Save as profile, Settings, Standard view, Pin, Expand and Close. Play, seek, volume, captions and next are YouTube's own.
@@ -36,8 +36,19 @@
 - In Settings, moving Intensity after choosing a theme keeps the accent of that theme. The app showed the old accent until Done.
 - Text in the address box and in dialog fields starts one theme padding from the edge. It was two.
 - The color picker marks the color in use. A color of your own gets its own swatch, and the hex field sits beside R, G and B.
-- Your profiles and settings are no longer lost when another program has the settings file open as PiPlay starts. PiPlay waits a moment, then asks whether to try again or go on without them. A settings file that you put back or edit while PiPlay runs is kept too: PiPlay says so and saves nothing until you restart it.
+- A video no longer starts at the time of the one before it. With Auto on, that happened to nearly every video you picked. It also happened when you picked another video in the Popout and closed it at once, and after a Short opened there.
+- An ad no longer hides where the video stood. Popping out or closing the Popout during an ad took the ad's own time.
+- The first pause in a Popout holds. PiPlay started the video again.
+- The main window stays silent while the Popout has the video. YouTube sometimes started the video there again, with sound for up to a second.
+- Pop out video tries for about a second to stop the video in the main window. It gave up after one attempt, and Auto then skipped that video.
+- When PiPlay finds no video on a profile's page, a line above the page says why nothing popped out. PiPlay now waits five seconds for the video, instead of two.
+- Pop out video works on a clip. It opens the whole video where the clip is, and closing the Popout shows that video in the main window.
+- With very large Windows text and a very small Popout, the Focused view keeps only Standard view, Pin and Close. Its six buttons covered all of YouTube's progress bar.
+- Screen readers read the error under a field in the profile dialogs when it appears.
+- On YouTube Music, Pop out video takes the song that is playing, also after you closed its page. It could open the song before. On the page of a playlist it opens that playlist.
+- Your profiles and settings are no longer lost when another program has the settings file open as PiPlay starts. PiPlay waits a moment, then asks whether to try again or go on without them. A settings file that you put back or edit while PiPlay runs is kept too: PiPlay then saves nothing until you restart it, and says so at your next change.
 - Editing or deleting a profile, Done in Settings and Reset app state say so when PiPlay cannot save. They looked done.
+- A message or question of PiPlay no longer opens behind a pinned Popout.
 - The Settings button works again right after Reset app state.
 - Clear browser data no longer keeps a theme you were only trying out in Settings.
 

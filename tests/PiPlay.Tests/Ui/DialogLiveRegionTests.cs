@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using PiPlay.Models;
 
 namespace PiPlay.Tests;
@@ -42,6 +43,35 @@ public class DialogLiveRegionTests
         box.Text = typed + "x";
         Assert.Equal(Visibility.Collapsed, line.Visibility);
     });
+
+    [Fact]
+    public async Task A_screen_reader_is_told_when_a_live_text_appears()
+    {
+        TextBlock line = null!;
+        HwndSource source = null!;
+        StaTestThread.Invoke(() =>
+        {
+            line = Prompt.ValidationError();
+            source = UiInput.Hidden(line);
+        });
+
+        // As another program: through Windows' own UI Automation.
+        var window = AutomationElement.FromHandle(source.Handle);
+        var heard = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        AutomationEventHandler listen = (sender, _) => heard.TrySetResult(((AutomationElement)sender).Current.Name);
+        Automation.AddAutomationEventHandler(AutomationElementIdentifiers.LiveRegionChangedEvent, window, TreeScope.Subtree, listen);
+        try
+        {
+            StaTestThread.Invoke(() => Prompt.ShowLive(line, "Enter a profile name."));
+
+            Assert.Equal("Enter a profile name.", await heard.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        }
+        finally
+        {
+            Automation.RemoveAutomationEventHandler(AutomationElementIdentifiers.LiveRegionChangedEvent, window, listen);
+            StaTestThread.Invoke(source.Dispose);
+        }
+    }
 
     private static (Window, Func<bool>) Save()
     {
