@@ -38,6 +38,8 @@ public sealed class SettingsService
     internal TimeSpan StartPatience { get; init; } = TimeSpan.FromSeconds(2);
     internal TimeSpan WritePatience { get; init; } = TimeSpan.FromMilliseconds(500);
 
+    internal Action BeforeSwap { get; init; } = () => { };   // tests act as another program here
+
     private readonly string _path;
     private bool _writeFailed;
 
@@ -106,7 +108,7 @@ public sealed class SettingsService
     }
 
     private static AppSettings StandIn() => Sanitize(new AppSettings { IsStandIn = true });
-    private static AppSettings New() => Sanitize(new AppSettings { OnDisk = string.Empty });
+    private static AppSettings New() => Sanitize(new AppSettings { HadNoFile = true });
 
     /// <summary>What is in the file, or null when there is none.</summary>
     private string? Read(TimeSpan patience)
@@ -193,13 +195,13 @@ public sealed class SettingsService
     {
         var json = JsonSerializer.Serialize(settings, Options);
         _writeFailed = true;
-        var written = Patiently(() => WriteOnce(json, settings.OnDisk), wait ? WritePatience : TimeSpan.Zero);
+        var written = Patiently(() => WriteOnce(json, settings), wait ? WritePatience : TimeSpan.Zero);
         _writeFailed = false;
-        if (written) settings.OnDisk = json;
+        if (written) (settings.OnDisk, settings.HadNoFile) = (json, false);
         return written;
     }
 
-    private bool WriteOnce(string json, string? known)
+    private bool WriteOnce(string json, AppSettings settings)
     {
         var tmp = _path + ".tmp";
         using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
@@ -213,11 +215,17 @@ public sealed class SettingsService
             File.Move(tmp, _path);   // never replaces a file that turns up just now
             return true;
         }
-        if (known is not null && File.ReadAllText(_path) != known)
+
+        // While it is open here, nobody can write into it or move another over it between the comparison
+        // and the swap. The swap needs FileShare.Delete, so another program's File.Replace still can.
+        using var held = settings.OnDisk is null ? null
+            : new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        if (settings.HadNoFile || held is not null && new StreamReader(held).ReadToEnd() != settings.OnDisk)
         {
             File.Delete(tmp);
             return false;
         }
+        BeforeSwap();
         File.Replace(tmp, _path, destinationBackupFileName: null);
         return true;
     }
