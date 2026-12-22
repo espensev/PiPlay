@@ -6,7 +6,7 @@ using System.Windows.Controls.Primitives;
 using Microsoft.Web.WebView2.Wpf;
 using PiPlay.Services;
 
-/// <summary>Another program edits settings.json while a pinned Popout lies over the main window: PiPlay keeps that file, and says so in front.</summary>
+/// <summary>Another program edits settings.json while a pinned Popout lies over the main window: PiPlay keeps that file, and says so in front. Without the file it saves again.</summary>
 internal static partial class Program
 {
     static async Task ChangedScenario()
@@ -19,16 +19,21 @@ internal static partial class Program
         var popoutPin = (FrameworkElement)p.FindName("PinToggle"); await Hover(popoutPin); await Click(popoutPin); Check("the Popout is pinned", p.Topmost && !s_main.Topmost);
 
         var edited = File.ReadAllText(AppPaths.SettingsFile).Replace("\"Bunny\"", "\"Renamed by hand\""); File.WriteAllText(AppPaths.SettingsFile, edited);
-        s_afterwards = () => Check("the edited file is byte for byte as it was", File.ReadAllText(AppPaths.SettingsFile) == edited);
         await Click(auto);   // off, which PiPlay saves at once
         Check("PiPlay says that it stopped saving", auto.IsChecked == false && await Until(() => Dialog() is { IsLoaded: true }, 5_000), Dialog()?.Title); if (Dialog() is not { } message) return;
-        await Task.Delay(500); Say("     " + string.Join(" / ", All<TextBlock>(message).Where(t => t.IsVisible).Select(t => t.Text))); Shot("changed-message", message);
+        await Task.Delay(500); var says = string.Join(" / ", All<TextBlock>(message).Where(t => t.IsVisible).Select(t => t.Text)); Check("and what helps", says.Contains(SettingsService.NotSavedOverAnother), says); Shot("changed-message", message);
         var front = Native.FrontToBack().First(w => w == Hwnd(message) || w == Hwnd(p));
         Check("the message lies in front of the Popout", front == Hwnd(message), $"on top: Popout {p.Topmost}, main window {s_main.Topmost}, message {message.Topmost}");
         await Press(System.Windows.Input.Key.Enter); Check("Enter closes it", await Until(() => Dialog() is null, 3_000));
 
         p.Close(); await Until(() => Player is null, 8_000); await Task.Delay(500); await Click(pin); await Task.Delay(800);
         Check("it is said once", s_main.Topmost && Dialog() is null, $"pinned {s_main.Topmost}, {Dialog()?.Title ?? "no message"}");
+        Check("the edited file is byte for byte as it was", File.ReadAllText(AppPaths.SettingsFile) == edited);
+
+        // One of the two ways out that the message names. A file that has only just gone may be one that is being replaced.
+        File.Delete(AppPaths.SettingsFile); await Click(pin); await Task.Delay(800); await Click(pin); await Task.Delay(400);
+        Check("without that file PiPlay saves again", File.Exists(AppPaths.SettingsFile) && Dialog() is null, Dialog()?.Title);
+        s_afterwards = () => { var left = new SettingsService().Load(); Check("with its own profiles and the last change", left.Profiles.Any(x => x.Name == "Bunny") && left.MainWindow.Topmost, $"{string.Join(", ", left.Profiles.Select(x => x.Name))}, pinned {left.MainWindow.Topmost}"); };
     }
 
     /// <summary>Another program empties settings.json and still has it open while PiPlay closes.</summary>
@@ -61,6 +66,6 @@ internal static partial class Program
 
     static async Task NextStartScenario()
     {
-        await Task.Delay(1500); Check("the next start shows the profiles", Settings.Profiles.Count == 3, Settings.Profiles.Count); Check("and asks nothing", !s_asked && Dialog() is null, Dialog()?.Title); Say($"     pinned {s_main.Topmost}, which was the change that could not be saved");
+        await Task.Delay(1500); Check("the next start shows the profiles", Settings.Profiles.Count == 3, Settings.Profiles.Count); Check("and asks nothing", !s_asked && Dialog() is null, Dialog()?.Title); Check("even the last change is there", s_main.Topmost, $"pinned {s_main.Topmost}");
     }
 }
