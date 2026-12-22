@@ -109,7 +109,23 @@ public class SharedControlTests
         row.VisibleSwatchesForTests[1].IsChecked = true;
         Assert.Equal(ThemeCatalog.AccentOptions[0].HexColor, row.SelectedColor);
         Assert.Equal(2, picks);
-        Assert.Equal(1 + ThemeCatalog.AccentOptions.Count, row.VisibleSwatchesForTests.Count);   // the custom one left
+
+        // Your own color is still there to go back to.
+        row.VisibleSwatchesForTests[^1].IsChecked = true;
+        Assert.Equal("#123456", row.SelectedColor);
+    });
+
+    [Fact]
+    public void Swatches_wrap_instead_of_running_out_of_a_narrow_dialog() => StaTestThread.Invoke(() =>
+    {
+        // The width the Edit profile dialog leaves the picker once its body scrolls.
+        var picker = new AccentColorPicker { SelectedColor = "#123456", Width = 430 };
+        Realize(picker, "sharp-dark", height: 400);
+        var row = (AccentSwatchRow)picker.FindName("PresetRow")!;
+
+        Assert.Equal(1 + ThemeCatalog.AccentOptions.Count, row.VisibleSwatchesForTests.Count);
+        foreach (var swatch in row.VisibleSwatchesForTests)
+            Assert.InRange(swatch.TranslatePoint(new Point(swatch.ActualWidth, 0), picker).X, 0, 430);
     });
 
     [Fact]
@@ -156,12 +172,12 @@ public class SharedControlTests
     private static T Shared<T>(string key) => (T)Application.Current.FindResource(key);
 
     /// <summary>Lays the control out under one theme without touching the shared app resources.</summary>
-    private static void Realize(FrameworkElement element, string themeId)
+    private static void Realize(FrameworkElement element, string themeId, double height = 60)
     {
         var host = new Border { Child = element };
         ThemeResourceApplier.Apply(host.Resources, new ThemeSettings { ThemeId = themeId });
-        host.Measure(new Size(480, 60));
-        host.Arrange(new Rect(0, 0, 480, 60));
+        host.Measure(new Size(480, height));
+        host.Arrange(new Rect(0, 0, 480, height));
         host.UpdateLayout();
     }
 

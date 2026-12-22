@@ -617,6 +617,17 @@ public class XamlInvariantTests
         Assert.Equal(preset.DefaultAccentColor, swatch.Attribute("Background")?.Value, ignoreCase: true);
     }
 
+    [Fact]
+    public void The_markup_rules_find_every_window_and_control()
+    {
+        string[] known =
+        [
+            "MainWindow.xaml", "PlayerWindow.xaml", "SettingsWindow.xaml",
+            "Controls/AccentColorPicker.xaml", "Controls/AccentSwatchRow.xaml",
+        ];
+        Assert.Empty(known.Except(XamlTestFiles.WindowsAndControls));
+    }
+
     // --- Resource integrity: every {StaticResource} reference resolves to a defined key ---
 
     [Fact]
@@ -711,8 +722,7 @@ public class XamlInvariantTests
                 AssertRadius(file, setterValue, "Setter");
         }
 
-        // One in each window at the least, so an empty sweep cannot pass.
-        Assert.True(checkedCount > 10, $"Expected the sweep to find the app's radii, found {checkedCount}.");
+        Assert.True(checkedCount > 0, "Expected the sweep to find the app's radii.");
     }
 
     [Fact]

@@ -12,13 +12,16 @@ internal static class XamlTestFiles
     /// <summary>Absolute path to <c>src/PiPlay</c>, found by walking up to the repo root (PiPlay.sln).</summary>
     public static string SrcDir { get; } = ResolveSrcDir();
 
-    /// <summary>Every window and control, found on disk so a new file falls under the markup rules at once.</summary>
-    public static IReadOnlyList<string> WindowsAndControls { get; } = Directory.GetFiles(SrcDir, "*.xaml")
-        .Concat(Directory.GetFiles(Path.Combine(SrcDir, "Controls"), "*.xaml"))
-        .Select(path => Path.GetRelativePath(SrcDir, path).Replace('\\', '/'))
-        .Where(file => file != "App.xaml")
-        .Order(StringComparer.Ordinal)
-        .ToList();
+    /// <summary>
+    /// Every window and control, found on disk so a new file or folder falls under the markup rules at
+    /// once. App.xaml and Theme/ hold the app-wide resources and are named by the rules that need them.
+    /// </summary>
+    public static IReadOnlyList<string> WindowsAndControls { get; } =
+        Directory.GetFiles(SrcDir, "*.xaml", SearchOption.AllDirectories)
+            .Select(path => Path.GetRelativePath(SrcDir, path).Replace('\\', '/'))
+            .Where(file => file != "App.xaml" && file.Split('/')[0] is not ("Theme" or "bin" or "obj"))
+            .Order(StringComparer.Ordinal)
+            .ToList();
 
     public static XDocument Load(string fileName) =>
         XDocument.Load(Path.Combine(SrcDir, fileName.Replace('/', Path.DirectorySeparatorChar)), LoadOptions.SetLineInfo);

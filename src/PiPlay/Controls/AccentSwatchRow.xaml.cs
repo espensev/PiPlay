@@ -7,8 +7,8 @@ using PiPlay.Theme;
 namespace PiPlay.Controls;
 
 /// <summary>
-/// One row of the curated accent colors with the current one marked. A color from outside the
-/// catalog gets a swatch of its own at the end, so the row never shows "nothing chosen" for it.
+/// The curated accent colors with the current one marked. A color from outside the catalog gets a
+/// swatch of its own at the end, which stays so the color can be picked again after another.
 /// </summary>
 public partial class AccentSwatchRow : UserControl
 {
@@ -85,9 +85,12 @@ public partial class AccentSwatchRow : UserControl
             var known = _catalog.Find(s => string.Equals((string?)s.Tag, SelectedColor, StringComparison.OrdinalIgnoreCase));
             var isCustom = SelectedColor is not null && known is null;
             _none.Visibility = AllowsNone ? Visibility.Visible : Visibility.Collapsed;
-            _custom.Visibility = isCustom ? Visibility.Visible : Visibility.Collapsed;
-            _custom.Tag = isCustom ? SelectedColor : null;
-            if (isCustom) _custom.Background = ThemeColors.Brush(SelectedColor!);
+            if (isCustom)
+            {
+                _custom.Tag = SelectedColor;
+                _custom.Background = ThemeColors.Brush(SelectedColor!);
+            }
+            _custom.Visibility = _custom.Tag is null ? Visibility.Collapsed : Visibility.Visible;
             foreach (RadioButton swatch in Row.Children)
                 swatch.IsChecked = swatch == (known ?? (isCustom ? _custom : _none));
         }
