@@ -33,7 +33,7 @@ internal static partial class Program
     }
     const string Active = "(document.activeElement&&(document.activeElement.dataset&&document.activeElement.dataset.action||document.activeElement.id||document.activeElement.tagName))";
     const string Overlay = "document.getElementById('piplay-focused-overlay')";
-    static Window? Dialog() => Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsVisible && w is not MainWindow and not PlayerWindow);
+    static Window? Dialog() => Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsVisible && w is not MainWindow and not PlayerWindow && w.Title != "own page");
 
     // A fresh browser profile gets the cookie dialog. Take it off the page without answering it.
     static async Task Clean(WebView2 v)

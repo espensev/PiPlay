@@ -31,7 +31,7 @@ internal static partial class Program
             var outDir = Path.GetFullPath(a[0]); Directory.CreateDirectory(outDir);
             var log = Path.Combine(outDir, "log.txt"); File.Delete(log);
             Environment.SetEnvironmentVariable("PROBE_OUT", outDir); Environment.SetEnvironmentVariable("PROBE_SCENARIO", a.Length > 1 ? a[1] : "profiles");
-            var code = Native.RunOnHiddenDesktop(Environment.ProcessPath!, "", 240_000);
+            var code = Native.RunOnHiddenDesktop(Environment.ProcessPath!, "", a.Length > 1 && a[1] is "live" ? 480_000 : 240_000);
             if (File.Exists(log)) Console.Write(File.ReadAllText(log));
             Console.WriteLine($"exit {code}");
             return code;
@@ -167,7 +167,7 @@ internal static partial class Program
     static async Task Scenario()
     {
         s_main.Activate();
-        await (Environment.GetEnvironmentVariable("PROBE_SCENARIO") switch { "popout" => PopoutScenario(), "shorts" => ShortsScenario(), "settings" => SettingsScenario(), "panel" => PanelScenario(), "window" => WindowScenario(), "race" => RaceScenario(), "start" => StartScenario(), "position" => PositionScenario(), "ad" => AdScenario(), "begin" => BeginScenario(), "real-ad" => RealAdScenario(), "real-ad-60" => RealAdScenario(start: 60), "picked" => PickedScenario(), "changed" => ChangedScenario(), "small" => SmallScenario(), "locked-continue" or "locked-retry" or "locked-cancel" => LockedScenario(), _ => ProfileScenario() });
+        await (Environment.GetEnvironmentVariable("PROBE_SCENARIO") switch { "popout" => PopoutScenario(), "shorts" => ShortsScenario(), "settings" => SettingsScenario(), "panel" => PanelScenario(), "window" => WindowScenario(), "race" => RaceScenario(), "start" => StartScenario(), "position" => PositionScenario(), "ad" => AdScenario(), "begin" => BeginScenario(), "real-ad" => RealAdScenario(), "real-ad-60" => RealAdScenario(start: 60), "picked" => PickedScenario(), "changed" => ChangedScenario(), "live" => LiveScenario(), "small" => SmallScenario(), "locked-continue" or "locked-retry" or "locked-cancel" => LockedScenario(), _ => ProfileScenario() });
         s_main.Close();
     }
 
