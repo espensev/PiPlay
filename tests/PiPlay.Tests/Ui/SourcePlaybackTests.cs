@@ -19,7 +19,7 @@ public class SourcePlaybackTests : IDisposable
     private const string B = "BBBBBBBBBBB";
 
     /// <summary>The main window with a video in it, playing.</summary>
-    private sealed class Source
+    internal sealed class Source
     {
         private readonly StandInPage _browser = new();
 
@@ -34,7 +34,14 @@ public class SourcePlaybackTests : IDisposable
                 (CoreWebView2Environment)RuntimeHelpers.GetUninitializedObject(typeof(CoreWebView2Environment));
             _browser.OpenIn(Window.Browser);
             _browser.Answer = Answer;
-            _browser.Opens = uri => PageIsNow(uri, $"page.load('{uri}', '{A}', {StartIn(uri)})");
+            _browser.Opens = uri =>
+            {
+                Opened = uri;
+                if (LoadsSlowly) return;
+                StartsLoading(A);
+                HasLoaded();
+            };
+            Window.AttachSourceCoreHandlers(Window.Browser.CoreWebView2);
             Window.SetBrowserReadyForTests(true);
             Window.ShowPopout = popout => Popout = popout;
             Window.SayNotPoppedOut = (_, why) => Said.Add(why);
@@ -57,8 +64,23 @@ public class SourcePlaybackTests : IDisposable
         public void PageIsNow(string address, string? because = null)
         {
             if (because is not null) Page.Does(because);
-            Window.SourceAddressChangedForTests(_browser.Address = address);
+            _browser.Address = address;
+            _browser.SourceChanged();
         }
+
+        /// <summary>The address that PiPlay opened last. Loading it takes time when the test says so.</summary>
+        public string? Opened { get; private set; }
+        public bool LoadsSlowly { get; init; }
+
+        /// <summary>The opened page is there, and its video plays from the second in its address on.</summary>
+        public void StartsLoading(string video)
+        {
+            _browser.NavigationStarting(Opened!);
+            PageIsNow(Opened!, $"page.load('{Opened}', '{video}', {StartIn(Opened!)})");
+        }
+
+        /// <summary>Everything on the page has loaded, which can be seconds after its video began to play.</summary>
+        public void HasLoaded() => _browser.NavigationCompleted();
 
         /// <summary>The script that the page is slow to answer. PiPlay runs one at a time.</summary>
         public Func<string, bool> SlowWith { get; set; } = _ => false;
@@ -67,15 +89,24 @@ public class SourcePlaybackTests : IDisposable
         /// <summary>Happens once, after PiPlay's next look and before it acts on it.</summary>
         public Action? AfterLook { get; set; }
 
+        /// <summary>Happens once, after PiPlay's next write and before it looks again.</summary>
+        public Action? AfterWrite { get; set; }
+
         /// <summary>The scripts that changed something, and whether the browser was silent by then.</summary>
         public List<(string Script, bool Silent)> Ran { get; } = [];
 
         private string? Answer(string script)
         {
             if (SlowWith(script)) return null;
+            var writes = AfterWrite is null ? 0 : Page.Writes.Length;
             var answer = Page.Run(script);
             if (!IsLook(script)) Ran.Add((script, _browser.Muted));
-            else if (AfterLook is { } then)
+            if (AfterWrite is { } afterwards && Page.Writes.Length > writes)
+            {
+                AfterWrite = null;
+                afterwards();
+            }
+            if (IsLook(script) && AfterLook is { } then)
             {
                 AfterLook = null;
                 then();
@@ -99,14 +130,15 @@ public class SourcePlaybackTests : IDisposable
         }
 
         /// <summary>The Popout has played on, and closes.</summary>
-        public void BringBack(int? at, double rate = 1.5, bool paused = false)
+        /// <param name="video">Another one than the main window has must be opened there first.</param>
+        public void BringBack(int? at, double rate = 1.5, bool paused = false, string video = A)
         {
             Popout!.ApplyReturnPlaybackState(new PlayerState(at, paused, 635, 0.4, Muted: false, rate)
             {
-                DocumentUrl = Watch(A),
-                VideoId = A,
+                DocumentUrl = Watch(video),
+                VideoId = video,
                 HasPlayed = true,
-            }, Watch(A));
+            }, Watch(video));
             Ran.Clear();
             Popout.Close();
             Assert.False(Window.HasPlayerForTests);

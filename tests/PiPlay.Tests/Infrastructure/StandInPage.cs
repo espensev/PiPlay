@@ -33,8 +33,31 @@ internal sealed class StandInPage
         inner.GetType().GetField("<CoreWebView2Controller>k__BackingField", Any)!.SetValue(inner, controller);
     }
 
+    // --- What the browser tells about a page. It reaches PiPlay only through the handlers that PiPlay attached. ---
+
+    private readonly Dictionary<string, object> _handlers = [];
+    private ulong _navigation;
+
+    public void NavigationStarting(string uri)
+    {
+        _navigation++;
+        Raise("NavigationStarting", (member, _) => member switch { "get_uri" => uri, "get_NavigationId" => _navigation, _ => null });
+    }
+
+    public void SourceChanged() => Raise("SourceChanged", (_, _) => null);
+
+    public void NavigationCompleted(bool succeeded = true) => Raise("NavigationCompleted",
+        (member, _) => member switch { "get_IsSuccess" => succeeded ? 1 : 0, "get_NavigationId" => _navigation, _ => null });
+
+    private void Raise(string what, Func<string, object?[], object?> answer)
+    {
+        if (!_handlers.TryGetValue(what, out var handler)) return;
+        handler.GetType().GetMethod("Invoke", Any)!.Invoke(handler, [null, StandIn.For($"ICoreWebView2{what}EventArgs", answer)]);
+    }
+
     private object? Core(string method, object?[] arguments)
     {
+        if (method.StartsWith("add_")) _handlers[method[4..]] = arguments[0]!;
         switch (method)
         {
             case "get_Source":

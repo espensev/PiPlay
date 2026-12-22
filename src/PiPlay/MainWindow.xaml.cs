@@ -338,7 +338,7 @@ public partial class MainWindow : Window
 
     /// <summary>Subscribe the Source-side core handlers once per core instance: Retry after a
     /// render-process exit reuses the live core and must not double-subscribe.</summary>
-    private void AttachSourceCoreHandlers(CoreWebView2 core)
+    internal void AttachSourceCoreHandlers(CoreWebView2 core)
     {
         if (ReferenceEquals(_wiredSourceCore, core)) return;
         _wiredSourceCore = core;
