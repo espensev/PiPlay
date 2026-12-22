@@ -113,10 +113,11 @@ public class RuntimeFailurePolicyTests
         var asked = 0;
         try
         {
-            await PopoutLaunchPolicy.RequireAcknowledgedSourceSuppressionAsync(
+            var attempts = await PopoutLaunchPolicy.RequireAcknowledgedSourceSuppressionAsync(
                 () => Task.FromResult(++asked >= agreesAt),
                 () => isCurrent?.Invoke(asked) ?? true,
                 patience ?? TimeSpan.FromSeconds(20));
+            Assert.Equal(asked, attempts);   // the log names them
             return (true, asked);
         }
         catch (InvalidOperationException) { return (false, asked); }
