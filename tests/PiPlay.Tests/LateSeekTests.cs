@@ -21,7 +21,7 @@ public class LateSeekTests
         public bool HoldsTime = true, HoldsSpeed = true;   // or the write changes nothing
         public RetimeResult? Says;                         // instead of the whole answer
         public bool TimePicked, SpeedPicked, PlayPicked, NewDocument, Paused;
-        public bool Started = true;
+        public bool Started = true, Live;
         public long Now;
         public LateSeek Late;
         public List<(int? Seconds, double? Rate)> Asked { get; } = [];
@@ -36,6 +36,7 @@ public class LateSeekTests
             VideoId = InPlayer,
             HasPlayed = Started,
             IsStarted = Started,
+            IsLive = Live,
             TimePicked = TimePicked,
             SpeedPicked = SpeedPicked,
             PlayPicked = PlayPicked,
@@ -176,6 +177,20 @@ public class LateSeekTests
     }
 
     [Theory]
+    [InlineData(false, 8715)]   // an ad holds a video where it stands, so somebody moved it
+    [InlineData(true, 8100)]    // a stream goes on further ahead by itself
+    public async Task A_jump_at_the_end_of_an_ad_is_a_pick_only_on_a_video(bool live, int endsAt)
+    {
+        var page = new Page(seconds: 8100, rate: null) { Live = live, At = 8705, Speed = null, TakesTime = false };
+        Assert.False(await page.Look());
+
+        (page.At, page.Speed, page.TakesTime) = (8715, 1, true);
+        await page.Finish();
+
+        Assert.Equal(endsAt, page.At);
+    }
+
+    [Theory]
     [InlineData(250, 62)]
     [InlineData(4000, 70)]   // the page was busy, and the video played on at twice the speed
     public async Task Playing_on_is_no_choice(int afterMs, int at)
@@ -288,6 +303,44 @@ public class LateSeekTests
         Assert.True(await page.Look(afterMs: 3000));
 
         Assert.Single(page.Asked);
+    }
+
+    [Fact]
+    public async Task Someone_who_goes_to_the_live_picture_stays_there()
+    {
+        // YouTube's LIVE button is a press in the player that names no time. Only the jump tells.
+        var page = new Page(seconds: 8100, rate: null) { Live = true, At = 8705, TakesTime = false };
+        Assert.False(await page.Look());
+
+        (page.At, page.TakesTime) = (9300, true);
+        await page.Finish();
+
+        Assert.Equal(9300, page.At);
+    }
+
+    [Fact]
+    public async Task A_stream_that_cannot_be_rewound_gets_the_speed_and_misses_nothing()
+    {
+        var page = new Page { At = null, Live = true };
+        Assert.False(await page.Look());
+        Assert.True(await page.Look());
+
+        Assert.Equal((null, 1.5), Assert.Single(page.Asked));
+        Assert.Null(page.Late.Missed);
+    }
+
+    [Theory]
+    [InlineData(false, 1.0)]   // it has not started
+    [InlineData(true, null)]   // an ad shows
+    public async Task A_stream_that_tells_no_place_yet_keeps_the_position(bool started, double? speed)
+    {
+        var page = new Page(rate: null) { At = null, Live = true, Started = started, Speed = speed, TakesTime = false };
+        Assert.False(await page.Look());
+
+        (page.At, page.Started, page.Speed, page.TakesTime) = (60, true, 1, true);
+        await page.Finish();
+
+        Assert.Equal(200, page.At);
     }
 
     [Fact]

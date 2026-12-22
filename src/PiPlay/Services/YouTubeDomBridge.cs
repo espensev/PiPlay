@@ -32,6 +32,9 @@ public sealed record PlayerState(
     /// <summary>Whether YouTube has started it. Until then the page still changes time and speed by itself.</summary>
     internal bool IsStarted { get; init; }
 
+    /// <summary>A live stream. One that cannot be rewound has no place.</summary>
+    internal bool IsLive { get; init; }
+
     /// <summary>Whether someone used YouTube's own controls to move this video, to change its speed or its
     /// sound, or to play or pause it, since a returned position began to wait.</summary>
     internal bool TimePicked { get; init; }
@@ -115,11 +118,12 @@ public static class YouTubeDomBridge
     // a video that has not played yet may tell zero, and for a live stream each page counts from its own
     // start: after 13 hours of stream the two are hours apart. The player's clock is the same in every page,
     // and it is the one that a t in the address means. A stream that cannot be rewound has no place at all.
+    // While an ad shows nobody can tell: the player's progress is the ad's then, and an ad cannot be rewound.
     private const string AskPlayer = AskForAd +
         "const ask = question => { try { return question(); } catch (e) { return null; } };" +
         "const inPlayer = ask(() => player.getVideoData().video_id) || null, live = ask(() => player.getVideoData().isLive) === true;" +
         "const played = v.played.length > 0, started = played || !live && v.paused && v.readyState > 1;" +
-        "const told = live && ask(() => player.getProgressState().allowSeeking) === false ? null" +
+        "const told = live && !adShowing && ask(() => player.getProgressState().allowSeeking) === false ? null" +
         " : played && !adShowing && !live ? v.currentTime" +
         " : adShowing || v.readyState > 0 ? ask(() => player.getCurrentTime()) : null;" +
         "const place = Number.isFinite(told) ? told : null;";
@@ -137,6 +141,7 @@ public static class YouTubeDomBridge
     paused: !!v.paused,
     hasPlayed: played,
     started,
+    isLive: live,
     duration: Number.isFinite(v.duration) ? Math.floor(v.duration) : null,
     volume: Number.isFinite(v.volume) ? v.volume : null,
     muted: typeof v.muted === 'boolean' ? v.muted : null,
@@ -236,11 +241,12 @@ public static class YouTubeDomBridge
   if (seconds !== null && mark.time || rate !== null && mark.speed) return refuse('someone has picked another');
   if (adShowing) return refuse('an ad is showing');
   if (!started) return refuse('the video is still starting');
+  if (seconds !== null && live && place === null) return refuse('the stream tells no place');
   // A line of the transcript or a media key moves the video without a press that is known here.
   const canHavePlayed = (performance.now() - mark.seen.at) / 1000 * Math.max(2, v.playbackRate), moved = place - mark.seen.place;
   if (seconds !== null && ((place === null) !== (mark.seen.place === null) || moved < -1 || moved > canHavePlayed + 1)) return refuse('the video has jumped');
   if (rate !== null && v.playbackRate !== mark.seen.rate) return refuse('the speed has changed');
-  const errors = [], reach = v.seekable, last = reach.length - 1, fromRate = v.playbackRate, ahead = live && place !== null ? place - v.currentTime : 0;
+  const errors = [], reach = v.seekable, last = reach.length - 1, fromRate = v.playbackRate, ahead = live ? place - v.currentTime : 0;
   const aim = seconds === null ? null : last < 0 ? seconds : Math.min(Math.max(seconds, reach.start(0) + ahead), reach.end(last) + ahead);
   if (seconds !== null) { try { v.currentTime = seconds - ahead; } catch (e) { errors.push(String(e)); } }
   if (rate !== null) { try { v.playbackRate = rate; } catch (e) { errors.push(String(e)); } }
@@ -330,6 +336,7 @@ public static class YouTubeDomBridge
                 InPlayer = root.TryGetProperty("videoId", out var name) && name.ValueKind == JsonValueKind.String ? name.GetString() : null,
                 HasPlayed = root.GetProperty("hasPlayed").GetBoolean(),
                 IsStarted = root.GetProperty("started").GetBoolean(),
+                IsLive = Says("isLive"),
                 TimePicked = Says("timePicked"),
                 SpeedPicked = Says("speedPicked"),
                 SoundPicked = Says("soundPicked"),

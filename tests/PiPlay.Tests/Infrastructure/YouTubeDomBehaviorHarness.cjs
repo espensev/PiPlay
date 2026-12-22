@@ -976,14 +976,20 @@ scenario("A live stream goes to the moment on the player's clock, by the distanc
   player.getVideoData = live;
   execute(environment, input.waitingLookScript);
 
-  const retime = seconds => JSON.parse(JSON.stringify(execute(environment,
-    input.returnScripts.retime.replace("seconds = 95", `seconds = ${seconds}`).replace("mark.looks !== 1", "mark.looks !== 2"))));
+  const retime = (seconds, looks = 2) => JSON.parse(JSON.stringify(execute(environment,
+    input.returnScripts.retime.replace("seconds = 95", `seconds = ${seconds}`).replace("mark.looks !== 1", `mark.looks !== ${looks}`))));
   const answer = retime(17379081);
   equal(media.currentTime, 46867, "the same moment in this page");
   equal(`${answer.from} ${answer.aim}`, "17379134 17379081", "and the answer counts as the player does");
 
   media.played.length = 0;
   equal(retime(17379081).refused, "the video is still starting", "before it has played its clocks say nothing");
+
+  media.played.length = 1;
+  player.getCurrentTime = undefined;
+  execute(environment, input.waitingLookScript);
+  equal(retime(17379081, 3).refused, "the stream tells no place", "never on the element's own clock");
+  equal(media.currentTime, 46867);
 });
 
 scenario("Return scripts leave time and speed alone during an ad, without a player and until the video has started", () => {
@@ -1072,6 +1078,7 @@ scenario("The playback read tells whose position it is, and an ad's clock from t
   equal(stream(true), 17379081, "the player's clock, not the element's 12");
   equal(stream(true, {}, { adClass: "ad-showing" }), 17379081, "during an ad too");
   equal(stream(false), null, "a stream that cannot be rewound has no place");
+  equal(stream(false, {}, { adClass: "ad-showing" }), 17379081, "an ad cannot be rewound, which says nothing about the stream");
   equal(stream(true, { getProgressState: undefined }), 17379081, "a player that does not say can be rewound");
   equal(stream(true, { getCurrentTime: undefined }), null, "never the element's clock instead");
 

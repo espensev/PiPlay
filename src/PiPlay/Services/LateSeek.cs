@@ -106,6 +106,8 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
 
         // A page that loads anew moves the video too. That is a choice only if its address names another start.
         if (own.NewDocument) (before, _sentTime, _sentRate) = (default, null, null);
+        // A live stream goes on further ahead after an ad than it stood.
+        if (own.IsLive && before.Rate is null) before.Place = null;
         var namesAnotherStart = false;
         if (YouTubeUrlHelper.TryParse(own.DocumentUrl, out var page))
         {
@@ -121,7 +123,12 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
         void FollowTime(int wanted)
         {
             if (own.TimePicked || namesAnotherStart) { PickedAnotherTime(); return; }
-            if (own.CurrentTime is not { } at) return;
+            if (own.CurrentTime is not { } at)
+            {
+                // A stream that cannot be rewound. If the Popout closed during an ad, nobody could tell.
+                if (own is { IsLive: true, IsStarted: true, PlaybackRate: not null }) (_seconds, _sentTime) = (null, null);
+                return;
+            }
             // An ad holds the video where it stands, and playing only moves it on.
             bool IsAt(double place, long since) =>
                 at >= place - Near && at <= place + (Clock() - since) / 1000.0 * Math.Max(2, own.PlaybackRate ?? 0) + Near;
