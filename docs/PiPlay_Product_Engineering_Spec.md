@@ -116,7 +116,11 @@ Sanitize and persist schema `5` atomically (§26.4).
 
 - If `theme` is absent, seed it from `pinAccent`, `fadeIdleDelayMs`, `constantWindowOpacity`, `idleWindowOpacity` and `stripAutoHide`. Missing `stripAutoHide` defaults to true. Drop legacy and unknown keys on save.
 - Upgrading schema `3`/`4` clears `StripAutoHide = false`. Disabling auto-hide again on schema `5` persists.
-- Quarantine corrupt `settings.json` with a timestamp. Delete quarantines older than 30 days. (`SettingsServiceTests`.)
+- Quarantine corrupt `settings.json` with a timestamp. Delete it 30 days after that. (`SettingsServiceTests`.)
+- Replace the file only while it holds what PiPlay last read or wrote. One that does not open, a damaged one that cannot be moved aside, and one that was put there or changed while PiPlay runs all stay as they are. The session then writes nothing more, except for a confirmed **Reset app state**. (`SettingsServiceTests`, `SettingsFileTests`.)
+- At start, try to read it for two seconds, then ask: cancel the start, try again, or continue on defaults. When the file changed later, say once, at the next change, that nothing is saved. (`SettingsServiceTests`, `SettingsFileTests`.)
+- Try a write for half a second. When it fails, say so. A profile that was saved, updated, edited or deleted, and a reset, then stay as they were. What **Done** accepted stays in use and is written with the next save, at the latest on close. Pin, Auto, the active profile and window places do the same without a message, and wait only once while writes keep failing. (`ProfileGuardTests`, `SettingsFileTests`, `SettingsDialogTransactionTests`.)
+- Only **Done** keeps what was tried in Settings. A privacy action also closes it, and undoes the preview. (`SettingsDialogTransactionTests`.)
 
 ## 13. Video Popout lifecycle
 

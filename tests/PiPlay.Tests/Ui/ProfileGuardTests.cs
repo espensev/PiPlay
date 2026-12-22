@@ -217,23 +217,61 @@ public class ProfileGuardTests
     // --- What reaches settings.json ---
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]   // "Update instead"
-    public void A_failed_write_changes_nothing_and_says_so(bool update) => StaTestThread.Invoke(() =>
+    [InlineData("save")]
+    [InlineData("update")]   // "Update instead"
+    [InlineData("edit")]
+    [InlineData("delete")]
+    public void A_failed_write_changes_nothing_and_says_so(string change) => StaTestThread.Invoke(() =>
     {
-        var stage = new Stage(Watch(SecondId));
+        var stage = new Stage(Watch(change is "edit" or "delete" ? FirstId : SecondId));
         stage.Main.AskSaveProfile = (_, _) =>
-            update ? new SaveProfileChoice(true, "First", null, false, false) : Save("Second");
-        var warned = 0;
-        stage.Main.WarnProfileNotWritten = _ => warned++;
+            change == "update" ? new SaveProfileChoice(true, "First", null, false, false) : Save("Second");
+        stage.Main.AskEditProfile = (_, _) =>
+            new EditProfileChoice(change == "delete" ? null : new Profile { Name = "Renamed", Url = Watch(SecondId) });
+        var said = new List<string>();
+        stage.Main.WarnNotSaved = (_, why) => said.Add(why);
 
         using (new FileStream(AppPaths.SettingsFile, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
             UiInput.Click(stage.Find<Button>("SaveProfileButton"));
 
-        Assert.Equal(1, warned);
-        var only = Assert.Single(stage.Settings.Profiles);
-        Assert.Equal(("First", Watch(FirstId)), (only.Name, only.Url));
-        Assert.Equal("First", stage.Settings.ActiveProfileName);
+        void OnlyFirstIsLeft(AppSettings settings)
+        {
+            var only = Assert.Single(settings.Profiles);
+            Assert.Equal(("First", Watch(FirstId)), (only.Name, only.Url));
+            Assert.Equal("First", settings.ActiveProfileName);
+        }
+        Assert.Equal([SettingsService.NotWritten], said);
+        OnlyFirstIsLeft(stage.Settings);
+        Assert.Equal("First", stage.Find<TextBlock>("ProfilesButtonText").Text);
+
+        stage.Main.Close();   // which writes the rest
+
+        OnlyFirstIsLeft(new SettingsService().Load());
+    });
+
+    [Theory]
+    [InlineData("edit")]
+    [InlineData("delete")]
+    public void After_a_failed_write_the_Popout_still_belongs_to_its_profile(string change) => StaTestThread.Invoke(() =>
+    {
+        var stage = new Stage(Watch(FirstId));
+        stage.Player = new PlayerWindow(null!, Watch(FirstId), false, null, 960, 540);
+        stage.Main.ResolveLaunchWindow(FirstId, playlistId: null);
+        stage.Main.HostPlayerForTests(stage.Player);
+        var first = stage.Settings.Profiles[0];
+
+        using (new FileStream(AppPaths.SettingsFile, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.False(change == "delete"
+                ? stage.Main.DeleteProfile(first)
+                : stage.Main.ApplyProfileEdit(first, new Profile { Name = "Renamed", Url = first.Url }, () => true));
+        }
+
+        // Its window goes back to the profile, not to the default one.
+        _ = new System.Windows.Interop.WindowInteropHelper(stage.Player).EnsureHandle();
+        stage.Player.Close();
+        Assert.NotEqual(300, stage.Settings.Profiles[0].Bounds!.X);
+        Assert.Equal(50, stage.Settings.Player.Placement!.X);
     });
 
     [Theory]

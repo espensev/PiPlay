@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Windows;
 using PiPlay.Models;
 using PiPlay.Services;
 using PiPlay.Theme;
@@ -44,6 +45,7 @@ public class SettingsServiceTests : IDisposable
         Assert.Null(settings.Theme.ActiveWindowOpacity);
         Assert.Null(settings.Theme.IdleWindowOpacity);
         Assert.Equal(ThemeCatalog.DefaultCornerStyle, settings.Theme.CornerStyle);
+        Assert.True(svc.Save(settings));
     }
 
     [Fact]
@@ -332,6 +334,296 @@ public class SettingsServiceTests : IDisposable
         // The bad file was renamed aside, not left in place to break the next load.
         var quarantined = Directory.GetFiles(_dir, "*.corrupt.*.json");
         Assert.Single(quarantined);
+        Assert.True(svc.Save(settings));
+    }
+
+    // --- A file that is there, but does not open or cannot be moved ---
+
+    private byte[] SaveProfile()
+    {
+        Assert.True(new SettingsService(_path).Save(new AppSettings
+        {
+            Profiles = { new Profile { Name = "Saved", Url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ" } },
+        }));
+        return File.ReadAllBytes(_path);
+    }
+
+    /// <summary>Another program has the file, and shares only this much of it.</summary>
+    private FileStream Hold(FileShare share = FileShare.None) => new(_path, FileMode.Open, FileAccess.Read, share);
+
+    private string? OnlyProfile() => Assert.Single(new SettingsService(_path).Load().Profiles).Name;
+
+    [Theory]
+    [InlineData(FileShare.None)]
+    [InlineData(FileShare.Delete)]   // it could be moved, though nobody has seen what is in it
+    public void A_file_that_does_not_open_is_neither_moved_nor_overwritten(FileShare share)
+    {
+        var before = SaveProfile();
+        var svc = new SettingsService(_path);
+        AppSettings standIn;
+        using (Hold(share)) standIn = svc.Load();
+        Assert.Empty(standIn.Profiles);
+
+        // The file opens again, and still holds what PiPlay never saw.
+        Assert.False(svc.Save(standIn));
+
+        Assert.Equal(before, File.ReadAllBytes(_path));
+        Assert.Equal([_path], Directory.GetFiles(_dir));
+    }
+
+    [Fact]
+    public void A_damaged_file_that_cannot_be_moved_aside_is_not_overwritten()
+    {
+        const string damaged = "{ this is not valid json ]]]";
+        File.WriteAllText(_path, damaged);
+        var svc = new SettingsService(_path);
+        AppSettings standIn;
+        using (Hold(FileShare.Read)) standIn = svc.Load();
+
+        Assert.True(standIn.IsStandIn);   // so the user is asked
+        Assert.False(svc.Save(standIn));
+
+        Assert.Equal(damaged, File.ReadAllText(_path));
+        Assert.Equal([_path], Directory.GetFiles(_dir));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PiPlay_waits_for_a_program_that_lets_go_of_the_file(bool write)
+    {
+        SaveProfile();
+        var svc = new SettingsService(_path) { WritePatience = TimeSpan.FromSeconds(20) };
+        var held = Hold();
+        var letGo = Task.Run(async () =>
+        {
+            await Task.Delay(200);
+            held.Dispose();
+        });
+
+        if (write) Assert.True(svc.Save(new AppSettings { Profiles = { new Profile { Name = "New" } } }));
+        else Assert.Equal("Saved", Assert.Single(svc.Load(TimeSpan.FromSeconds(20)).Profiles).Name);
+
+        await letGo;
+        Assert.Equal(write ? "New" : "Saved", OnlyProfile());
+    }
+
+    [Theory]
+    [InlineData("missing", false)]
+    [InlineData("missing", true)]
+    [InlineData("damaged", false)]
+    [InlineData("damaged", true)]
+    [InlineData("whole", false)]
+    [InlineData("whole", true)]
+    public void A_file_put_there_while_PiPlay_runs_is_not_replaced(string atStart, bool savedBefore)
+    {
+        if (atStart == "damaged") File.WriteAllText(_path, "{");
+        if (atStart == "whole") Assert.True(new SettingsService(_path).Save(new AppSettings()));
+        var svc = new SettingsService(_path);
+        var settings = svc.Load();
+        if (savedBefore) Assert.True(svc.Save(settings));
+        var restored = SaveProfile();
+
+        Assert.False(svc.Save(settings));
+
+        Assert.Equal(restored, File.ReadAllBytes(_path));
+        Assert.DoesNotContain(_path + ".tmp", Directory.GetFiles(_dir));
+        File.Delete(_path);
+        Assert.False(svc.Save(settings));          // gone again: still not PiPlay's to write
+    }
+
+    [Fact]
+    public void A_file_that_was_removed_while_PiPlay_runs_is_written_again()
+    {
+        SaveProfile();
+        var svc = new SettingsService(_path);
+        var settings = svc.Load();
+        File.Delete(_path);
+
+        Assert.True(svc.Save(settings));
+
+        Assert.Equal("Saved", OnlyProfile());
+    }
+
+    [Fact]
+    public void Defaults_create_the_file_once_and_replace_their_own_from_then_on()
+    {
+        var svc = new SettingsService(_path);
+        var settings = svc.Load();
+
+        Assert.True(svc.Save(settings));
+        settings.Profiles.Add(new Profile { Name = "First" });
+        Assert.True(svc.Save(settings));
+
+        Assert.Equal("First", OnlyProfile());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_held_file_that_goes_away_is_awaited(bool comesBack)
+    {
+        // The way many programs save: open, delete, write anew.
+        var before = SaveProfile();
+        var svc = new SettingsService(_path);
+        var held = Hold(FileShare.Delete);
+        var other = Task.Run(async () =>
+        {
+            await Task.Delay(150);
+            File.Delete(_path);
+            held.Dispose();
+            await Task.Delay(300);
+            if (comesBack) File.WriteAllBytes(_path, before);
+        });
+
+        var settings = svc.Load(TimeSpan.FromSeconds(comesBack ? 20 : 1));
+
+        await other;
+        Assert.Equal(!comesBack, settings.IsStandIn);   // not back: the user is asked
+        Assert.Equal(comesBack ? ["Saved"] : [], settings.Profiles.Select(p => p.Name));
+    }
+
+    [Fact]
+    public void A_file_that_stays_unwritable_costs_the_wait_once()
+    {
+        SaveProfile();
+        var svc = new SettingsService(_path) { WritePatience = TimeSpan.FromMilliseconds(400) };
+        var settings = svc.Load();
+        TimeSpan Refused(bool wait = false)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            Assert.False(svc.Save(settings, wait));
+            return clock.Elapsed;
+        }
+
+        using (Hold())
+        {
+            Assert.InRange(Refused().TotalMilliseconds, 400, 10_000);
+            Assert.InRange(Refused().TotalMilliseconds, 0, 300);
+            Assert.InRange(Refused(wait: true).TotalMilliseconds, 400, 10_000);   // worth it: the user is told
+        }
+
+        Assert.True(svc.Save(settings));
+        using (Hold()) Assert.InRange(Refused().TotalMilliseconds, 400, 10_000);     // it worked in between
+    }
+
+    [Fact]
+    public async Task A_damaged_file_is_moved_aside_once_the_other_program_lets_go()
+    {
+        File.WriteAllText(_path, "{");
+        var svc = new SettingsService(_path);
+        var held = Hold(FileShare.Read);
+        var letGo = Task.Run(async () =>
+        {
+            await Task.Delay(200);
+            held.Dispose();
+        });
+
+        Assert.False(svc.Load(TimeSpan.FromSeconds(20)).IsStandIn);
+
+        await letGo;
+        Assert.Contains(".corrupt.", Assert.Single(Directory.GetFiles(_dir)));
+    }
+
+    [Fact]
+    public async Task A_damaged_file_that_is_written_anew_meanwhile_is_not_moved_aside()
+    {
+        var whole = SaveProfile();
+        File.WriteAllText(_path, "{");
+        var svc = new SettingsService(_path) { StartPatience = TimeSpan.FromSeconds(20) };
+        var held = Hold(FileShare.ReadWrite);   // it can be read and written, not moved
+        var other = Task.Run(async () =>
+        {
+            await Task.Delay(200);
+            using (var write = new FileStream(_path, FileMode.Open, FileAccess.Write, FileShare.Read))
+            {
+                write.SetLength(0);
+                write.Write(whole);
+            }
+            held.Dispose();
+        });
+
+        var settings = svc.LoadForStart(() => MessageBoxResult.TryAgain);
+
+        await other;
+        Assert.Equal("Saved", Assert.Single(settings!.Profiles).Name);
+        Assert.Equal([_path], Directory.GetFiles(_dir));
+    }
+
+    [Fact]
+    public void A_damaged_file_is_kept_for_thirty_days_from_the_day_it_was_moved_aside()
+    {
+        File.WriteAllText(_path, "{");
+        File.SetLastWriteTime(_path, DateTime.Now.AddDays(-40));   // PiPlay last wrote it then
+        var svc = new SettingsService(_path);
+
+        svc.Load();
+        svc.Load();
+
+        var aside = Assert.Single(Directory.GetFiles(_dir));
+        File.SetLastWriteTime(aside, DateTime.Now.AddDays(-31));
+        svc.Load();
+        Assert.Empty(Directory.GetFiles(_dir));
+    }
+
+    [Theory]
+    [InlineData(MessageBoxResult.TryAgain, 2)]
+    [InlineData(MessageBoxResult.Continue, 1)]
+    [InlineData(MessageBoxResult.Cancel, 1)]
+    public void At_start_the_user_decides_about_a_file_that_does_not_open(MessageBoxResult answer, int questions)
+    {
+        SaveProfile();
+        var svc = new SettingsService(_path) { StartPatience = TimeSpan.Zero };
+        using var held = Hold();
+        var asked = 0;
+
+        var settings = svc.LoadForStart(() =>
+        {
+            if (++asked == 2) held.Dispose();
+            return answer;
+        });
+
+        Assert.Equal(questions, asked);
+        if (answer == MessageBoxResult.Cancel) Assert.Null(settings);
+        else Assert.Equal(answer == MessageBoxResult.Continue, settings!.IsStandIn);
+        if (answer == MessageBoxResult.TryAgain) Assert.Equal("Saved", Assert.Single(settings!.Profiles).Name);
+    }
+
+    [Theory]
+    [InlineData("whole")]
+    [InlineData("missing")]
+    [InlineData("damaged")]
+    public void At_start_nothing_is_asked_while_no_settings_are_at_risk(string file)
+    {
+        if (file == "whole") SaveProfile();
+        if (file == "damaged") File.WriteAllText(_path, "{");
+        var svc = new SettingsService(_path);
+
+        var settings = svc.LoadForStart(() => throw new InvalidOperationException("The user was asked."));
+
+        Assert.True(svc.Save(settings!));
+    }
+
+    [Fact]
+    public void A_reset_that_cannot_be_written_says_so_and_keeps_the_file()
+    {
+        SaveProfile();
+        using (Hold())
+            Assert.Null(new SettingsService(_path) { WritePatience = TimeSpan.Zero }.Reset());
+
+        Assert.Equal("Saved", OnlyProfile());
+    }
+
+    [Fact]
+    public void A_reset_replaces_a_file_that_could_not_be_read()
+    {
+        SaveProfile();
+        var svc = new SettingsService(_path);
+        using (Hold()) Assert.True(svc.Load().IsStandIn);
+
+        Assert.True(svc.Save(svc.Reset()!));
+
+        Assert.Empty(new SettingsService(_path).Load().Profiles);
     }
 
     [Fact]
@@ -426,7 +718,7 @@ public class SettingsServiceTests : IDisposable
         File.WriteAllText(logFile, "log line");
         File.WriteAllText(sessionFile, "logged-in");
 
-        var fresh = svc.Reset();
+        var fresh = svc.Reset()!;
 
         // Returned object is defaults.
         Assert.Equal("https://www.youtube.com/", fresh.LastUrl);
