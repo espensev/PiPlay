@@ -18,9 +18,10 @@ internal static partial class Program
           const look = () => {
             FOUND
             const id = ask(() => p.getVideoData().video_id), told = ask(() => p.getCurrentTime()), s = v && v.seekable, ad = !!p && p.matches('.ad-showing,.ad-interrupting');
-            const who = `${new URLSearchParams(location.search).get('v') || location.pathname}, player ${id}${ask(() => p.getVideoData().isLive) ? ' LIVE' : ''}${ad ? ' AD' : ''}`;
+            const live = ask(() => p.getVideoData().isLive) ? ask(() => p.getProgressState()) || {} : null, stream = live ? ` LIVE${live.allowSeeking ? ' may-seek' : ' no-seeking'}${live.isAtLiveHead ? ' at-head' : ''}` : '';
+            const who = `${new URLSearchParams(location.search).get('v') || location.pathname}, player ${id}${stream}${ad ? ' AD' : ''}${v && v.played.length ? '' : ' unplayed'}`;
             return { key: [who, v && Math.min(v.readyState, 3), v && v.paused].join(), at: v ? v.currentTime : -1, told, plain: !!v && !ad && v.played.length > 0 && told !== null,
-              text: v ? `${who}  ready ${v.readyState}${v.seeking ? ' seeking' : ''}${v.paused ? ' paused' : ''}${v.played.length ? '' : ' unplayed'}  t=${r1(v.currentTime)} told=${r1(told)} x${v.playbackRate}  seekable ${s.length ? r1(s.start(0)) + '-' + r1(s.end(s.length - 1)) : 'nothing'}` : who };
+              text: v ? `${who}  ready ${v.readyState}${v.seeking ? ' seeking' : ''}${v.paused ? ' paused' : ''}  t=${r1(v.currentTime)} told=${r1(told)} x${v.playbackRate}  seekable ${s.length ? r1(s.start(0)) + '-' + r1(s.end(s.length - 1)) : 'nothing'}` : who };
           };
           const tell = (what, now = look(), of = null) => { host.postMessage(JSON.stringify(['probe', Date.now(), what, now.text, of && [of.paused, of.muted]])); };
           window.__rec = tell; tell('a new document');
@@ -95,9 +96,9 @@ internal static partial class Program
     }
 
     /// <summary>The record from a moment on, at most this many of its last lines. Times count from <paramref name="zero"/>.</summary>
-    static void SayRecord(long from, int most = 60, long? zero = null)
+    static void SayRecord(long from, int most = 60, long? zero = null, long to = long.MaxValue)
     {
-        var lines = s_seen.Where(x => x.At >= from).OrderBy(x => x.At).ToList(); if (lines.Count > most) Say($"          ({lines.Count - most} earlier lines left out)");
+        var lines = s_seen.Where(x => x.At >= from && x.At <= to).OrderBy(x => x.At).ToList(); if (lines.Count > most) Say($"          ({lines.Count - most} earlier lines left out)");
         foreach (var x in lines.TakeLast(most)) Say($"     {x.At - (zero ?? from),6} ms  {x.Page,-9} {x.What,-34} {x.State}{(x.Of is { } of && x.What is "volumechange" or "play" or "playing" or "pause" ? $"  {(x.Of!.Muted ? "muted" : "with sound")}" : "")}");
     }
 }

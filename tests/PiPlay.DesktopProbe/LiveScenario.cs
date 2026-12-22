@@ -72,6 +72,21 @@ internal static partial class Program
         s_appLogAt = lines.Length;
     }
 
+    /// <summary>What the player said of a stream, page by page, each time it changed. PiPlay gives up a position for good when a stream that has played says that nobody may go back.</summary>
+    static void SayWhatStreamsSay(bool mayGoBack)
+    {
+        static string Flags(Seen x) => System.Text.RegularExpressions.Regex.Match(x.State, @"player \S+((?: [\w-]+)*)").Groups[1].Value.Trim(); var wrong = new List<string>();
+        foreach (var page in s_seen.Where(x => x.State.Length > 0).GroupBy(x => x.Page).Where(g => g.Any(x => x.State.Contains(" LIVE"))))
+        {
+            var all = page.OrderBy(x => x.At).ToList(); var changes = all.Where((x, i) => i == 0 || Flags(x) != Flags(all[i - 1])).ToList();
+            Say($"     {page.Key}: {string.Join("; ", changes.Select(x => $"{x.At - all[0].At} ms {(Flags(x) is "" ? "says nothing" : Flags(x))}"))}");
+            wrong.AddRange(changes.Where(x => Flags(x) is var f && f.Contains("no-seeking") && !f.Contains("AD") && !f.Contains("unplayed")).Select(x => $"{page.Key} after {x.At - all[0].At} ms"));
+            // Where the player's clock goes on when an ad is over.
+            foreach (var (ad, after) in changes.Zip(changes.Skip(1)).Where(x => Flags(x.First).Contains("AD") && !Flags(x.Second).Contains("AD"))) { Say($"     {page.Key}: an ad of {(after.At - ad.At) / 1000.0:0.0} s is over"); SayRecord(after.At - 300, 14, after.At, after.At + 4000); }
+        }
+        if (mayGoBack) Check("a stream in which viewers may go back never says otherwise, except during an ad", wrong.Count == 0, string.Join("; ", wrong));
+    }
+
     /// <summary>The first stream that runs now and plays without an ad.</summary>
     static async Task<string?> FindStream(WebView2 v, Func<Stream, bool> fits)
     {
@@ -94,9 +109,10 @@ internal static partial class Program
         var browser = Named<WebView2>("Browser"); var popOut = Named<Button>("PopOutButton");
         Check("the browser starts", await Until(() => browser.CoreWebView2 is not null, 15_000)); var core = browser.CoreWebView2; core.IsMuted = true;
         if (await FindStream(browser, RightKind) is not { } id) { NotTested("a live stream of this kind: none was found"); return; }
-        var url = $"https://www.youtube.com/watch?v={id}"; long opened = 0;
+        var url = $"https://www.youtube.com/watch?v={id}"; long opened = 0, ends = s_seen[0].At + 440_000;
         async Task Fresh() { core.Navigate("https://www.youtube.com/feed/history"); await Task.Delay(1500); core.Navigate(url); await Task.Delay(1000); opened = Ms; await LivePlays(browser, 60_000); }
 
+        string AdBefore(string page, long since) => s_seen.Where(x => x.At >= since && x.Page.StartsWith(page) && x.State.Contains(" AD")).Select(x => x.At).ToList() is { Count: > 0 } ads ? $"after an ad of about {(ads[^1] - ads[0]) / 1000.0:0} s, " : "";
         async Task OutAndBack(string how, bool byAuto = false)
         {
             Case(how); SayAppLog("^$"); Stream? before = null;
@@ -106,16 +122,19 @@ internal static partial class Program
             await Mute(); var p = Player!; var page = PageOf(p); var address = p.CurrentLiveUrl;
             if (await LivePlays(page, 60_000) is null) { NotTested($"{how}: the Popout did not play", await LiveNow(page)); await Closed(); return; }
             await Task.Delay(8000); var there = (await SayLive("the Popout after 8 s", page))!; var wanted = before is { Ad: false, Behind: { } b } ? b : 20;
-            Check($"{how}: the Popout shows what the main window showed", Math.Abs(there.Behind!.Value - wanted) < 20, FormattableString.Invariant($"{there.Behind:0} s behind the live picture instead of about {wanted:0}; {address}"));
+            Check($"{how}: the Popout shows what the main window showed", Math.Abs(there.Behind!.Value - wanted) < 20, FormattableString.Invariant($"{AdBefore("Popout", s_since)}{there.Behind:0} s behind the live picture instead of about {wanted:0}; {address}"));
             Say($"     PiPlay holds {p.ReturnSecondsForTests?.ToString() ?? "no time"}"); s_timeWrites.Clear(); await Click(popOut); await Until(() => Player is null, 10_000); var closed = Ms; var plays = await LivePlays(browser, 30_000) is not null; var took = Ms - closed;
             Say($"     PiPlay returned {s_main.LastRestoreForTests}, {s_main.LastReturnActionForTests}"); await Task.Delay(3000); var back = (await SayLive("the main window after the return", browser))!; SayAppLog(); SayRecord(closed - 500, 25);
-            if (back.Ad) NotTested($"{how}: the main window goes on where the Popout was", "an ad shows");
+            if (back.Ad && ends - Ms is > 20_000 and var left && await LivePlays(browser, (int)Math.Min(left, 200_000)) is not null) { await Task.Delay(3000); back = (await SayLive("the main window after the ad", browser))!; SayAppLog(); }
+            var ads = AdBefore("Source", closed); if (back.Ad) NotTested($"{how}: the main window goes on where the Popout was", "an ad shows");
+            else if (ads != "") Check($"{how}: the main window goes on where the Popout was", back.Told - (there.Told + 1) is > -5 and < 12, FormattableString.Invariant($"{ads}{back.Told - there.Told:0.0} s on from the place of the Popout; {back.Behind:0} s behind the live picture instead of {there.Behind:0}"));
             else Check($"{how}: the main window goes on where the Popout was", plays && took < 5000 && Math.Abs(back.Behind!.Value - there.Behind.Value) < 15, FormattableString.Invariant($"{back.Behind:0} s behind the live picture instead of {there.Behind:0}; {(plays ? "it played" : "it still stood still")} after {took / 1000.0:0.0} s"));
             if (back.Ad) return; Check($"{how}: YouTube's LIVE button says the same as in the Popout", back.Badge == there.Badge, $"Popout {there.Badge}, main window {back.Badge}");
-            Check($"{how}: PiPlay writes the time {(back.MaySeek == true ? "once" : "never, in a stream that cannot go back")}", s_timeWrites.Count == (back.MaySeek == true ? 1 : 0), string.Join("; ", s_timeWrites.Select(w => $"{w.At - closed} ms: {w.What}")));
+            if (ads == "") Check($"{how}: PiPlay writes the time {(back.MaySeek == true ? "once" : "never, in a stream that cannot go back")}", s_timeWrites.Count == (back.MaySeek == true ? 1 : 0), string.Join("; ", s_timeWrites.Select(w => $"{w.At - closed} ms: {w.What}")));
         }
         await Fresh(); await Until(() => Ms - opened > 120_000, 120_000); await OutAndBack("by the button, from a main window that has been open for two minutes");
         await Fresh(); await OutAndBack("by the button, from a page that has just begun to play");
         core.Navigate("https://www.youtube.com/feed/history"); await Task.Delay(1500); await SetAuto(true); core.Navigate(url); await OutAndBack("by Auto", byAuto: true);
+        await Task.Delay(5000); SayWhatStreamsSay(mayGoBack: !Wanted.EndsWith("-locked"));
     }
 }
