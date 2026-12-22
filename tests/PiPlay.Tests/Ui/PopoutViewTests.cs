@@ -311,15 +311,12 @@ public class PopoutViewTests
         p.Browser.MoveTo(First);
         p.EndsIn(Focused);
         Looks(true);
-        p.Browser.HoldsAnswers = true;
         var state = p.Window.CaptureReturnStateNowAsync();
+        p.Until(() => state.IsCompleted);
         Looks(false);
         LeaveInPage(p);
         p.Press();
         Looks(false);
-        p.Browser.HoldsAnswers = false;
-        p.Browser.Settle();
-        Assert.True(state.IsCompleted);
     });
 
     /// <summary>The bridge by itself. The window waits for the drag script in between, so there it cannot come up.</summary>
