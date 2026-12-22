@@ -39,10 +39,8 @@ public class PressLookTests : IDisposable
 
     private sealed class Stage : IDisposable
     {
-        private readonly Window? _window;
-
-        /// <param name="shown">In a shown window, off every monitor: Space presses a button only where it can take the mouse.</param>
-        public Stage(string style, string theme = "sharp-dark", bool isChecked = false, bool shown = false)
+        /// <param name="live">In a window with the keyboard, for keys that come from Windows.</param>
+        public Stage(string style, string theme = "sharp-dark", bool isChecked = false, bool live = false)
         {
             ThemeResourceApplier.Apply(Application.Current.Resources, new ThemeSettings { ThemeId = theme });
             var found = (Style)Styles.Single(s => s.Style == style).Home().FindResource(style);
@@ -50,23 +48,15 @@ public class PressLookTests : IDisposable
             Button.Style = found;
             Button.Content = style.StartsWith("Strip") ? AppIcons.Star : "Save";
             if (Button is ToggleButton toggle) toggle.IsChecked = isChecked;
-            var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
-            row.Children.Add(Button);
-            row.Children.Add(Next);
-            if (shown)
-            {
-                _window = new Window
-                {
-                    Content = row, Left = -30000, Top = -30000, Opacity = 0, ShowActivated = false, ShowInTaskbar = false,
-                    WindowStartupLocation = WindowStartupLocation.Manual, WindowStyle = WindowStyle.None,
-                };
-                _window.Show();
-                Source = (HwndSource)PresentationSource.FromVisual(row)!;
-            }
-            else Source = UiInput.Hidden(row);
+            Row.Children.Add(Button);
+            Row.Children.Add(Next);
+            if (live) Window = LiveWindow.Show(new Window { Content = Row });
+            Source = live ? (HwndSource)PresentationSource.FromVisual(Row)! : UiInput.Hidden(Row);
             Button.Dispatcher.Invoke(static () => { }, DispatcherPriority.Loaded);   // the binding to IsPressed
         }
 
+        public Window? Window { get; }
+        public StackPanel Row { get; } = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
         public ButtonBase Button { get; }
         public Button Next { get; } = new() { Content = "Next" };
         public HwndSource Source { get; }
@@ -85,7 +75,7 @@ public class PressLookTests : IDisposable
 
         public void Dispose()
         {
-            if (_window is not null) _window.Close();
+            if (Window is not null) Window.Close();
             else Source.Dispose();
         }
     }
@@ -115,25 +105,107 @@ public class PressLookTests : IDisposable
     [InlineData("DarkButton", Key.Enter)]
     [InlineData("DarkButton", Key.Space)]
     [InlineData("AccentButton", Key.Enter)]
+    [InlineData("AccentButton", Key.Space)]
     [InlineData("PinToggle", Key.Enter)]
     [InlineData("PinToggle", Key.Space)]
     [InlineData("ProfilesButtonStyle", Key.Enter)]
     [InlineData("StripButton", Key.Enter)]
     [InlineData("SwitchToggle", Key.Enter)]
+    [InlineData("SwitchToggle", Key.Space)]
+    [InlineData("SegmentButton", Key.Space)]
     [InlineData("DarkCheckBox", Key.Space)]
     public void Space_and_Enter_show_the_press_until_the_key_is_let_go(string style, Key key) => StaTestThread.Invoke(() =>
     {
-        using var stage = new Stage(style, shown: true);
+        using var stage = new Stage(style, live: true);
         var clicks = 0;
         stage.Button.Click += (_, _) => clicks++;
         Assert.True(stage.Button.Focus());
 
-        UiInput.Press(stage.Button, key, stage.Source);
+        for (var press = 1; press <= 2; press++)
+        {
+            LiveWindow.Down(key);
+            Assert.True(stage.Scale < 1);
+
+            LiveWindow.Up(key);
+            Assert.Equal(1, stage.Scale);
+            Assert.Equal(press, clicks);
+        }
+    });
+
+    /// <summary>
+    /// WPF takes a button that Space pressed out of IsPressed only when it loses the mouse. When that
+    /// happened before the key came up, the button stayed pressed, and small, for good.
+    /// </summary>
+    [Fact]
+    public void A_press_ends_with_the_key_also_when_something_else_took_the_mouse() => StaTestThread.Invoke(() =>
+    {
+        using var stage = new Stage("DarkButton", live: true);
+        stage.Button.Focus();
+
+        LiveWindow.Down(Key.Space);
+        LiveWindow.TakeTheMouse();
+        LiveWindow.Up(Key.Space);
+        Assert.Equal(1, stage.Scale);
+
+        // The mouse shows its press on it afterwards, as before.
+        stage.Force("IsPressedPropertyKey", false);
+        stage.Force("IsPressedPropertyKey");
+        Assert.True(stage.Scale < 1);
+        stage.Force("IsPressedPropertyKey", false);
+        Assert.Equal(1, stage.Scale);
+    });
+
+    public static TheoryData<string, Key> WaysToLeave()
+    {
+        var data = new TheoryData<string, Key>();
+        foreach (var way in new[] { "the focus moves on", "the window loses the keyboard", "the control is switched off",
+            "the control is taken out", "the control is hidden", "the window closes" })
+            foreach (var key in new[] { Key.Space, Key.Enter })
+                data.Add(way, key);
+        return data;
+    }
+
+    /// <summary>The key comes up somewhere else then, or nowhere.</summary>
+    [Theory]
+    [MemberData(nameof(WaysToLeave))]
+    public void A_held_control_that_loses_the_keyboard_is_let_go(string way, Key key) => StaTestThread.Invoke(() =>
+    {
+        using var stage = new Stage("DarkButton", live: true);
+        stage.Button.Focus();
+        LiveWindow.Down(key);
         Assert.True(stage.Scale < 1);
 
-        Up(stage.Button, key, stage.Source);
+        switch (way)
+        {
+            case "the focus moves on": stage.Next.Focus(); break;
+            case "the window loses the keyboard": LiveWindow.Show(new Window()); break;
+            case "the control is switched off": stage.Button.IsEnabled = false; break;
+            case "the control is taken out": stage.Row.Children.Remove(stage.Button); break;
+            case "the control is hidden": stage.Button.Visibility = Visibility.Collapsed; break;
+            case "the window closes": stage.Window!.Close(); break;
+        }
+        LiveWindow.Settle();
         Assert.Equal(1, stage.Scale);
-        Assert.Equal(1, clicks);
+
+        LiveWindow.Up(key);
+        Assert.Equal(1, stage.Scale);
+    });
+
+    /// <summary>Another key takes Space back: the button does nothing when Space comes up.</summary>
+    [Fact]
+    public void Another_key_ends_the_press_of_Space() => StaTestThread.Invoke(() =>
+    {
+        using var stage = new Stage("DarkButton", live: true);
+        var clicks = 0;
+        stage.Button.Click += (_, _) => clicks++;
+        stage.Button.Focus();
+
+        LiveWindow.Down(Key.Space);
+        LiveWindow.Press(Key.A);
+        Assert.Equal(1, stage.Scale);
+
+        LiveWindow.Up(Key.Space);
+        Assert.Equal((1.0, 0), (stage.Scale, clicks));
     });
 
     [Fact]
@@ -146,20 +218,6 @@ public class PressLookTests : IDisposable
             Assert.False(UiInput.Press(stage.Button, Key.Enter, stage.Source));
             Assert.Equal(1, stage.Scale);
         }
-    });
-
-    /// <summary>Enter opens a dialog, and the key comes up over there.</summary>
-    [Fact]
-    public void A_button_that_loses_the_keyboard_is_let_go() => StaTestThread.Invoke(() =>
-    {
-        using var stage = new Stage("DarkButton");
-        stage.Button.Focus();
-        UiInput.Press(stage.Button, Key.Enter, stage.Source);
-        Assert.True(stage.Scale < 1);
-
-        stage.Next.Focus();
-
-        Assert.Equal(1, stage.Scale);
     });
 
     [Theory]
@@ -253,13 +311,6 @@ public class PressLookTests : IDisposable
         Mouse(pencil, System.Windows.Input.Mouse.PreviewMouseDownEvent);
         Assert.Equal([false, false, false], Pressed());
     });
-
-    private static void Up(UIElement target, Key key, PresentationSource source)
-    {
-        foreach (var up in new[] { Keyboard.PreviewKeyUpEvent, Keyboard.KeyUpEvent })
-            target.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, key) { RoutedEvent = up });
-        target.Dispatcher.Invoke(static () => { }, DispatcherPriority.Background);   // Space held the mouse too
-    }
 
     // An accent change only reaches a window. Here the control's own resources stand in for the app's.
     private static void ThemeColorsInto(FrameworkElement control, string theme, string accent) =>

@@ -22,9 +22,12 @@ public static class PressLook
     public static readonly DependencyProperty IsHeldProperty = DependencyProperty.RegisterAttached(
         "IsHeld", typeof(bool), typeof(PressLook), new PropertyMetadata(false, OnHeldChanged));
 
-    /// <summary>WPF clicks a button on Enter without ever calling it pressed.</summary>
-    private static readonly DependencyProperty IsEnterDownProperty = DependencyProperty.RegisterAttached(
-        "IsEnterDown", typeof(bool), typeof(PressLook), new PropertyMetadata(false, OnHeldChanged));
+    /// <summary>
+    /// Space or Enter went down on the button and is not up yet. IsPressed does not tell: WPF never sets it
+    /// for Enter, and after Space it resets it only when the button loses the mouse that Space took.
+    /// </summary>
+    private static readonly DependencyProperty IsKeyDownProperty = DependencyProperty.RegisterAttached(
+        "IsKeyDown", typeof(bool), typeof(PressLook), new PropertyMetadata(false, OnHeldChanged));
 
     private static readonly DependencyPropertyKey IsDownPropertyKey = DependencyProperty.RegisterAttachedReadOnly(
         "IsDown", typeof(bool), typeof(PressLook), new PropertyMetadata(false));
@@ -52,22 +55,31 @@ public static class PressLook
 
     private static void OnKeyDown(object sender, KeyEventArgs e)
     {
-        // The same test as the button's own: a radio button or check box leaves Enter to the dialog.
-        if (e.Key == Key.Enter && ReferenceEquals(sender, e.OriginalSource) &&
-            KeyboardNavigation.GetAcceptsReturn((DependencyObject)sender))
-            ((DependencyObject)sender).SetValue(IsEnterDownProperty, true);
+        if (!ReferenceEquals(sender, e.OriginalSource)) return;
+        var button = (DependencyObject)sender;
+        // The button's own rules: a radio button or check box leaves Enter to the dialog, and any other key
+        // takes Space back.
+        if (e.Key == Key.Space || e.Key == Key.Enter && KeyboardNavigation.GetAcceptsReturn(button))
+            button.SetValue(IsKeyDownProperty, true);
+        else LetGo(button);
     }
 
     private static void OnKeyUp(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter) LetGo((DependencyObject)sender);
+        if (e.Key is Key.Space or Key.Enter) LetGo((DependencyObject)sender);
     }
 
-    private static void LetGo(DependencyObject control) => control.ClearValue(IsEnterDownProperty);
+    private static void LetGo(DependencyObject button)
+    {
+        if (!(bool)button.GetValue(IsKeyDownProperty)) return;
+        // Without a mouse to lose, or when something else took it first, IsPressed would stay for good.
+        button.SetCurrentValue(IsHeldProperty, false);
+        button.ClearValue(IsKeyDownProperty);
+    }
 
     private static void OnHeldChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
-        var down = GetIsHeld(d) || (bool)d.GetValue(IsEnterDownProperty);
+        var down = GetIsHeld(d) || (bool)d.GetValue(IsKeyDownProperty);
         if (down == GetIsDown(d) || d is not Control control) return;
         d.SetValue(IsDownPropertyKey, down);
 
