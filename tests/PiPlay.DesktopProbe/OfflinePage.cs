@@ -43,7 +43,7 @@ internal static partial class Program
           #movie_player { position: absolute; left: 0; top: 0; width: 640px; height: 400px; background: #223; color: #fff } video { width: 640px; height: 250px; display: block }
           .ytp-progress-bar-container { position: absolute; left: 0; top: 260px; width: 600px; height: 20px; background: #456 } .ytp-progress-bar { height: 20px }
           #cover { position: absolute; left: 0; top: 250px; width: 640px; height: 36px }
-          .ytp-next-button { position: absolute; left: 0; top: 290px } .ytp-volume-panel { position: absolute; left: 0; top: 330px; width: 80px; height: 20px; background: #654 }
+          .ytp-next-button { position: absolute; left: 0; top: 290px } .ytp-fullscreen-button { position: absolute; left: 60px; top: 290px } .ytp-volume-panel { position: absolute; left: 0; top: 330px; width: 80px; height: 20px; background: #654 }
           .ytp-settings-menu { position: absolute; left: 120px; top: 285px; width: 300px; background: #333 } .ytp-menuitem { height: 22px } .ytp-speedslider { width: 260px }
           #related { position: absolute; left: 700px; top: 80px } #transcript, #chapter { position: absolute; left: 0; top: 420px; width: 200px; height: 20px } #chapter { left: 300px } #more { height: 3000px }
         </style>
@@ -52,7 +52,7 @@ internal static partial class Program
           <video class="html5-main-video"></video>
           <div class="ytp-progress-bar-container"><div class="ytp-progress-bar" role="slider" tabindex="0"></div></div>
           <div id="cover" hidden></div>
-          <button class="ytp-next-button">Next</button>
+          <button class="ytp-next-button">Next</button><button class="ytp-fullscreen-button">Full</button>
           <div class="ytp-volume-panel" role="slider" tabindex="0">volume</div>
           <div class="ytp-popup ytp-settings-menu">
             <div class="ytp-menuitem" role="menuitemradio" tabindex="0" data-speed="1">Normal</div><div class="ytp-menuitem" role="menuitemradio" tabindex="0" data-speed="2">2</div>
@@ -63,7 +63,7 @@ internal static partial class Program
         <div id="transcript" role="button">15:00 a line of the transcript</div><a id="chapter" href="CHAPTER">12:34 a chapter</a><div id="more"></div><img src="/offline/last?ROUND" alt="">
         <script>
         // ms until the player has its video, until data comes from a wanted place, and until the player follows a new address; and what differs from an ordinary page
-        const plan = Object.assign({ opens: 30, buffer: 60, follows: 300, ad: false, player: true, deaf: false, stubborn: 0, name: null, live: null }, PLAN);
+        const plan = Object.assign({ opens: 30, buffer: 60, follows: 300, ad: false, adAtLook: false, player: true, deaf: false, stubborn: 0, name: null, live: null }, PLAN);
         // A live stream, as measured (seconds): how old it is, whether viewers may go back 12 hours, and how long this page has been open. All pages share the
         // stream's own clock, which the player tells and `t` in an address means. Past 13 hours of age the element has another one: 46,800 at the head when a page opens.
         const live = plan.live && Object.assign({ age: 8840000, dvr: true, open: 0 }, plan.live), head = () => live.age + (Date.now() - EPOCH) / 1000, offset = live ? Math.max(0, head() - live.open - 46800) : 0;
@@ -74,13 +74,13 @@ internal static partial class Program
         const el = () => T.get.call(V), played = () => V.played.length > 0, play = () => proto.play.call(V).catch(() => { }), pause = () => proto.pause.call(V);
 
         // --- PiPlay. The page itself uses the setters above, so whoever comes here is PiPlay. A test can act right after its look or its write.
-        const sim = window.sim = { round: ROUND, writes: [], onLook: null, onWrite: null, buffer: plan.buffer, deaf: plan.deaf, name: plan.name };
+        const sim = window.sim = { round: ROUND, writes: [], adPauses: 0, onLook: null, onWrite: null, buffer: plan.buffer, deaf: plan.deaf, name: plan.name };
         const then = when => { const act = sim[when]; if (act) { sim[when] = null; Promise.resolve().then(act); } };
         const writes = (what, x, set) => { sim.writes.push(`${what} ${x}${ad ? ' DURING AN AD' : ''}`); set.call(V, x); if (window.__rec) window.__rec(`PiPlay sets the ${what} to ${x}`); then('onWrite'); };
         Object.defineProperty(V, 'currentTime', { get: el, set(x) { writes('time', x, T.set); } });
         Object.defineProperty(V, 'playbackRate', { get: () => R.get.call(V), set(x) { writes('speed', x, R.set); } });
         V.closest = s => { then('onLook'); return Element.prototype.closest.call(V, s); };   // only PiPlay asks the video for its player
-        V.pause = () => { silenced ||= performance.now(); if (performance.now() - silenced >= plan.stubborn) pause(); };
+        V.pause = () => { if (ad) sim.adPauses++; silenced ||= performance.now(); if (performance.now() - silenced >= plan.stubborn) pause(); };
 
         P.getVideoData = () => ({ video_id: sim.name || video, isLive: !!live, title: 'OFFLINE' }); P.getCurrentTime = () => told() + offset; P.getDuration = () => length + offset; P.getPlaybackRate = () => R.get.call(V);
         P.seekTo = s => seekTo(live ? Math.min(head(), s) - offset : s); P.seekToLiveHead = () => { if (live) seekTo(head() - offset); };
@@ -140,6 +140,7 @@ internal static partial class Program
           if (c === 74) return by(-10); if (c === 76) return by(10);
           if (c === 37 || c === 39) { if (!e.ctrlKey) by(c === 37 ? -5 : 5); return true; }
           if (c === 32 || c === 75) { if (V.paused) play(); else pause(); return true; }
+          if (c === 77) { V.muted = !V.muted; return true; } if (c === 70) return true;   // full screen, which this page only pretends
           if ((c === 190 || c === 188) && e.shiftKey) { speed(R.get.call(V) + (c === 190 ? .25 : -.25)); return true; }
           const n = c >= 48 && c <= 57 ? c - 48 : c >= 96 && c <= 105 ? c - 96 : null; if (n !== null && !e.shiftKey && !e.ctrlKey && !e.altKey) { if (!ad) seekTo(n * length / 10); return true; }
           return false;
@@ -171,8 +172,9 @@ internal static partial class Program
         Object.assign(sim, {
           seekTo, speed, play, pause, played, busy: ms => { const end = performance.now() + ms; while (performance.now() < end); },
           restarts: () => { V.muted = false; play(); },
-          now: () => ({ at: played() && !ad ? el() : told(), speed: R.get.call(V), plays: !ad && !V.paused && !V.seeking && V.readyState > 2, started: V.readyState > 0, played: played(), paused: V.paused, muted: V.muted, ad, clock: el(), video, writes: sim.writes, behind: behind(), told: told() + offset }),
+          now: () => ({ at: played() && !ad ? el() : told(), speed: R.get.call(V), plays: !ad && !V.paused && !V.seeking && V.readyState > 2, started: V.readyState > 0, played: played(), paused: V.paused, muted: V.muted, ad, clock: el(), video, writes: sim.writes, adPauses: sim.adPauses, behind: behind(), told: told() + offset }),
         });
+        if (plan.adAtLook) { const t = setInterval(() => { if (!played()) return; clearInterval(t); sim.onLook = () => sim.adStarts(); }, 2); }   // between the first look at a playing video and what PiPlay does then
         if (!plan.player || !video) P.remove(); else if (plan.ad) sim.adStarts(); else setTimeout(opens, plan.opens);
         </script>
         """;

@@ -26,8 +26,8 @@ internal static partial class Program
     static void Plan(string plan, bool loads = true) { s_plans["Source"] = plan; s_lastResource = new(); if (loads) s_lastResource.SetResult(); }
 
     /// <summary>What the main window does with a video that comes back, by the app's own decision (spec 14). Another video than the open one loads a page.</summary>
-    static Task Returns(int? seconds = 200, double? speed = 1.5, string video = One) =>
-        s_main.ApplyReturnActionAsync(new PlayerReturnState { VideoId = video, LastKnownSeconds = seconds, PlaybackRate = speed, Paused = false, Muted = false, Volume = 1 });
+    static Task Returns(int? seconds = 200, double? speed = 1.5, string video = One, bool paused = false) =>
+        s_main.ApplyReturnActionAsync(new PlayerReturnState { VideoId = video, LastKnownSeconds = seconds, PlaybackRate = speed, Paused = paused, Muted = false, Volume = 1 });
 
     /// <summary>A press as a visitor makes it: the page cannot tell it from a real one. Places on the element go from 0 to 1.</summary>
     static async Task PressOn(string where, double across = 0.5, string button = "left", int hold = 60, double? dragTo = null)
@@ -46,12 +46,12 @@ internal static partial class Program
     }
 
     /// <summary>Where the video stands in the end, and whether PiPlay kept its hands off the ads.</summary>
-    static async Task Stands(string what, double place, double speed, int after = 1800)
+    static async Task Stands(string what, double place, double speed, int after = 1800, bool paused = false, bool muted = false)
     {
         await Task.Delay(after); var now = await Sim(MainPage); var at = At(now); var since = (Ms - s_since) / 1000.0; var writes = now.TryGetProperty("writes", out var w) ? string.Join(", ", w.EnumerateArray().Select(x => x.GetString())) : "";
-        var rate = now.TryGetProperty("speed", out var s) ? s.GetDouble() : 0; var plays = now.TryGetProperty("plays", out var p) && p.GetBoolean();
-        Check(FormattableString.Invariant($"{what}: it goes on at {place:0} at speed {speed}"), at >= place - 1.5 && at <= place + 2 * since + 2 && Math.Abs(rate - speed) < 0.001 && plays && !writes.Contains("AD"),
-            FormattableString.Invariant($"stands at {at:0.0} at speed {rate}{(plays ? "" : ", and does not play")}; PiPlay set: {(writes == "" ? "nothing" : writes)}"));
+        var rate = now.TryGetProperty("speed", out var s) ? s.GetDouble() : 0; var plays = now.TryGetProperty("plays", out var p) && p.GetBoolean(); var silent = now.TryGetProperty("muted", out var m) && m.GetBoolean();
+        Check(FormattableString.Invariant($"{what}: it {(paused ? "stands still" : "goes on")} at {place:0} at speed {speed}{(muted ? ", muted" : "")}"), at >= place - 1.5 && at <= place + (paused ? 3 : 2 * since + 2) && Math.Abs(rate - speed) < 0.001 && plays == !paused && silent == muted && !writes.Contains("AD"),
+            FormattableString.Invariant($"stands at {at:0.0} at speed {rate}, {(plays ? "plays" : "does not play")}{(silent ? ", muted" : "")}; PiPlay set: {(writes == "" ? "nothing" : writes)}"));
     }
 
     /// <summary>The video is known, and has not played: YouTube is still starting it. A returned position waits then.</summary>
@@ -62,7 +62,7 @@ internal static partial class Program
         Check("the browser starts", await Until(() => MainPage.CoreWebView2 is not null, 15_000)); await Cdp("Emulation.setFocusEmulationEnabled", new { enabled = true });
         Check("the probe's own page plays", await JsUntil(MainPage, "!!window.sim&&sim.played()", 10_000), MainPage.CoreWebView2.Source);
         await Js(MainPage, "{const s=new WebSocket('wss://example.com');s.onopen=()=>window.reached=true;s.onerror=()=>window.reached=false}"); Check("the browser reaches no other host", await JsUntil(MainPage, "window.reached===false", 5_000));
-        foreach (var (name, part) in new (string, Func<Task>)[] { ("presses", BeforeItPlays), ("jumps", Jumps), ("speeds", Speeds), ("loads", ReturnsThatLoad), ("ads", AdsInTheMainWindow), ("moves", Moves), ("streams", Streams), ("app", PagesThatResist) })
+        foreach (var (name, part) in new (string, Func<Task>)[] { ("presses", BeforeItPlays), ("jumps", Jumps), ("speeds", Speeds), ("loads", ReturnsThatLoad), ("pauses", PausesAndSound), ("ads", AdsInTheMainWindow), ("moves", Moves), ("streams", Streams), ("app", PagesThatResist) })
             if (Wanted is "offline" || Wanted == "offline-" + name) await part();
     }
 
@@ -143,6 +143,32 @@ internal static partial class Program
             await Stands(what, place, speed, 2500);
             var looks = s_seen.Where(x => x.At >= s_since && x.What.StartsWith("PiPlay ") && (x.What.Contains("look ") || x.What.Contains("looks "))).ToList(); Check($"{what}: PiPlay's looks count up in one go", looks.Count(x => x.What.Contains("begins")) == 1 && !looks.Any(x => x.What.Contains("again")), string.Join("; ", looks.Select(x => $"{x.At - s_since} ms {x.Page}: {x.What}")));
         }
+    }
+
+    /// <summary>A video that was paused in the Popout, the sound, and a page that hangs. YouTube starts the video of a page that a return loads by itself.</summary>
+    static async Task PausesAndSound()
+    {
+        async Task Loads(string what, string plan, bool paused = true) { await Opens(); await JsUntil(MainPage, "sim.played()", 5_000); Case(what); Plan(plan); var round = s_round; await Returns(video: Two, paused: paused); await JsUntil(MainPage, $"!!window.sim&&sim.round>{round}&&sim.now().started", 8_000); }
+
+        await Loads("a paused video comes back", "{}"); await Stands("a paused video comes back", 200, 1.5, 2000, paused: true);
+        foreach (var (what, act) in new (string, Func<Task>)[] { ("the full-screen button", () => PressOn(".ytp-fullscreen-button")), ("the key for full screen", () => KeyOn(null, "f", "KeyF", 70)) })
+        { await Loads($"{what}, while a paused video still starts", "{buffer:1500}"); await act(); await Task.Delay(300); await Js(MainPage, "sim.buffer=60"); await Stands($"{what}, while a paused video still starts", 200, 1.5, 3000, paused: true); }
+
+        await Loads("an ad begins just as PiPlay pauses the video", "{adAtLook:true}"); await JsUntil(MainPage, "sim.now().ad", 5_000); await Task.Delay(1500); var during = await Sim(MainPage);
+        Check("the ad plays on", during.GetProperty("ad").GetBoolean() && !during.GetProperty("paused").GetBoolean() && during.GetProperty("clock").GetDouble() > 1 && during.GetProperty("adPauses").GetInt32() == 0, during);
+        await Js(MainPage, "sim.adEnds(60)"); await Stands("and the video is paused after it", 200, 1.5, 2500, paused: true);
+
+        // M in the moment in which PiPlay hears that the page has loaded, and gives it the sound.
+        foreach (var when in new[] { "just as the page has loaded", "while the page still loads" })
+        {
+            await Opens(); await JsUntil(MainPage, "sim.played()", 5_000); var name = $"M, {when}"; Case(name); Plan("{}", loads: false); var round = s_round; var core = MainPage.CoreWebView2; Task pressed = Task.CompletedTask;
+            void Loaded(object? _, Microsoft.Web.WebView2.Core.CoreWebView2NavigationCompletedEventArgs e) { core.NavigationCompleted -= Loaded; pressed = KeyOn(null, "m", "KeyM", 77); }
+            await Returns(video: Two); await JsUntil(MainPage, $"!!window.sim&&sim.round>{round}&&sim.played()", 8_000); await Task.Delay(600);
+            if (when.StartsWith("just")) core.NavigationCompleted += Loaded; else await KeyOn(null, "m", "KeyM", 77);
+            await Task.Delay(300); s_lastResource.TrySetResult(); await Task.Delay(500); await pressed; await Stands(name, 200, 1.5, 2000, muted: true);
+        }
+
+        Case("the page hangs for seven seconds at the return"); if (await PopsOut()) { _ = Js(MainPage, "sim.busy(7000)"); await Task.Delay(200); await Closed(); await Stands("a page that hangs for seven seconds at the return", 200, 1.5, 11_000); }
     }
 
     /// <summary>A real Popout, which plays at 200 and at 1.5 times the speed. The main window's video stopped at about 100.</summary>

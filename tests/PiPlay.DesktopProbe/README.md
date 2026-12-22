@@ -48,6 +48,7 @@ Runs the real app in the real browser, on a desktop that is never shown. It clic
 | `offline-jumps` | A jump that PiPlay does not know, such as a line of the transcript: between its look and its write, right after the write, while it buffers. And the page itself taking the place back |
 | `offline-speeds` | The speed menu by mouse and by Enter, its slider by arrow key and dragged for two seconds, Shift+period on a US and a Norwegian keyboard |
 | `offline-loads` | A return that loads a page: nobody picks, it plays on before the page has finished loading, or a time or a speed is picked before that |
+| `offline-pauses` | A paused video comes back and stays paused: also when an ad begins just as PiPlay pauses it, and when somebody opens the full screen meanwhile. M as the page has loaded stays. A page that hangs for seven seconds gets everything afterwards |
 | `offline-ads` | An ad in the main window when a Popout closes: left alone, then the position follows; another video opened meanwhile; popped out again meanwhile |
 | `offline-moves` | Another video in the Popout or in the main window, whose player follows late: the old time never goes along |
 | `offline-streams` | Live streams of all three kinds, out and back: at the live picture, ten minutes behind it, and with an ad in either window. During an ad the player tells of the ad, and after it the stream goes on further ahead |
