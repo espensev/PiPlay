@@ -4,7 +4,7 @@ namespace PiPlay.Services;
 
 /// <summary>
 /// The position and speed of a returned video that its page could not take yet (spec 14): an ad was
-/// showing, when nothing may write either (docs/YouTube_Compliance.md), or the video had not loaded.
+/// showing, when nothing may write either (docs/YouTube_Compliance.md), or the video had not started.
 /// They are set once, as soon as the video itself plays, unless someone has moved on by then.
 /// </summary>
 internal sealed class LateSeek(string videoId, int? seconds, double? playbackRate)
