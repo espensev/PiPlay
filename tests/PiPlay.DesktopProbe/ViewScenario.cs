@@ -1,10 +1,13 @@
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Wpf;
 using PiPlay;
+using PiPlay.Services;
 
 /// <summary>The view button, its name and the card say what the Popout shows, also when the page does not let the Focused view open (review L-13, L-14).</summary>
 internal static partial class Program
@@ -48,6 +51,38 @@ internal static partial class Program
     {
         await Mouse(at, 0x200, 0, false); await Task.Delay(120); await Mouse(at, 0x201, 1, true); await Mouse(at, 0x202, 0, false); var first = s_target;
         await Task.Delay(gap); await Mouse(at, 0x201, 1, true); await Mouse(at, 0x202, 0, false); Say($"     {gap} ms between the clicks: the first went to {first}, the second to {s_target}");
+    }
+
+    /// <summary>
+    /// Presses, page loads, profiles, a busy page and lost buttons in any order. What was asked for last is there in the end, whole:
+    /// the page's buttons without the bar, or the bar without a trace of them.
+    /// </summary>
+    static async Task AnyOrder(PlayerWindow p, WebView2 page, int rounds)
+    {
+        var chance = new Random(20261222); var button = (IToggleProvider)UIElementAutomationPeer.CreatePeerForElement(ViewButton); var wrong = 0; var ends = new List<string>();
+        for (var round = 1; round <= rounds; round++)
+        {
+            var did = new List<string>();
+            for (var step = chance.Next(3, 9); step > 0; step--)
+            {
+                switch (chance.Next(7))
+                {
+                    case 0 or 1: did.Add("press"); button.Toggle(); break;
+                    case 2: did.Add("busy"); _ = Quick(page, $"setTimeout(()=>{{const e=performance.now()+{chance.Next(100, 900)};while(performance.now()<e);}},0);1"); break;
+                    case 3: did.Add("buttons lost"); _ = Quick(page, $"{Overlay}?.remove()"); break;
+                    case 4: did.Add("another page"); p.TryRetargetForNewWindow($"https://www.youtube.com/watch?v={(chance.Next(2) == 0 ? Sintel : Bunny)}"); break;
+                    case 5: var view = chance.Next(3) == 0 ? PopoutPresentation.Standard : PopoutPresentation.Focused; did.Add($"a profile, {view}"); p.RetargetInPlace(new PiPlay.Models.YouTubeTarget { VideoId = chance.Next(2) == 0 ? Sintel : Bunny }, topmost: false, bounds: null, view); break;
+                    default: did.Add("Standard in the page"); p.HandleFocusedActionForTests("togglePresentation"); break;
+                }
+                await Task.Delay(chance.Next(3) == 0 ? 0 : chance.Next(20, 700));
+            }
+            var asked = p.AskedViewForTests; var focused = asked == PopoutPresentation.Focused; var from = Ms;
+            var there = await Until(() => Says(asked.ToString()) && p.IsFocusedSurfaceActiveForTests == focused, 20_000); var took = Ms - from; await Task.Delay(1_300);
+            var stays = Says(asked.ToString()) && p.IsFocusedSurfaceActiveForTests == focused && !(focused && BarShown) && Line is null; var overlay = await Quick(page, OverlayGone) == "false";
+            if (!there || !stays || overlay != focused) { wrong++; Say($"     round {round}: {string.Join(", ", did)}: asked for {asked}, after {took} ms {View()}, buttons in the page {overlay}"); }
+            ends.Add($"{asked} {took}");
+        }
+        Check($"in any order, {rounds} times: what was asked for last is there, whole", wrong == 0 && ends.Any(e => e[0] == 'F') && ends.Any(e => e[0] == 'S'), string.Join(", ", ends) + " ms");
     }
 
     static async Task ViewScenario()
@@ -108,8 +143,10 @@ internal static partial class Program
         p.TryRetargetForNewWindow(Watch(Sintel)); await Task.Delay(150); await PressView(); Say("     pressed while the page loads: " + View());
         Check("a press while the page loads opens it once loaded", await OverlayShows(15_000) && await Until(() => Says("Focused") && Line is null, 2_000), View());
 
+        await AnyOrder(p, page, 10);
+
         await page.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("window.__piplaySurfaceDrag=null;Object.defineProperty(window,'__piplaySurfaceDrag',{get:()=>null,set(){}})");
-        p.TryRetargetForNewWindow(Watch(Bunny)); await Until(() => page.CoreWebView2.Source.Contains(Bunny), 10_000);
+        p.RetargetInPlace(new PiPlay.Models.YouTubeTarget { VideoId = Bunny }, topmost: false, bounds: null, PopoutPresentation.Focused); await Until(() => page.CoreWebView2.Source.Contains(Bunny), 10_000);
         Check("without a way to move the window by its video it stays Standard", await Until(() => Says("Standard") && Line is not null, 20_000) && BarShown && await JsUntil(page, OverlayGone, 3_000), View());
         await BringBack("after a refused view");
     }
