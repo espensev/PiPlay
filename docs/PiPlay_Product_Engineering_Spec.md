@@ -18,7 +18,8 @@ See [architecture decisions](DECISIONS.md), [theme values](Theme_Preset_Differen
 ## 5. Visual and interaction identity
 
 - Source controls cover navigation, URL/search, profiles, Save as profile, Pin, Auto, Settings, Pop out video and Show Popout.
-- The Popout strip offers move, Presentation, Fade, Pin, Expand/Restore and Close. The Focused overlay also offers Save and Settings.
+- The Popout strip offers move, the video title, Save as profile, Settings, view, Fade, Pin, Expand/Restore and Close. The title trims with an ellipsis and hovering the drag area shows all of it. To keep the title at least `200 DIP` wide, Save and Settings go first, then Fade; view, Pin, Expand and Close always stay.
+- Focused view shows the video title and Save as profile, Settings, Standard view, Pin, Expand/Restore and Close. Play, seek, volume, captions and next are YouTube's own controls.
 - Apply the dark theme to popups, menus, dropdowns, item containers and tooltips.
 
 ## 6. Auto, Fade, and Pin
@@ -72,7 +73,7 @@ Play the real YouTube watch page. Preserve valid `PL...` and `RD...` list IDs in
 
 ### 10.4 Standard and Focused
 
-Default to Standard. Focused replaces the strip with overlay controls. Selecting it as the default disables the strip's hide-delay and auto-hide settings. See the [Focused overlay policy](YouTube_Compliance.md#allowed-surface).
+Default to Standard. Focused view replaces the strip with one row over the video: the video title and PiPlay's six window buttons. It adds no playback control and never changes playback. The title follows YouTube's document title, and drops out at page widths of `360 px` or less. At page heights under about `90 px` (large Windows text in a small Popout) the buttons sit over YouTube's progress bar until they fade. Selecting it as the default disables the strip's hide-delay and auto-hide settings. See the [Focused overlay policy](YouTube_Compliance.md#allowed-surface).
 
 ## 11. Runtime coordination
 

@@ -128,7 +128,8 @@ public class XamlInvariantTests
         }},
         new object[] { "PlayerWindow.xaml", new[]
         {
-            "ChromeStrip", "PopoutTitleText", "PresentationToggle", "FadeToggle", "PinToggle", "ExpandButton", "CloseButton", "Player",
+            "ChromeStrip", "PopoutTitleText", "SaveProfileButton", "SettingsButton", "PresentationToggle", "FadeToggle",
+            "PinToggle", "ExpandButton", "CloseButton", "Player",
         }},
         new object[] { "SettingsWindow.xaml", new[]
         {
@@ -479,7 +480,6 @@ public class XamlInvariantTests
 
     [Theory]
     [InlineData("MainWindow.xaml")]
-    [InlineData("PlayerWindow.xaml")]
     [InlineData("SettingsWindow.xaml")]
     [InlineData("Theme/ControlStyles.xaml")]
     public void Glyph_controls_use_the_icon_font(string file)

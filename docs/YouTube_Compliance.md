@@ -4,15 +4,15 @@ Engineering boundary, not legal advice. Anchors: `YouTubeDomBridge`, `Navigation
 
 ## Allowed surface
 
-PiPlay displays real YouTube pages through WebView2 and adds native window behavior. YouTube owns login/session, playlists, mixes, captions, settings, quality, branding, and ads. PiPlay may read/apply local playback state, transfer playback to its native Popout, and add the optional Focused layout over the real `/watch` page. It does not proxy, extract, replace, or re-host media.
+PiPlay displays real YouTube pages through WebView2 and adds native window behavior. YouTube owns login/session, playlists, mixes, captions, settings, quality, branding, and ads. PiPlay may read/apply local playback state, transfer playback to its native Popout, and add the optional Focused view over the real `/watch` page. It does not proxy, extract, replace, or re-host media.
 
-Focused is best-effort and reversible. It uses `object-fit: contain`; nonmatching ratios letterbox rather than crop. Empty overlay pixels pass input. Native YouTube controls, branding, settings, quality, captions, fullscreen, ad UI, disclosures, links, and Skip controls remain reachable. Captions/Next convenience actions delegate to native controls and do nothing when unavailable (`YouTubeDomBridge`). Selector or injection failure withdraws the overlay and leaves the native recovery strip usable.
+Focused is best-effort and reversible. It adds the video title and PiPlay's window buttons, no playback control, and its page script never writes to the video or clicks YouTube's controls (`YouTubeDomBehaviorTests`). It uses `object-fit: contain`; nonmatching ratios letterbox rather than crop. Empty overlay pixels pass input. Native YouTube controls, branding, settings, quality, captions, fullscreen, ad UI, disclosures, links, and Skip controls remain reachable. Selector or injection failure withdraws the overlay and leaves the native recovery strip usable.
 
 ## Prohibited behavior
 
 Do not download, rip, copy offline, proxy, extract, or re-host media; block, skip, accelerate, or hide ads; change monetization; bypass DRM, age, region, login, or playback restrictions; remove required controls/branding; or inspect/store Google/YouTube credentials.
 
-While YouTube reports `ad-showing` or `ad-interrupting`, custom code must not write `currentTime`, change playback rate, invoke Next, or issue another skip-capable action. Unknown ad state fails closed. User play/pause/mute may delegate to native controls but PiPlay must not automate them to affect ad delivery. (`YouTubeDomBridge`.)
+While YouTube reports `ad-showing` or `ad-interrupting`, custom code must not write `currentTime`, change playback rate, invoke Next, or issue another skip-capable action. Unknown ad state fails closed. PiPlay must not automate play, pause or mute to affect ad delivery. The Focused view has no playback control at all. (`YouTubeDomBridge`.)
 
 ## Host-action boundary
 

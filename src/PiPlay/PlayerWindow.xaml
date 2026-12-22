@@ -2,6 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        xmlns:controls="clr-namespace:PiPlay.Controls"
+        xmlns:theme="clr-namespace:PiPlay.Theme"
         Title="PiPlay Video Popout"
         Width="960" Height="540"
         MinWidth="320" MinHeight="180"
@@ -12,6 +14,135 @@
         ShowInTaskbar="True"
         UseLayoutRounding="False"
         SnapsToDevicePixels="True">
+
+  <Window.Resources>
+    <Geometry x:Key="IconSettings">M18.4,10.3 L20.9,10.4 V13.6 L18.4,13.7 L17.7,15.3 L19.4,17.2 L17.2,19.4 L15.3,17.7 L13.7,18.4 L13.6,20.9 H10.4 L10.3,18.4 L8.7,17.7 L6.8,19.4 L4.6,17.2 L6.3,15.3 L5.6,13.7 L3.1,13.6 V10.4 L5.6,10.3 L6.3,8.7 L4.6,6.8 L6.8,4.6 L8.7,6.3 L10.3,5.6 L10.4,3.1 H13.6 L13.7,5.6 L15.3,6.3 L17.2,4.6 L19.4,6.8 L17.7,8.7 Z M12,9.2 A2.8,2.8 0 1 0 12,14.8 A2.8,2.8 0 1 0 12,9.2 Z</Geometry>
+    <Geometry x:Key="IconFade">M4,13 C5.8,9.7 8.6,8 12,8 S18.2,9.7 20,13 M12,11.5 A2.7,2.7 0 1 0 12,16.9 A2.7,2.7 0 1 0 12,11.5 Z</Geometry>
+    <Geometry x:Key="IconPin">M9,4 H15 L14,10 L17,13 V15 H7 V13 L10,10 Z M12,15 V20</Geometry>
+    <Geometry x:Key="IconExpand">M5.5,5.5 H18.5 V18.5 H5.5 Z</Geometry>
+    <Geometry x:Key="IconRestore">M5.5,8.5 H15.5 V18.5 H5.5 Z M8.5,8.5 V5.5 H18.5 V15.5 H15.5</Geometry>
+    <Geometry x:Key="IconClose">M6,6 L18,18 M18,6 L6,18</Geometry>
+
+    <!-- The shared icon-button styles draw a font glyph. These keep their look and draw a line icon:
+         Content is its geometry and FontSize its size. The icon is part of the template, so a
+         template trigger can color it. -->
+    <ControlTemplate x:Key="StripButtonTemplate" TargetType="Button">
+      <Border x:Name="bd" Background="{TemplateBinding Background}"
+              BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+              CornerRadius="{DynamicResource RadiusIconButton}">
+        <controls:LineIcon x:Name="icon" Data="{TemplateBinding Content}" Size="{TemplateBinding FontSize}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceHover}" />
+        </Trigger>
+        <Trigger Property="IsKeyboardFocused" Value="True">
+          <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
+        </Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate>
+    <Style x:Key="StripButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
+      <Setter Property="Width" Value="30" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="FontSize" Value="17" />
+      <Setter Property="Template" Value="{StaticResource StripButtonTemplate}" />
+    </Style>
+    <Style x:Key="StripCloseButton" TargetType="Button" BasedOn="{StaticResource StripButton}">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{DynamicResource RadiusIconButton}">
+              <controls:LineIcon x:Name="icon" Data="{TemplateBinding Content}" Size="{TemplateBinding FontSize}"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="{DynamicResource DangerPin}" />
+                <Setter Property="Foreground" Value="{DynamicResource OnDanger}" />
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- View and Pin: pressed when on, in the accent ToggleAccent picks. -->
+    <Style x:Key="StripToggle" TargetType="ToggleButton" BasedOn="{StaticResource PinToggle}">
+      <Setter Property="Width" Value="30" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="FontSize" Value="17" />
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToggleButton">
+            <Border x:Name="bd" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{DynamicResource RadiusIconButton}">
+              <controls:LineIcon x:Name="icon" Data="{TemplateBinding Content}" Size="{TemplateBinding FontSize}"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSubtle}" />
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceHover}" />
+              </Trigger>
+              <MultiTrigger>
+                <MultiTrigger.Conditions>
+                  <Condition Property="IsChecked" Value="True" />
+                  <Condition Property="IsMouseOver" Value="True" />
+                </MultiTrigger.Conditions>
+                <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentHover}" />
+                <Setter TargetName="icon" Property="Foreground" Value="{DynamicResource OnAccentHover}" />
+              </MultiTrigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Fade is on by default, so the eye rests plain and is pressed once fading is stopped. -->
+    <Style x:Key="StripFadeToggle" TargetType="ToggleButton" BasedOn="{StaticResource StripToggle}">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToggleButton">
+            <Border x:Name="bd" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{DynamicResource RadiusIconButton}">
+              <controls:LineIcon x:Name="icon" Data="{TemplateBinding Content}" Size="{TemplateBinding FontSize}"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="icon" Property="Foreground" Value="{DynamicResource TextPrimary}" />
+              </Trigger>
+              <Trigger Property="IsChecked" Value="False">
+                <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSubtle}" />
+                <Setter TargetName="icon" Property="Foreground"
+                        Value="{Binding Path=(theme:ToggleAccent.CheckedBrush), RelativeSource={RelativeSource TemplatedParent}}" />
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceHover}" />
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
 
   <!-- Borderless media window with native edge/corner resize (spec 16.1).
        AllowsTransparency stays False (HwndHost WebView2 airspace). CaptionHeight=0:
@@ -36,12 +167,13 @@
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
 
-    <!-- Chrome strip: obsidian hover HUD + drag handle + View + Fade + Pin + Expand + Close. Save and
-         Settings live in the Focused overlay only. -->
+    <!-- Chrome strip: obsidian hover HUD + drag handle + the window buttons, in the order the Focused
+         overlay shows them. A narrow strip drops buttons so the title stays readable (code-behind). -->
     <Border x:Name="ChromeStrip" Grid.Row="0" Height="38" Background="{DynamicResource PopoutHudBackground}"
             BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1"
             MouseLeftButtonDown="ChromeStrip_MouseLeftButtonDown"
-            MouseLeave="ChromeStrip_MouseLeave">
+            MouseLeave="ChromeStrip_MouseLeave"
+            SizeChanged="ChromeStrip_SizeChanged">
       <Grid>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />
@@ -52,44 +184,54 @@
              remain in the separate right column and keep their ordinary click behavior. -->
         <Border x:Name="ChromeDragHandle" Grid.Column="0" Background="Transparent" Cursor="SizeAll"
                 ToolTip="Drag to move the Popout">
-          <StackPanel Orientation="Horizontal" Margin="12,0,8,0" VerticalAlignment="Center">
-            <Border Width="6" Height="6" Margin="0,0,8,0" VerticalAlignment="Center"
-                    CornerRadius="{DynamicResource RadiusSwatch}"
+          <Grid Margin="12,0,8,0" VerticalAlignment="Center">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Border Width="4" Height="16" Margin="0,0,8,0" CornerRadius="{DynamicResource RadiusPanel}"
                     Background="{DynamicResource AccentPrimary}" />
-            <TextBlock x:Name="PopoutTitleText" Text="PiPlay" VerticalAlignment="Center"
+            <TextBlock x:Name="PopoutTitleText" Grid.Column="1" Text="PiPlay" VerticalAlignment="Center"
                        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12"
                        Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
-          </StackPanel>
+          </Grid>
         </Border>
 
         <!-- Reserve the outer resize band; otherwise Close consumes the entire top-right corner. -->
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,12,0">
+        <StackPanel x:Name="ChromeButtons" Grid.Column="1" Orientation="Horizontal" Margin="0,0,12,0">
+          <Button x:Name="SaveProfileButton" Style="{StaticResource StripButton}" Click="SaveProfileButton_Click"
+                  ToolTip="Save as profile" AutomationProperties.Name="Save as profile"
+                  Content="{x:Static theme:AppIcons.Star}" />
+          <Button x:Name="SettingsButton" Style="{StaticResource StripButton}" Click="SettingsButton_Click"
+                  ToolTip="Settings" AutomationProperties.Name="Settings"
+                  Content="{StaticResource IconSettings}" />
           <!-- Checked/Unchecked, not Click: UI Automation's Toggle pattern sets IsChecked and
                never raises Click. Programmatic seeding is guarded in code-behind. -->
-          <ToggleButton x:Name="PresentationToggle" Style="{StaticResource PinToggle}" Width="30" Height="30"
-                        Content="&#xE740;"
+          <ToggleButton x:Name="PresentationToggle" Style="{StaticResource StripToggle}"
                         Checked="PresentationToggle_CheckedChanged" Unchecked="PresentationToggle_CheckedChanged"
-                        ToolTip="Switch to Focused overlay"
-                        AutomationProperties.Name="Switch to Focused overlay" />
-          <ToggleButton x:Name="FadeToggle" Style="{StaticResource PinToggle}" Width="30" Height="30"
-                        Content="&#xE7B3;"
+                        ToolTip="Switch to Focused view"
+                        AutomationProperties.Name="Switch to Focused view"
+                        Content="{x:Static theme:AppIcons.FocusedView}" />
+          <ToggleButton x:Name="FadeToggle" Style="{StaticResource StripFadeToggle}"
                         Checked="FadeToggle_CheckedChanged" Unchecked="FadeToggle_CheckedChanged"
                         ToolTip="Stop fading the top bar"
-                        AutomationProperties.Name="Fade the top bar" />
-          <ToggleButton x:Name="PinToggle" Style="{StaticResource PinToggle}" Width="30" Height="30"
-                        Content="&#xE840;"
+                        AutomationProperties.Name="Fade the top bar"
+                        Content="{StaticResource IconFade}" />
+          <ToggleButton x:Name="PinToggle" Style="{StaticResource StripToggle}"
                         Checked="PinToggle_CheckedChanged" Unchecked="PinToggle_CheckedChanged"
                         ToolTip="Pin on top"
-                        AutomationProperties.Name="Pin popout on top" />
+                        AutomationProperties.Name="Pin popout on top"
+                        Content="{StaticResource IconPin}" />
           <!-- Expand/restore: the one reliable expand path, native and
-               mode-agnostic. State-neutral UIA name (MaximizeButton precedent): the glyph and
+               mode-agnostic. State-neutral UIA name (MaximizeButton precedent): the icon and
                tooltip flip Expand/Restore in code, the name must stay true in both states. -->
-          <Button x:Name="ExpandButton" Style="{StaticResource IconButton}" Width="30" Height="30"
-                  Content="&#xE922;" Click="ExpandButton_Click" ToolTip="Expand popout"
-                  AutomationProperties.Name="Expand or restore popout" />
-          <Button x:Name="CloseButton" Style="{StaticResource CloseIconButton}" Width="30" Height="30"
-                  Content="&#xE8BB;" Click="CloseButton_Click" ToolTip="Close Popout (bring video back)"
-                  AutomationProperties.Name="Close Popout (bring video back)" />
+          <Button x:Name="ExpandButton" Style="{StaticResource StripButton}" Click="ExpandButton_Click"
+                  ToolTip="Expand popout" AutomationProperties.Name="Expand or restore popout"
+                  Content="{StaticResource IconExpand}" FontSize="15" />
+          <Button x:Name="CloseButton" Style="{StaticResource StripCloseButton}" Click="CloseButton_Click"
+                  ToolTip="Close Popout (bring video back)"
+                  AutomationProperties.Name="Close Popout (bring video back)"
+                  Content="{StaticResource IconClose}" />
         </StackPanel>
       </Grid>
     </Border>
