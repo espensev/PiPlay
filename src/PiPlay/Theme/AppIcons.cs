@@ -17,6 +17,7 @@ public static class AppIcons
     public static Geometry StandardView { get; } = Parse("M3.5,5 H20.5 V19 H3.5 Z M3.5,9.5 H20.5");
     public static Geometry FocusedView { get; } = Parse("M3.5,5 H20.5 V19 H3.5 Z M10,9.2 L15,12 L10,14.8 Z");
     public static Geometry Star { get; } = Parse("M12,3.6 L14.6,8.9 L20.5,9.7 L16.2,13.8 L17.2,19.6 L12,16.9 L6.8,19.6 L7.8,13.8 L3.5,9.7 L9.4,8.9 Z");
+    public static Geometry ChevronDown { get; } = Parse("M6,9.5 L12,15.5 L18,9.5");
     public static Geometry Check { get; } = Parse("M5,12.5 L9.5,17 L19,7.5");
     public static Geometry Pencil { get; } = Parse("M4,20 L5.2,15.8 L16,5 L19,8 L8.2,18.8 Z M14,7 L17,10");
 

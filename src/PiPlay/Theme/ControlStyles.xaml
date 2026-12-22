@@ -217,7 +217,7 @@
   </Style>
 
   <!-- Toolbar chrome that carries the app accent (accent reach).
-       Only the FUNCTIONAL toolbar row uses this - Back/Reload/Home and the profile actions. The caption
+       Only the FUNCTIONAL toolbar row uses this - Back/Reload/Home and the profile star. The caption
        row (Settings/Minimize/Maximize/Close) deliberately stays neutral on plain IconButton: the accent
        shell-tint wash already sits BEHIND the caption row, so accenting those glyphs too would put
        accent on accent-tint and is exactly where contrast dies. Close additionally keeps its red hover.
@@ -515,7 +515,7 @@
 
   <Style TargetType="Slider" BasedOn="{StaticResource DarkSlider}" />
 
-  <!-- Dark checkbox (e.g. Prompt.EditProfile "Profile color" toggle). -->
+  <!-- Dark checkbox (e.g. "Remember this Popout's window and pin"). -->
   <Style TargetType="CheckBox" x:Key="DarkCheckBox">
     <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
     <Setter Property="Background" Value="{DynamicResource SurfaceRaised}" />
@@ -585,6 +585,39 @@
     <Setter Property="CornerRadius" Value="{DynamicResource RadiusInput}" />
     <Setter Property="Padding" Value="2" />
     <Setter Property="controls:ChoiceRow.IsActive" Value="True" />
+  </Style>
+
+  <!-- A button that shows what it opens: the accent border stays while it is open. -->
+  <Style TargetType="ToggleButton" x:Key="DisclosureButton">
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+    <Setter Property="Background" Value="{DynamicResource SurfaceRaised}" />
+    <Setter Property="FontFamily" Value="Segoe UI" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Padding" Value="{DynamicResource DensityButtonPadding}" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ToggleButton">
+          <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="1"
+                  CornerRadius="{DynamicResource RadiusButton}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                              Margin="{TemplateBinding Padding}" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceHover}" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentPrimary}" />
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
   </Style>
 
   <Style TargetType="RadioButton" x:Key="SegmentButton">

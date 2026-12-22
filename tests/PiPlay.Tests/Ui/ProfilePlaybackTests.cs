@@ -23,7 +23,7 @@ public class ProfilePlaybackTests
         main.AttachPlayerForTests(player);
         main.ShowSourcePlaceholder(true);
         main.SeedPopoutReturnForTests(FirstId, true, sourcePlaylistId: ListId);
-        ((ComboBox)main.FindName("ProfilesCombo")).SelectedItem = profile;
+        main.OpenProfile(profile);
         return (main, player);
     }
 
@@ -103,7 +103,7 @@ public class ProfilePlaybackTests
         _ = new WindowInteropHelper(player).EnsureHandle();
         var before = WindowPlacementService.TryCapture(player);
 
-        ((ComboBox)main.FindName("ProfilesCombo")).SelectedItem = profile;
+        main.OpenProfile(profile);
 
         var after = WindowPlacementService.TryCapture(player);
         Assert.NotNull(before);
@@ -150,7 +150,6 @@ public class ProfilePlaybackTests
         var second = new Profile { Name = "Second", Url = Watch(SecondId) };
         var main = new MainWindow();
         main.ReplaceSettingsForTests(new AppSettings { Profiles = [first, second] });
-        var combo = (ComboBox)main.FindName("ProfilesCombo");
         var launches = new List<string?>();
         Task<bool> Complete(ulong id, bool success, string url) => main.CompleteProfileNavigationAsync(
             id, success, () => url, _ => Task.FromResult(true), target =>
@@ -159,14 +158,14 @@ public class ProfilePlaybackTests
                 return Task.CompletedTask;
             });
 
-        combo.SelectedItem = first;
+        main.OpenProfile(first);
         main.ObserveProfileNavigation(1, first.Url);
-        combo.SelectedItem = second;
+        main.OpenProfile(second);
         main.ObserveProfileNavigation(2, second.Url);
         Assert.False(Complete(1, false, first.Url).GetAwaiter().GetResult());
         Assert.True(Complete(2, true, second.Url).GetAwaiter().GetResult());
         Assert.Equal([SecondId], launches);
-        combo.SelectedItem = first;
+        main.OpenProfile(first);
         main.ObserveProfileNavigation(3, first.Url);
         Assert.True(Complete(3, false, first.Url).GetAwaiter().GetResult());
         Assert.Single(launches);

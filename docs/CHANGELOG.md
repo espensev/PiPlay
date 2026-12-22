@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Saving a profile suggests a short name and lets you pick its color. With a Popout open, you choose whether to remember its window and pin.
+- You can point the active profile at the page you are on with "Update instead", keeping its color and settings.
+- Edit profile shows each Popout choice as buttons, names your default, and can delete the profile.
+- Profiles open in a panel with a button that names the active one. Each row shows what the profile opens, and the "..." menu is gone.
+- Picking the active profile opens it again. Arrow keys now only move the highlight; Enter or a click opens, and F2 edits.
+- The star is filled when the open page is saved, and then edits that profile. Home can no longer be saved.
+- A profile with its own window now remembers where you leave its Popout. Closing it no longer changes where other videos open.
+- Opening a profile without its own window moves the Popout back from another profile's window to your default one.
 - Bringing a video back no longer seeks while YouTube shows an ad.
 - The Popout title no longer starts with YouTube's unread notification count.
 - Focused view works again. YouTube blocked the way PiPlay added its controls, so a Focused Popout kept the top bar.

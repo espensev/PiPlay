@@ -104,4 +104,20 @@ public class ProfilePageTests
         }));
         Assert.Equal("Address not supported", ProfilePage.Describe(new Profile { Url = "https://example.com/" }));
     }
+
+    [Theory]
+    [InlineData("Slowdown 24/7 \u2014 lo-fi beats to relax/study to", "Slowdown 24/7")]
+    [InlineData("Morning set \u2013 part 2 | Studio", "Morning set")]
+    [InlineData("Talk | Conf \u2022 2026", "Talk")]
+    [InlineData("Radio \u00B7 live", "Radio")]
+    [InlineData("Artist - Song (Official Video)", "Artist - Song")]
+    [InlineData("Artist - Song [4K]", "Artist - Song")]
+    [InlineData("(Full album)", "(Full album)")]
+    [InlineData("A | Longer part | tail", "A | Longer part")]
+    [InlineData("one two three four five six seven eight nine ten", "one two three four five six seven eight")]
+    [InlineData("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz", "abcdefghijklmnopqrstuvwxyzabcdefghijklmn")]
+    [InlineData("  ", "")]
+    [InlineData(null, "")]
+    public void SuggestName_keeps_the_part_of_a_title_worth_reading(string? title, string expected) =>
+        Assert.Equal(expected, ProfilePage.SuggestName(title));
 }

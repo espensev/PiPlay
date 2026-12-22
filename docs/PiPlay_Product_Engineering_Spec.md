@@ -17,7 +17,7 @@ See [architecture decisions](DECISIONS.md), [theme values](Theme_Preset_Differen
 
 ## 5. Visual and interaction identity
 
-- Source controls cover navigation, URL/search, profiles, Save as profile, Pin, Auto, Settings, Pop out video and Show Popout.
+- Source controls cover navigation, URL/search, the profile button and its panel, the Save as profile star, Pin, Auto, Settings, Pop out video and Show Popout.
 - The Popout strip offers move, the video title, Save as profile, Settings, view, Fade, Pin, Expand/Restore and Close. The title trims with an ellipsis and hovering the drag area shows all of it. To keep the title at least `200 DIP` wide, Save and Settings go first, then Fade; view, Pin, Expand and Close always stay.
 - Focused view shows the video title and Save as profile, Settings, Standard view, Pin, Expand/Restore and Close. Play, seek, volume, captions and next are YouTube's own controls.
 - Apply the dark theme to popups, menus, dropdowns, item containers and tooltips.
@@ -128,7 +128,7 @@ Capture the Source state and target. For a video, require acknowledged mute and 
 
 ### 13.3 Source Placeholder
 
-Hide the WebView, disable Source navigation and URL commands, and update the title as tracks advance. Keep profile switching, **Save as profile**, Auto-off, **Show Popout** and **Bring video back** available. Prompt for return before opening a browse-only profile.
+Hide the WebView, disable Source navigation and URL commands, and update the title as tracks advance. Keep the profile panel, **Save as profile**, Auto-off, **Show Popout** and **Bring video back** available. Prompt for return before opening a browse-only profile.
 
 ### 13.4 Race gate
 
@@ -184,10 +184,15 @@ Expand the Popout to exactly its monitor, including the taskbar, without a windo
 
 ## 17. Profiles and appearance ownership
 
-- Store name, URL and optional presentation, accent, Popout Pin and placement. Matching profile overrides win. Unset values inherit. When retargeting an open Popout, move it only for a profile's own saved placement.
+- Store name, URL and optional presentation, accent, Popout Pin and placement. Matching profile overrides win. Unset values inherit.
+- A Popout belongs to the profile it was opened for: the matching active profile at launch, the profile opened into it, or the one saved from it. A rename keeps that; **No profile** changes nothing. When the Popout closes or changes hands, each value goes back to where it came from: what the default window or Pin supplied returns to them, and a place a profile supplied returns to that profile while it has its own window. Editing, deleting or saving over the profile meanwhile never turns its values into the defaults. The Popout's Pin button never changes a profile's Pin. (`ProfileServiceTests`, `PopoutWindowOwnerTests`.)
+- Opening a profile in an open Popout resolves Pin and place as a launch does. The Popout moves only to a profile's own window, or from one back to the default window.
+- The profile button names the active profile and opens a panel: one row per profile, then **No profile**. One highlight follows the arrow keys, Home, End, typed letters and the pointer, and moving it opens nothing. Enter or a click opens the row, also the active one. F2 or the pencil edits without opening. Escape closes. A UI Automation selection opens nothing. (`ProfilePanelTests`, `ProfileHeaderTests`.)
+- The star follows the open page (the Popout's when open) through in-page navigation. A saved page fills it and it edits that profile; another savable page saves; anything else disables it with a reason. The Popout's Save button does the same.
 - Apply the active profile's accent. Navigate Source to its edited address when no Popout is open. Deselect the profile to restore global settings.
-- Give new quick-saved profiles a distinct curated accent. Capture Pin and bounds from an open Popout. Without one, leave both unset on creation and preserve both on overwrite.
-- Validate URLs, tolerate broken values and confirm duplicate names before replacing. Disable **Save as profile** with a reason unless the current page (the Popout's when open) is a savable video, playlist or channel. (`ProfileServiceTests`, `ProfileAccentServiceTests`.)
+- **Save as profile** suggests a short name and a distinct curated accent. With an open Popout, **Remember this Popout's window and pin** (checked) stores both; unchecked or without one, a new profile leaves both unset and a replaced one keeps its own. Replacing keeps the old view, and the old color unless one was picked. **Update instead**, offered when the active profile holds another page, changes only its page. (`ProfileDialogsTests`, `ProfileDialogFlowTests`.)
+- **Edit profile** holds name, address, color, and what happens on pop out: View, Pin and Window, each naming its global default. A window of its own starts from the stored place, else the open Popout, else the default window. **Delete...** asks first. The accent previews only while editing the active profile.
+- Validate URLs, tolerate broken values and confirm duplicate names before replacing. Only a video, playlist or channel is savable. (`ProfileServiceTests`, `ProfileAccentServiceTests`.)
 
 ## 18. Logging
 
@@ -223,7 +228,7 @@ Run the [local gate](../README.md#local-gate). `ReleaseScriptPolicyTests` exerci
 
 ### 22.2 Deployed UI smoke
 
-Use `scripts/Test-UiSmoke.ps1` on the deployed executable with an interactive desktop and WebView2. It isolates data, foregrounds the HWND, rejects blank/uniform per-monitor-DPI captures and checks `PopOutButton`, `UrlBox`, `CloseButton`, `ProfilesCombo` and `SettingsButton`.
+Use `scripts/Test-UiSmoke.ps1` on the deployed executable with an interactive desktop and WebView2. It isolates data, foregrounds the HWND, rejects blank/uniform per-monitor-DPI captures and checks `PopOutButton`, `UrlBox`, `CloseButton`, `ProfilesButton` and `SettingsButton`.
 
 ### 22.3 End-user acceptance
 

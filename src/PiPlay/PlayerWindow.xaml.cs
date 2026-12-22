@@ -110,6 +110,8 @@ public partial class PlayerWindow : Window
     internal event EventHandler? ViewOrPinChanged;
     internal PopoutPresentation Presentation => _presentation;
     internal event Action<string?>? StageTitleChanged;
+    /// <summary>The page changed: YouTube moved within it, or the Popout was given another target.</summary>
+    internal event EventHandler? AddressChanged;
     private YouTubeTarget? _profilePlaylist;
     private Task? _focusedBridgeSetup;
 
@@ -460,6 +462,7 @@ public partial class PlayerWindow : Window
 
         Log.Info($"Popout retarget: {Log.RedactUrl(_currentUrl)}");
         Player.CoreWebView2?.Navigate(_currentUrl);
+        AddressChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>
@@ -472,6 +475,7 @@ public partial class PlayerWindow : Window
         var previousVideo = _returnState.VideoId;
         if (_navCompleted) TrackReturnIdentity(source);
         if (!string.IsNullOrWhiteSpace(source)) _currentUrl = source;
+        AddressChanged?.Invoke(this, EventArgs.Empty);
         if (previousVideo != _returnState.VideoId && Player.CoreWebView2 is { } core)
         {
             // YouTube often updates its address before changing document.title on playlist Next.
