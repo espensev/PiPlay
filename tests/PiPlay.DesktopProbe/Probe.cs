@@ -147,7 +147,7 @@ internal static partial class Program
     {
         var seed = new AppSettings
         {
-            LastUrl = $"https://www.youtube.com/watch?v={Bunny}",
+            LastUrl = $"https://www.youtube.com/watch?v={Bunny}" + (Environment.GetEnvironmentVariable("PROBE_SCENARIO") is "start" ? "&t=60s" : ""),
             Profiles =
             [
                 new Profile { Name = "Bunny", Url = $"https://www.youtube.com/watch?v={Bunny}", AccentColor = "#2DB57F" },

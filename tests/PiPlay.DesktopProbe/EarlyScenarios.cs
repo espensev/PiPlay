@@ -128,6 +128,7 @@ internal static partial class Program
         await Until(() => browser.CoreWebView2 is not null, 15_000);
         await Until(() => Player is { IsLoaded: true } || Dialog() is not null, 12_000);
         Check("Auto pops the last video out at start", Player is not null, $"after {DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - began} ms; dialog: {Dialog()?.Title ?? "none"}");
+        if (Player is not null) Check("at the time that its address names", SecondsIn(Player.CurrentLiveUrl) is >= 60 and < 65, Player.CurrentLiveUrl);
         await Task.Delay(1500); SayLog(await PageLog(browser), began);
         Dialog()?.Close(); if (Player is { } p) { p.Close(); await Until(() => Player is null, 5_000); }
     }
