@@ -13,7 +13,7 @@ Runs the real app in the real browser, on a desktop that is never shown. It clic
 - **No speed, no key and no press on YouTube's own controls on a live page,** because those cannot be asked for in the same turn. The probe refuses a press or a key that would land there. PiPlay's own buttons in the page are the exception.
 - **Never an ad class,** nor any other function or property of the player.
 - **Everything else is offline.** What PiPlay itself does to a page stays as it is: that is what the probe tests.
-- `live-back` is the one scenario that seeks in a live stream, with the same questions asked. It measures how to bring one back.
+- `live-back` and `live-far` are the only scenarios that seek in a live stream, with the same questions asked. They measure how to bring one back.
 
 ## Scenarios on live YouTube
 
@@ -35,6 +35,7 @@ Runs the real app in the real browser, on a desktop that is never shown. It clic
 | `watch` | What YouTube does by itself after a video has begun to play: no change of speed, sound or pause may come, because PiPlay takes one for somebody's pick. And ContentLoading comes before the first frame |
 | `live` | A stream goes out and comes back at the live picture: by the button after two minutes, by the button at once, and by Auto. The clocks of a stream differ by its kind: `live` takes one older than 13 hours in which viewers may go back, `live-locked` one in which they may not, `live-young` a younger one |
 | `live-back` | No checks, but numbers: what a time in the address does to a stream, and six ways to bring one back, side by side. Also `live-back-locked` and `live-back-young` |
+| `live-far` | No checks, but numbers: whether the element and the player reach the live picture from a page that began 11 hours behind it, also from one that stands paused, what the page tells meanwhile, whether the element's end moves while the page is paused and hidden, and where a stream begins that Auto takes before anything has loaded |
 | `ad` | A video that comes back while the Source shows a real ad: the ad is left alone, the position follows it. First with an address without a time, then from 60 seconds; `real-ad` and `real-ad-60` run one of them |
 | `begin` | A position waits while YouTube starts a video on a slowed line, and through an ad if one comes. It only watches, and tells what a press on the bar would have hit |
 | `picked` | Another video is picked and popped out or closed at once, a pause before PiPlay's first look, YouTube Music with its player page closed, and a clip |
@@ -60,7 +61,7 @@ Runs the real app in the real browser, on a desktop that is never shown. It clic
 | `offline-app` | Pages that do not stop their video, start it again, go on giving it another name, or have no player |
 | `offline-popout` | The scenario `popout`, with Space as well |
 
-Most take 20 to 45 seconds; `race`, `position`, `ad` and `picked` up to 120, `begin` and `watch` 200, `view`, `fail` and `hide` two to four minutes, `live`, `live-back` and `offline` up to eight. The exit code is the number of failed checks. Pictures and `log.txt` land in `-Out`.
+Most take 20 to 45 seconds; `race`, `position`, `ad` and `picked` up to 120, `begin` and `watch` 200, `view`, `fail` and `hide` two to four minutes, `live`, `live-back`, `live-far` and `offline` up to eight. The exit code is the number of failed checks. Pictures and `log.txt` land in `-Out`.
 
 A failing check prints the record that led to it: every document, the player's own video, ads, ready state, both clocks, seekable range and speed; every seek, change of speed, play and pause; every real press and key with its target; and what PiPlay still wants to write and has written. `record.txt` holds that record for the whole of every run. Every live run also ends with the ads that were over in it: how long each showed, where the video stood meanwhile and went on, and what PiPlay said then.
 

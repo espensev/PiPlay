@@ -7,7 +7,7 @@
   Uses the Default channel with a fresh data folder under -Out. See README.md.
 #>
 param(
-    [ValidateSet('profiles', 'panel', 'popout', 'shorts', 'settings', 'controls', 'window', 'race', 'start', 'position', 'watch', 'live', 'live-locked', 'live-young', 'live-back', 'live-back-locked', 'live-back-young', 'ad', 'begin', 'real-ad', 'real-ad-60', 'picked', 'changed', 'emptied', 'small', 'hide', 'fail', 'view', 'locked-continue', 'locked-retry', 'locked-cancel', 'offline', 'offline-presses', 'offline-jumps', 'offline-speeds', 'offline-loads', 'offline-pauses', 'offline-ads', 'offline-moves', 'offline-streams', 'offline-app', 'offline-popout')] [string] $Scenario = 'popout',
+    [ValidateSet('profiles', 'panel', 'popout', 'shorts', 'settings', 'controls', 'window', 'race', 'start', 'position', 'watch', 'live', 'live-locked', 'live-young', 'live-back', 'live-back-locked', 'live-back-young', 'live-far', 'ad', 'begin', 'real-ad', 'real-ad-60', 'picked', 'changed', 'emptied', 'small', 'hide', 'fail', 'view', 'locked-continue', 'locked-retry', 'locked-cancel', 'offline', 'offline-presses', 'offline-jumps', 'offline-speeds', 'offline-loads', 'offline-pauses', 'offline-ads', 'offline-moves', 'offline-streams', 'offline-app', 'offline-popout')] [string] $Scenario = 'popout',
     [string] $Out = (Join-Path ([IO.Path]::GetTempPath()) 'PiPlayDesktopProbe')
 )
 $ErrorActionPreference = 'Stop'

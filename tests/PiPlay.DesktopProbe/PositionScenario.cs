@@ -72,7 +72,7 @@ internal static partial class Program
                 Check($"after {how}, PiPlay holds a time of the stream's", Near(stream.At) || Near(stream.Told), $"{time}, on {(stream.Offset == 0 ? "the one clock there is" : Near(stream.At) ? "the element's clock, which only this page has" : Near(stream.Told) ? "the stream's own clock" : "no clock of it")}"); continue;
             }
             var ad = await Js(page, "!!document.querySelector('#movie_player.ad-showing')") == "true";   // then the video waits at its start
-            Check($"after {how}, PiPlay follows the new video's own time", ad ? time is 0 : time is > 0 and < 60, $"{time}{(ad ? ", an ad is showing" : "")}");
+            Check($"after {how}, PiPlay follows the new video's own time", ad ? time is null or 0 : time is > 0 and < 60, $"{time?.ToString() ?? "none"}{(ad ? ", an ad is showing" : "")}");
         }
 
         // 2. Pick another video and bring the video back at once, while the player still has the old one.

@@ -42,6 +42,12 @@ internal static partial class Program
         public bool? MaySeek => Flag("allowSeeking");
         public bool? AtHead => Flag("isAtLiveHead");
         public double? Offset => P("offset");
+        /// <summary>The live picture and the start of the twelve hours before it, on the player's clock, and how far its data reaches.</summary>
+        public double? Head => P("seekableEnd");
+        public double? Start => P("seekableStart");
+        public double? Loaded => P("loaded");
+        /// <summary>Where the element ends.</summary>
+        public double? End => N("to");
         /// <summary>Whether YouTube's own button says that this is the live picture.</summary>
         public bool Badge => X.GetProperty("badge").GetString()?.Contains("is-livehead") == true;
         bool? Flag(string name) => X.GetProperty("progress") is { ValueKind: JsonValueKind.Object } p && p.TryGetProperty(name, out var h) && h.ValueKind is JsonValueKind.True or JsonValueKind.False ? h.GetBoolean() : null;
@@ -91,13 +97,15 @@ internal static partial class Program
         // The likely ones first. A young stream is one that began today: such channels start anew every day.
         string[] pages = Wanted.EndsWith("-young") ? ["watch?v=piM3nXaePxE", "@SkyNews/live", "@LiveNOWfox/live", "@ABCNews/live", "@NBCNews/live", "@CBSNews/live", "@GBNewsOnline/live", "@FRANCE24/live", "@euronews/live", "@WION/live", "@BloombergTelevision/live"]
             : Wanted.EndsWith("-locked") ? ["@NASA/live", "watch?v=2zKW4oyYVZM", "@DWNews/live"] : ["@aljazeeraenglish/live", "@DWNews/live", "watch?v=DPBh1fYecnc", "@LofiGirl/live", "watch?v=4xDzrJKXOOY", "@SkyNews/live"];
-        foreach (var page in pages)
-        {
-            v.CoreWebView2.Navigate("https://www.youtube.com/" + page); await Task.Delay(1500); Stream? s = null; for (var end = Ms + 10_000; Ms < end && s is not { Live: true, Told: > 1000 }; await Task.Delay(100)) s = await LiveNow(v);
-            if (s is { Live: true } && fits(s)) s = await LivePlays(v, s.Ad ? 200_000 : 10_000) ?? s;
-            Say($"     {page}: {(s is { Live: true } ? $"runs now, {s.Id}, {s.Told / 3600:0.0} h old, {(s.Ad ? "an ad shows" : $"viewers may seek: {s.MaySeek}, offset {s.Offset:0}")}" : "no live stream now")}"); if (s is { Live: true, Ad: false, Id: { } id } && fits(s)) return id;
-        }
+        foreach (var page in pages) if (await StreamAt(v, page, fits, 200_000) is { } id) return id;
         return null;
+    }
+    /// <param name="patience">For an ad before the stream.</param>
+    static async Task<string?> StreamAt(WebView2 v, string page, Func<Stream, bool> fits, int patience)
+    {
+        v.CoreWebView2.Navigate("https://www.youtube.com/" + page); await Task.Delay(1500); Stream? s = null; for (var end = Ms + 10_000; Ms < end && s is not { Live: true, Told: > 1000 }; await Task.Delay(100)) s = await LiveNow(v);
+        if (s is { Live: true } && fits(s)) s = await LivePlays(v, s.Ad ? patience : 10_000) ?? s;
+        Say($"     {page}: {(s is { Live: true } ? $"runs now, {s.Id}, {s.Told / 3600:0.0} h old, {(s.Ad ? "an ad shows" : $"viewers may seek: {s.MaySeek}, offset {s.Offset:0}")}" : "no live stream now")}"); return s is { Live: true, Ad: false, Id: { } id } && fits(s) ? id : null;
     }
 
     /// <summary>
