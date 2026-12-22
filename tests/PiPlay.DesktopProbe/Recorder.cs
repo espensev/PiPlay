@@ -90,8 +90,12 @@ internal static partial class Program
             s_seen.Add(new(x[1].GetInt64(), $"{page} {s_documents.GetValueOrDefault(page)}", what, x[3].GetString()!, x[4].ValueKind == JsonValueKind.Array ? new(x[4][0].GetBoolean(), x[4][1].GetBoolean()) : null));
         };
         core.NavigationStarting += (_, e) => Note($"{page}: goes to {e.Uri}{(e.IsUserInitiated ? ", as if somebody had pressed" : "")}"); core.ContentLoading += (_, _) => Note($"{page}: ContentLoading"); core.NavigationCompleted += (_, e) => Note($"{page}: the page has loaded{(e.IsSuccess ? "" : ", in vain")}");
-        _ = core.AddScriptToExecuteOnDocumentCreatedAsync(Recorder.Replace("FOUND", Found));
+        _ = Listen(core, page);
     }
+
+    static readonly Dictionary<string, string> s_recorders = [];
+    /// <summary>Puts the recorder into every page that this window opens from now on.</summary>
+    static async Task Listen(CoreWebView2 core, string page) => s_recorders[page] = await core.AddScriptToExecuteOnDocumentCreatedAsync(Recorder.Replace("FOUND", Found));
 
     /// <summary>When PiPlay wrote a returned time, and from where to where.</summary>
     static readonly List<(long At, string What)> s_timeWrites = [];
@@ -122,12 +126,13 @@ internal static partial class Program
         if (all.Any()) Say($"     speeds of the element and, by its own word, of the player: {string.Join(", ", all.OrderByDescending(g => g.Count()).Select(g => $"{g.Key.Element} and {g.Key.Player} ({g.Count()} lines)"))}");
     }
 
-    /// <summary>Every ad that ended: where the video stood during it and went on after it, and what PiPlay said then.</summary>
+    /// <summary>Every ad that ended: where the video stood during it and went on after it, and what PiPlay said then. YouTube also ends one when its page is left, which tells little.</summary>
     static void SayAds()
     {
         foreach (var x in s_seen.Where(x => x.What.StartsWith("an ad is over")).OrderBy(x => x.At).ToList())
         {
-            Say($"     {x.Page}, {(x.State.Contains(" LIVE") ? "a live stream" : "a video")}: {x.What}");
+            var left = s_seen.Any(y => y.Page == x.Page && y.What == "the page is left" && y.At - x.At is >= 0 and < 500);
+            Say($"     {x.Page}, {(x.State.Contains(" LIVE") ? "a live stream" : "a video")}: {x.What}{(left ? "   [only because its page was being left]" : "")}"); if (left) continue;
             foreach (var y in s_seen.Where(y => y.At > x.At - 100 && y.At <= x.At + 2100 && (y.Page == x.Page && y != x || x.Page.StartsWith("Source") && y.Page == "-")).OrderBy(y => y.At).Take(24)) Say($"     {y.At - x.At,6} ms  {y.What,-34} {y.State}");
             foreach (var l in ReadShared(PiPlay.Services.AppPaths.LogFile)) if (l.Length > 23 && DateTime.TryParse(l[..23], System.Globalization.CultureInfo.InvariantCulture, out var at) && new DateTimeOffset(at).ToUnixTimeMilliseconds() - x.At is >= -100 and <= 2100 and var ms) Say($"     {ms,6} ms  PiPlay's log: {l[24..]}");
         }

@@ -21,7 +21,7 @@ internal static partial class Program
         clearInterval(window.__jumpTimer); const from = performance.now(), before = look(), T = {{to}}; if (!Number.isFinite(T)) throw new Error('no place to go to'); {{act}}
         const log = [look()]; window.__jump = { T, before, log }; window.__jumpTimer = setInterval(() => { if (log.length < 250) log.push(look()); }, 100); return T;
         """;
-    const string ByPlayer = "p.seekTo(T, true);", ByElement = "v.currentTime += T - p.getCurrentTime();", Live20 = "before.head - 20", Live3h = "before.head - 10800";
+    const string ByPlayer = "p.seekTo(T, true);", ByElement = "v.currentTime += T - p.getCurrentTime();", Live20 = "before.head - 20", Live3h = "before.head - Math.min(10800, before.head / 2)";   // half its age for a stream that began less than six hours ago
 
     static async Task SayJump(WebView2 page, string what)
     {
@@ -37,6 +37,15 @@ internal static partial class Program
         Say(FormattableString.Invariant($"     {what}: the player tells the new place {(told < 0 ? "never" : $"after {N(x[told], "ms")} ms")}{(lost < 0 ? "" : $", ANOTHER ONE after {N(x[lost], "ms")} ms")}; {(plays < 0 ? "it does not play there" : $"it plays after {N(x[plays], "ms")} ms, {N(x[plays], "told") - target:0.0} s off")}{(ad < 0 ? "; no ad" : $"; AN AD after {N(x[ad], "ms")} ms")}"));
         Say($"         before  {Look(before)}{Behind(before)}");
         var last = ""; for (var i = 0; i < x.Length; i++) { var now = Look(x[i]); if (i < 4 || i <= Math.Min(plays, 60) || i == plays + 1 || i is 50 or 100 or 150 or 240) { if (now != last) Say($"     {N(x[i], "ms"),6} ms  {now}{Behind(x[i])}"); last = now; } }
+    }
+
+    /// <summary>Opens the plain address of a stream and reads the page once, five seconds later, by one script. Where has YouTube begun it?</summary>
+    static async Task<string> Begins(WebView2 page, string id, string? before)
+    {
+        if (before is not null) { page.CoreWebView2.Navigate(before); await Task.Delay(1500); } page.CoreWebView2.Navigate($"https://www.youtube.com/watch?v={id}"); await Task.Delay(5000);
+        using var all = JsonDocument.Parse(JsonSerializer.Deserialize<string>(await Js(page, $"JSON.stringify([{LiveLook}, document.hidden, innerWidth, innerHeight, document.referrer, history.length])"))!); var x = all.RootElement;
+        if (x[0].GetString() is not { } raw) return "there is no player"; var s = new Stream(JsonDocument.Parse(raw).RootElement.Clone()); File.AppendAllText(Path.Combine(s_out, "raw.txt"), $"begins: {raw}{Environment.NewLine}");
+        return FormattableString.Invariant($"{(s.Ad ? "an ad shows, so nobody can tell" : s.Behind > 600 ? "AT THE START" : "at the live picture")}   [{s.Behind:0} s behind live, element {s.At:0.0} of {s.End:0.0}; hidden {x[1]}, {x[2]} x {x[3]}, {(before is null ? "a new browser" : "after another page of YouTube's")}, referrer \"{x[4].GetString()}\", {x[5]} in its history]");
     }
 
     static async Task LiveFarScenario()
@@ -56,12 +65,40 @@ internal static partial class Program
             return lines;
         }
 
-        foreach (var channel in new[] { "@DWNews/live", "watch?v=4xDzrJKXOOY", "@aljazeeraenglish/live" })
+        // One stream that began today and one older than 13 hours, whose element has a clock of its own.
+        foreach (var channel in new[] { "@SkyNews/live", "@DWNews/live", "@aljazeeraenglish/live" }) if (streams.Count < 2 && await StreamAt(browser, channel, s => s.Ad || s is { MaySeek: true, Told: > 4500 }, 40_000) is { } found) streams.Add(found);
+        if (streams.Count == 0) { NotTested("a live stream in which viewers may go back: none was found"); return; }
+
+        // Where does YouTube begin a stream at its plain address: at the live picture, or at the first second that it still has? In the main window with and without the
+        // recorder, in bare browsers of the same environment, and in the main window with Auto on, where PiPlay stops the video at once. The probe only watches.
+        var first = streams[0]; Case("where a stream begins at its plain address"); var large = new Size(browser.ActualWidth, browser.ActualHeight); var used = await OwnPage(size: large);
+        string Marks(long from)
         {
-            if (streams.Count == 2) break; if (await StreamAt(browser, channel, RightKind, 40_000) is not { } id || await LiveNow(browser) is not { Head: { } head }) continue;
-            streams.Add(id); var url = $"https://www.youtube.com/watch?v={id}"; var old = $"{url}&t={(long)head - far}s"; core.Navigate(history); Case($"{channel}: pages that began 11 hours behind");
-            if (streams.Count == 1) { still.Add(StandsStill(id, url, "a page at the live picture")); still.Add(StandsStill(id, old, "a page that began 11 hours behind")); }
-            (string What, string To, string Act)[] ways = [("the player, to 20 s behind live", Live20, ByPlayer), ("the player, to 3 h behind live", Live3h, ByPlayer), ("the element, to 20 s behind live", Live20, ByElement), ("the element, to 3 h behind live", Live3h, ByElement)];
+            var mine = s_seen.Where(x => x.At >= from && x.Page.StartsWith("Source") && x.State.StartsWith(first)).OrderBy(x => x.At).ToList(); var play = mine.FirstOrDefault(x => x.What == "play"); var pause = mine.FirstOrDefault(x => x.What == "pause");
+            string In(Seen? x, string pattern) => System.Text.RegularExpressions.Regex.Match(x?.State ?? "", pattern).Groups[1].Value;
+            return $"at its first play() the player told {In(play, @"told=(\S+)")}{(pause is null || play is null ? "" : $", paused {pause.At - play.At} ms later at ready {In(pause, @"ready (\d)")}")}";
+        }
+        for (var i = 1; i <= 3; i++)
+        {
+            var from = Ms; Say($"     {i} a, the main window with the recorder:     {await Begins(browser, first, history)}; {Marks(from)}");
+            core.RemoveScriptToExecuteOnDocumentCreated(s_recorders["Source"]); Say($"     {i} b, the main window without the recorder:  {await Begins(browser, first, history)}"); await Listen(core, "Source");
+            Say($"     {i} c, a bare browser as large as that one:   {await Begins(used, first, history)}");
+            foreach (var (name, size) in new[] { ("d, a new bare browser, as large:            ", large), ("e, a new bare browser, as small as a Popout: ", new Size(640, 360)) }) { var bare = await OwnPage(size: size); Say($"     {i} {name} {await Begins(bare, first, null)}"); Window.GetWindow(bare)!.Close(); bare.Dispose(); }
+        }
+        used.CoreWebView2.Navigate("about:blank");
+        for (var i = 1; i <= 3; i++)
+        {
+            await SetAuto(false); core.Navigate(history); await Task.Delay(1500); await SetAuto(true); var from = Ms; core.Navigate($"https://www.youtube.com/watch?v={first}"); await Until(() => Player is { IsLoaded: true }, 20_000); await Mute(); await Task.Delay(2500); var s = await LiveNow(browser);
+            Say(FormattableString.Invariant($"     {i} f, the main window with Auto on:           {(s is null or { Ad: true } ? "nobody can tell" : s.Behind > 600 ? "AT THE START" : "at the live picture")}   [{s?.Behind:0} s behind live, element {s?.At:0.0} of {s?.End:0.0}]; {Marks(from)}")); await Closed();
+        }
+        await SetAuto(false);
+
+        foreach (var id in streams)
+        {
+            var url = $"https://www.youtube.com/watch?v={id}"; core.Navigate(url); if (await LivePlays(browser, 60_000) is not { Head: { } head }) { NotTested($"long jumps in {id}", "it did not play"); continue; }
+            var old = $"{url}&t={Math.Max(1, (long)head - far)}s"; core.Navigate(history); Case(FormattableString.Invariant($"{id}: pages that began {Math.Min(far, head - 1) / 3600:0.0} hours behind"));
+            if (still.Count == 0) { still.Add(StandsStill(id, url, "a page at the live picture")); still.Add(StandsStill(id, old, "a page that began far behind")); }
+            (string What, string To, string Act)[] ways = [("the player, to 20 s behind live", Live20, ByPlayer), ("the player, far back", Live3h, ByPlayer), ("the element, to 20 s behind live", Live20, ByElement), ("the element, far back", Live3h, ByElement)];
             async Task Moves(int i) { if (await Plays(pages[i], old, ways[i].What) is { } page && await Send(page, id, ways[i].What, Jump(ways[i].To, ways[i].Act), 5_000, stream: true) is not null) await Task.Delay(15_500); }
             async Task Paused(int i, bool playsFirst)
             {
@@ -84,16 +121,6 @@ internal static partial class Program
         }));
         foreach (var page in pages) page.CoreWebView2.Navigate("about:blank");
 
-        // Auto takes a stream as soon as it is told to play. PiPlay pauses it then, sometimes before anything has loaded. The probe only watches.
-        if (streams.Count > 0) for (int i = 1, early = 0; i <= 8 && early < 3 && Ms - s_seen[0].At < 400_000; i++)
-        {
-            var id = streams[0]; Case($"Auto takes the stream, round {i}"); await SetAuto(false); core.Navigate(history); await Task.Delay(1200); await SetAuto(true); var from = Ms; core.Navigate($"https://www.youtube.com/watch?v={id}");
-            if (!await Until(() => Player is { IsLoaded: true }, 20_000)) { NotTested("Auto did not take it", WhyNoPopout()); continue; } await Mute(); await Task.Delay(2500);
-            var mine = s_seen.Where(x => x.At >= from && x.Page.StartsWith("Source") && x.State.StartsWith(id)).ToList(); var play = mine.FirstOrDefault(x => x.What == "play"); var pause = mine.FirstOrDefault(x => x.What == "pause"); var s = await LiveNow(browser);
-            var ready = pause is null ? "" : System.Text.RegularExpressions.Regex.Match(pause.State, @"ready (\d)").Groups[1].Value; if (ready == "0") early++;
-            Say(FormattableString.Invariant($"     {(pause is null || play is null ? "it was not paused" : $"PiPlay paused it {pause.At - play.At} ms after play(), at ready {ready}{(pause.State.Contains(" AD") ? ", in an ad" : "")}")}; it stands at element {s?.At:0.0} of {s?.End:0.0}, {s?.Behind:0} s behind live")); await Closed();
-        }
-        await SetAuto(false);
         foreach (var page in await Task.WhenAll(still)) { Say("     " + page[0]); foreach (var line in page.Skip(1)) Say("       " + line); }
     }
 }

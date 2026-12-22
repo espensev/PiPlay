@@ -34,7 +34,8 @@ internal static partial class Program
         public bool Live => X.GetProperty("live").GetBoolean();
         public bool Ad => X.GetProperty("ad").GetBoolean();
         public bool Paused => X.GetProperty("paused").GetBoolean();
-        public bool Plays => !Ad && !Paused && !X.GetProperty("seeking").GetBoolean() && N("ready") > 2 && N("played") > 0;
+        public bool HasPlayed => N("played") > 0;
+        public bool Plays => !Ad && !Paused && !X.GetProperty("seeking").GetBoolean() && N("ready") > 2 && HasPlayed;
         public double? At => N("at");
         public double? Told => N("told");
         /// <summary>Seconds between now and the moment at which YouTube took in what shows.</summary>
@@ -62,9 +63,9 @@ internal static partial class Program
     static async Task<Stream?> LivePlays(WebView2 v, int ms) { for (var end = Environment.TickCount64 + ms; Environment.TickCount64 < end; await Task.Delay(100)) if (await LiveNow(v) is { Plays: true } s) return s; return null; }
 
     /// <summary>A page beside the app's own two, in a window of its own on this same hidden desktop.</summary>
-    static async Task<WebView2> OwnPage(int place = -1)
+    static async Task<WebView2> OwnPage(int place = -1, Size? size = null)
     {
-        var v = new WebView2(); var w = new Window { Title = "own page", Left = 1000, Top = 500, Width = 900, Height = 560, ShowActivated = false, Content = v };
+        var v = new WebView2(); var w = new Window { Title = "own page", Left = 1000, Top = 500, Width = 900, Height = 560, ShowActivated = false, Content = v }; if (size is { } s) { (v.Width, v.Height) = (s.Width, s.Height); (w.Left, w.Top, w.SizeToContent) = (60, 60, SizeToContent.WidthAndHeight); }
         if (place >= 0) (w.Left, w.Top, w.Width, w.Height) = (place % 4 * 500, place / 4 * 340, 500, 340); w.Show();
         await v.EnsureCoreWebView2Async(App.SharedWebViewEnvironment.Environment); v.CoreWebView2.IsMuted = true; return v;
     }
@@ -133,7 +134,9 @@ internal static partial class Program
             await Mute(); var p = Player!; var page = PageOf(p); var address = p.CurrentLiveUrl;
             if (await LivePlays(page, Left(200_000)) is null) { NotTested($"{how}: the Popout did not play", await LiveNow(page)); await Closed(); return; }
             await Task.Delay(8000); var there = (await SayLive("the Popout after 8 s", page))!; var at = Ms; var ad = s_ads.Where(a => a.At > seen && a.Page.StartsWith("Popout")).Sum(a => a.Seconds); var off = there.Told - before?.Told - ((at - seen) / 1000.0 - ad);
-            Check($"{how}: the Popout goes on where the main window was", off is > -15 and < 15, FormattableString.Invariant($"{off:0.0} s off{(before?.Ad == true ? ", with an ad in the main window" : "")}{(ad > 0 ? $", after an ad of {ad:0} s" : "")}; {there.Behind:0} s behind the live picture, the main window {before?.Behind:0}; {address}"));
+            // Auto can take a stream before it has begun. Its page tells no place then, and a stream begins at the live picture.
+            if (before is not { HasPlayed: true, Told: > 1000 }) Check($"{how}: the main window had not begun, and the Popout shows the live picture", there.AtHead == true || there.Behind < 40, FormattableString.Invariant($"{there.Behind:0} s behind it; {address}"));
+            else Check($"{how}: the Popout goes on where the main window was", off is > -15 and < 15, FormattableString.Invariant($"{off:0.0} s off{(before?.Ad == true ? ", with an ad in the main window" : "")}{(ad > 0 ? $", after an ad of {ad:0} s" : "")}; {there.Behind:0} s behind the live picture, the main window {before?.Behind:0}; {address}"));
             Say($"     PiPlay holds {p.ReturnSecondsForTests?.ToString() ?? "no time"}"); s_timeWrites.Clear(); await Click(popOut); await Until(() => Player is null, 10_000); var closed = Ms; var plays = await LivePlays(browser, Left(200_000)) is not null; var began = Ms;
             Say($"     PiPlay returned {s_main.LastRestoreForTests}, {s_main.LastReturnActionForTests}"); await Task.Delay(3000); var back = (await SayLive("the main window after the return", browser))!; SayAppLog(); SayRecord(closed - 500, 25);
             if (!plays || back.Ad) { NotTested($"{how}: the main window goes on where the Popout was", $"it does not play, or an ad shows: {back}"); return; }
@@ -145,7 +148,8 @@ internal static partial class Program
         var wait = Wanted.EndsWith("-young") ? 30 : 120;   // seconds; a young stream has only one clock
         await Fresh(); await Until(() => Ms - opened > wait * 1000, 120_000); await OutAndBack($"by the button, from a main window that has been open for {wait} s");
         await Fresh(); await OutAndBack("by the button, from a page that has just begun to play");
-        core.Navigate("https://www.youtube.com/feed/history"); await Task.Delay(1500); await SetAuto(true); core.Navigate(url); await OutAndBack("by Auto", byAuto: true);
+        // Auto looks four times a second. Whether it takes the stream before or after that one has begun is chance.
+        for (var i = 1; i <= 3 && (i == 1 || Left(60_000) == 60_000); i++) { await SetAuto(false); core.Navigate("https://www.youtube.com/feed/history"); await Task.Delay(1500); await SetAuto(true); core.Navigate(url); await OutAndBack($"by Auto, {i}", byAuto: true); }
         await Task.Delay(5000); SayWhatStreamsSay(mayGoBack: !Wanted.EndsWith("-locked"));
     }
 }

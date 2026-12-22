@@ -64,15 +64,18 @@ internal static partial class Program
         <div id="related"><a href="/watch?v=OFFLINE0002">another video</a></div>
         <div id="transcript" role="button">15:00 a line of the transcript</div><a id="chapter" href="CHAPTER">12:34 a chapter</a><div id="more"></div><img src="/offline/last?ROUND" alt="">
         <script>
-        // ms until the player has its video, until data comes from a wanted place, and until the player follows a new address; and what differs from an ordinary page
-        const plan = Object.assign({ opens: 30, buffer: 60, follows: 300, ad: false, adAtLook: false, player: true, deaf: false, stubborn: 0, name: null, live: null }, PLAN);
+        // ms until the player has its video, for which that one plays before its first data comes, until data comes from a wanted place, and until the player follows a new address; and what differs from an ordinary page
+        const plan = Object.assign({ opens: 30, empty: 0, buffer: 60, follows: 300, ad: false, adAtLook: false, player: true, deaf: false, stubborn: 0, name: null, live: null }, PLAN);
         // A live stream, as measured (seconds): how old it is, whether viewers may go back 12 hours, and how long this page has been open. All pages share the
         // stream's own clock, which the player tells and `t` in an address means. Past 13 hours of age the element has another one: 46,800 at the head when a page opens.
-        const live = plan.live && Object.assign({ age: 8840000, dvr: true, open: 0 }, plan.live), head = () => live.age + (Date.now() - EPOCH) / 1000, offset = live ? Math.max(0, head() - live.open - 46800) : 0;
-        const $ = s => document.querySelector(s), P = $('#movie_player'), V = P.querySelector('video'), proto = HTMLMediaElement.prototype, length = live ? head() - offset + 3600 : 1200;
+        // YouTube begins some pages at the first second that viewers may go back to (`first`), without a word in the address.
+        const live = plan.live && Object.assign({ age: 8840000, dvr: true, open: 0, first: false }, plan.live), head = () => live.age + (Date.now() - EPOCH) / 1000, offset = live ? Math.max(0, head() - live.open - 46800) : 0;
+        const $ = s => document.querySelector(s), P = $('#movie_player'), V = P.querySelector('video'), proto = HTMLMediaElement.prototype;
+        // The element of a stream ends one hour past the furthest place to which its page has gone. The browser cuts a longer jump there.
+        let length = live ? 0 : 1200, grows = () => { }; const reaches = s => { if (live) length = Math.max(length, s + 3600); grows(); };
         const T = Object.getOwnPropertyDescriptor(proto, 'currentTime'), R = Object.getOwnPropertyDescriptor(proto, 'playbackRate');
-        const startOf = q => { const t = parseFloat(q.get('t') || q.get('start')) || 0; return !live ? t : (t && live.dvr ? Math.min(head(), Math.max(t, head() - 43200)) : head()) - offset; }, here = () => new URLSearchParams(location.search);
-        let video = here().get('v'), own = startOf(here()), ad = false, volume = 50, silenced = 0;
+        const startOf = q => { const t = parseFloat(q.get('t') || q.get('start')) || 0; return !live ? t : (live.dvr && (t || live.first) ? Math.min(head(), Math.max(t, head() - 43200, 0)) : head()) - offset; }, here = () => new URLSearchParams(location.search);
+        let video = here().get('v'), own = startOf(here()), ad = false, volume = 50, silenced = 0, rate = 1;
         const el = () => T.get.call(V), played = () => V.played.length > 0, play = () => proto.play.call(V).catch(() => { }), pause = () => proto.pause.call(V);
 
         // --- PiPlay. The page itself uses the setters above, so whoever comes here is PiPlay. A test can act right after its look or its write.
@@ -82,10 +85,11 @@ internal static partial class Program
         Object.defineProperty(V, 'currentTime', { get: el, set(x) { writes('time', x, T.set); } });
         Object.defineProperty(V, 'playbackRate', { get: () => R.get.call(V), set(x) { writes('speed', x, R.set); } });
         V.closest = s => { then('onLook'); return Element.prototype.closest.call(V, s); };   // only PiPlay asks the video for its player
-        V.pause = () => { if (ad) sim.adPauses++; silenced ||= performance.now(); if (performance.now() - silenced >= sim.stubborn) pause(); };
+        V.pause = () => { if (ad) sim.adPauses++; silenced ||= performance.now(); if (performance.now() - silenced < sim.stubborn) return; pause(); };
 
-        P.getVideoData = () => ({ video_id: sim.name || video, isLive: !!live, title: 'OFFLINE' }); P.getCurrentTime = () => told() + offset; P.getDuration = () => length + offset; P.getPlaybackRate = () => R.get.call(V);
-        P.seekTo = s => seekTo(live ? Math.min(head(), s) - offset : s); P.seekToLiveHead = () => { if (live) seekTo(head() - offset); };
+        P.getVideoData = () => ({ video_id: sim.name || video, isLive: !!live, title: 'OFFLINE' }); P.getCurrentTime = () => told() + offset; P.getDuration = () => length + offset; P.getPlaybackRate = () => rate;   // it knows nothing of a speed that the element got from outside
+        const toHead = () => { if (live) seekTo(head() - offset); }, asked = what => { sim.writes.push(`${what}${ad ? ' DURING AN AD' : ''}`); if (window.__rec) window.__rec(`PiPlay asks the player for the ${what}`); };   // the page itself does not call these two
+        P.seekTo = s => { asked(`time ${s}`); seekTo(live ? Math.min(head(), Math.max(head() - 43200, 0, s)) - offset : s); then('onWrite'); }; P.seekToLiveHead = () => { asked('time of the live picture'); toHead(); then('onWrite'); };
         // While an ad shows, this one tells of the ad, and only this one. A test can let it do so for a moment longer.
         let adsWord = 0; P.getProgressState = () => ad || performance.now() < adsWord ? { current: el(), offset: 0, allowSeeking: false, isAtLiveHead: false, ingestionTime: null, seekableStart: 0, seekableEnd: V.duration }
           : ({ current: told() + offset, offset, allowSeeking: !live || live.dvr, isAtLiveHead: !!live && behind() < 12, ingestionTime: live ? Date.now() / 1000 - 18 - behind() : null, seekableStart: live ? head() - 43200 : 0, seekableEnd: live ? head() : length });
@@ -96,10 +100,10 @@ internal static partial class Program
         // native: it came from the element. given: what the element got. Data is loaded for the wanted place only.
         let A = NaN, B = 0, C = false, native = false, given = NaN, load = () => { };
         const told = () => ad ? own : !isNaN(A) ? A : V.readyState > 0 && el() > 0 ? el() : B || 0;
-        function seekTo(s) { if (C && Math.abs(s - A) <= .005) return; A = B = s; C = true; load(s); apply(); }
+        function seekTo(s) { if (C && Math.abs(s - A) <= .005) return; A = B = s; C = true; reaches(s); load(s); apply(); }
         function apply() {
           if (!C || ad || V.readyState === 0 || isNaN(A) || Math.abs(given - A) < .005) return;
-          if (Math.abs(el() - A) < .005) return ends();
+          if (Math.abs(el() - A) < .005) return ends(); if (V.duration < A) return;   // the element gets there as soon as it reaches that far
           T.set.call(V, A); given = A; native = false;
         }
         function ends() { A = given = NaN; C = native = false; }
@@ -107,13 +111,14 @@ internal static partial class Program
         V.addEventListener('seeked', () => { if (!ad && C) ends(); });
         // A stream in which nobody may go back moves to the live picture by itself when it is played again after more than ten seconds. A seek under way would hang it.
         V.addEventListener('play', () => setTimeout(() => { if (live && !live.dvr && !ad && !C && behind() > 10) seekTo(head() - offset); }, 600));
-        for (const e of ['loadedmetadata', 'progress']) V.addEventListener(e, apply);
+        for (const e of ['loadedmetadata', 'progress', 'durationchange']) V.addEventListener(e, apply);
 
         const frames = n => { const b = new Uint8Array(104 * n); for (let i = 0; i < n; i++) b.set([0xFF, 0xFB, 0x10, 0xC4], i * 104); return b; };   // silent MP3, 26 ms each
         /** The player loads its video and moves it to its start. */
         function opens(playing = true) {
-          const ms = new MediaSource(); let sb, timer = 0; const jobs = [];
-          const next = () => { if (sb && !sb.updating && jobs.length) { const [at, n] = jobs.shift(); sb.timestampOffset = at; sb.appendBuffer(frames(n)); } };
+          const ms = new MediaSource(), from = performance.now() + (playing ? plan.empty : 0); let sb, timer = 0; const jobs = [];
+          grows = () => { if (sb && !sb.updating && ms.readyState === 'open' && ms.duration < length) ms.duration = length; };
+          const next = () => { if (ms.readyState !== 'open') return; grows(); const wait = from - performance.now(); if (wait > 0) return void setTimeout(next, wait); if (sb && !sb.updating && jobs.length) { const [at, n] = jobs.shift(); sb.timestampOffset = at; sb.appendBuffer(frames(n)); } };
           ends(); B = 0; load = s => { clearTimeout(timer); if (live && !live.dvr && head() - offset - s > 60) return; timer = setTimeout(() => { jobs.push([s, 2300]); next(); }, sim.buffer); };
           ms.addEventListener('sourceopen', () => { ms.duration = length; sb = ms.addSourceBuffer('audio/mpeg'); sb.addEventListener('updateend', next); jobs.push([own || .01, 2]); next(); }, { once: true });
           seekTo(own || .01); V.src = URL.createObjectURL(ms); if (playing) play();
@@ -137,7 +142,7 @@ internal static partial class Program
 
         // --- Presses and keys, as YouTube's page and player take them
         const plays = () => { if (V.paused) play(); else pause(); };
-        const speed = r => { r = Math.min(2, Math.max(.25, Math.round(r * 100) / 100)); if (!ad) R.set.call(V, r); };
+        const speed = r => { r = Math.min(2, Math.max(.25, Math.round(r * 100) / 100)); if (!ad) R.set.call(V, rate = r); };
         function hot(e) {
           const c = e.keyCode, by = s => { if (!ad) seekTo(Math.max(0, told() + s)); return true; };
           if (c === 74) return by(-10); if (c === 76) return by(10);
@@ -166,7 +171,7 @@ internal static partial class Program
         P.addEventListener('contextmenu', e => e.preventDefault());   // YouTube has a menu of its own
         $('.ytp-next-button').addEventListener('click', () => opensAnother('OFFLINE0009', 0));
         $('.ytp-play-button').addEventListener('click', plays); $('.ytp-skip-ad-button').addEventListener('click', () => { sim.adEnds(60); play(); });   // a skipped ad gives way to a video that plays
-        $('.ytp-live-badge').hidden = !live; $('.ytp-live-badge').addEventListener('click', () => { if (!ad) P.seekToLiveHead(); });
+        $('.ytp-live-badge').hidden = !live; $('.ytp-live-badge').addEventListener('click', () => { if (!ad) toHead(); });
         $('#transcript').addEventListener('click', () => { if (!ad) seekTo(900); });
         $('#chapter').href = `/watch?v=${video}&t=754s`;
         document.addEventListener('click', e => {
