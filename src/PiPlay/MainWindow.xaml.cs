@@ -48,7 +48,7 @@ public partial class MainWindow : Window
 
     private readonly SettingsService _settingsService = new();
     private AppSettings _settings;
-    private bool _saidNotSaved;
+    private bool _saidNotSaved;   // that this session saves nothing any more
     // Header tier state: the channel tag only exists while a non-default channel is showing, and the
     // currently applied tier decides whether it (and the brand) are visible.
     private bool _channelTitled;
@@ -1541,7 +1541,7 @@ public partial class MainWindow : Window
 
     private void SayNotSaved(Window asker, string why = SettingsService.NotWritten)
     {
-        _saidNotSaved = true;
+        _saidNotSaved = _settings.IsStandIn;
         WarnNotSaved(ReferenceEquals(asker, _player) ? asker : this,   // a Popout can close behind its own dialog
             _settings.IsStandIn ? SettingsService.NotSavedThisSession : why);
     }
@@ -1812,6 +1812,7 @@ public partial class MainWindow : Window
     {
         if (_settingsService.Reset() is not { } fresh) return false;
         _settings = fresh;
+        _saidNotSaved = false;
         ApplyTopmost(false);
         ApplyAuto(false);
         ApplyThemeResources();
