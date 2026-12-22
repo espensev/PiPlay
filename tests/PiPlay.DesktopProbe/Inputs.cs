@@ -29,9 +29,9 @@ internal static partial class Program
         var script = $$"""
             (() => {
               {{Found}}
-              const id = ask(() => p.getVideoData().video_id), live = ask(() => p.getVideoData().isLive);
+              const id = ask(() => p.getVideoData().video_id), live = ask(() => p.getVideoData().isLive), says = ask(() => { const s = p.getPlayerResponse().playabilityStatus; return s.status === 'OK' ? '' : `, and YouTube says ${s.status}: ${s.reason}`; }) || '';
               const why = !v ? 'there is no player' : p.matches('.ad-showing,.ad-interrupting') ? 'an ad shows' : id !== {{JsonSerializer.Serialize(video)}} ? `the player has ${id}`
-                : live !== {{(stream ? "true" : "false")}} ? `live: ${live}` : v.played.length === 0 ? 'nothing of it has played' : null;
+                : live !== {{(stream ? "true" : "false")}} ? `live: ${live}` : v.played.length === 0 ? `nothing of it has played${says}` : null;
               return why ? { why } : { did: String((() => { {{act}} })()) };
             })()
             """;
