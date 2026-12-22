@@ -31,9 +31,9 @@ public static class PopoutTargetResolver
     }
 
     /// <summary>
-    /// Whether the page at this address can have a video to pop out. A channel's live page plays one
-    /// without naming it, and YouTube Music keeps a song playing under any page. <see cref="Resolve"/>
-    /// finds those through the player or the canonical link. A clip's canonical link names the clip.
+    /// Whether the page at this address can have a video to pop out. A channel's live page and a clip
+    /// play one without naming it, and YouTube Music keeps a song playing under any page.
+    /// <see cref="Resolve"/> finds those through the player, or the canonical link.
     /// </summary>
     public static bool HasVideo(string? address)
     {
@@ -46,7 +46,7 @@ public static class PopoutTargetResolver
 
         // A hashtag or a feed can be called "live" too. Those pages list videos and play none.
         return uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)
-            is [not ("hashtag" or "feed"), .., "live"];
+            is [not ("hashtag" or "feed"), .., "live"] or ["clip", _];
     }
 
     /// <summary>

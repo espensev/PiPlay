@@ -15,7 +15,7 @@ The owner retained three presets, three Settings tabs, the accent dial and color
 
 | IDs | Open issue or decision | Evidence |
 |---|---|---|
-| L-1, L-33 | Selecting a playable profile can pop it out with Auto off. After about 2 s without a readable player, only the log explains the fallback to browsing. With a Popout open, Auto can be turned off only. | `MainWindow.WaitForProfileVideoAsync`, `AutoToggle` |
+| L-1, L-33 | Selecting a playable profile can pop it out with Auto off. With a Popout open, Auto can be turned off only. | `MainWindow.OpenProfile`, `AutoToggle` |
 | L-7 | With a curated global accent, new profiles cycle after six distinct colors. | `ProfileAccentService.PickDistinctProfileAccent` |
 | L-8 | Measure in-window hide after the pointer stops. The timer suggests one to two selected delays. | `PlayerWindow.IdleTimer_Tick` |
 | L-10, L-11 | Returning an opacity slider to its preset still stores an override. Idle above active is accepted and clamped. Settings displays 45% for stored values of 10–44%. A change to those floors requires revisiting ADR-0006. | `SettingsWindow.OpacitySlider_ValueChanged`, `WindowOpacityPolicy` |
@@ -27,7 +27,6 @@ The owner retained three presets, three Settings tabs, the accent dial and color
 | L-27, L-31, L-39 | The 1 px divider before Settings was barely visible at 100%. `AccentAmber` has one fixed-color consumer. `DarkButton`, `IconButton`, `CloseIconButton` and `PinToggle` lack pressed states. | `MainWindow.xaml`, `src/PiPlay/Theme/ControlStyles.xaml` |
 | L-30, L-32 | Launch has no in-progress label, the return label disappears at narrow widths, and return failures go to the log. Generic browser initialization failures show the exception message. | `MainWindow.ApplyPopoutActionState`, `Player_OnClosed`, `InitializeBrowserAsync` |
 | L-34, L-36, L-52 | **Cancel** is the default in `AskConfirm`. Verify its initial keyboard focus. The confirm and info boxes keep their buttons inline, while the profile dialogs have a footer. Both files sit at the project root. | `Prompt.cs`, `ProfileDialogs.cs` |
-| L-59 | On a clip, **Pop out video** is off with "Open a video first" while a video plays. The page's address and canonical link name only the clip. | `PopoutTargetResolver.HasVideo` |
 | L-66 | In a page's first moments an attempt to silence the main window can fail. Seen in two probe runs, cause unknown. PiPlay now tries for about a second and logs "attempts to go silent". If that is not enough, the launch still ends in a message box, and Auto skips that video. | `PopoutLaunchPolicy.RequireAcknowledgedSourceSuppressionAsync` |
 
 ## 4. Simplification plan

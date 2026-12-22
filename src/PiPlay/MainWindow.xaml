@@ -92,6 +92,7 @@
   <Grid>
     <Grid.RowDefinitions>
       <RowDefinition Height="52" />
+      <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
 
@@ -248,9 +249,24 @@
       </Grid>
     </Grid>
 
+    <!-- One line about something PiPlay did not do (spec 13.1). It has its own row, because nothing can be
+         drawn over the browser. -->
+    <Border x:Name="SourceNotice" Grid.Row="1" Visibility="Collapsed" Background="{DynamicResource SurfaceBase}"
+            BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1">
+      <DockPanel Margin="14,0,20,0">
+        <!-- A word, not an X: it lies under the window's own. -->
+        <Button x:Name="SourceNoticeCloseButton" DockPanel.Dock="Right" Style="{StaticResource DarkButton}"
+                Height="24" Padding="10,0" Margin="12,0,0,0" FontSize="12"
+                Click="SourceNoticeCloseButton_Click" Content="Dismiss" />
+        <TextBlock x:Name="SourceNoticeText" FontSize="12" Margin="0,8" VerticalAlignment="Center"
+                   TextWrapping="Wrap" Foreground="{DynamicResource TextPrimary}"
+                   AutomationProperties.LiveSetting="Polite" />
+      </DockPanel>
+    </Border>
+
     <!-- Content: browser + overlays. SourceLetterbox blends into AppBackgroundWash behind the
          12 DIP resize band while SourcePlaceholder keeps the derived near-black room tint. -->
-    <Grid x:Name="SourceLetterbox" Grid.Row="1" Background="{DynamicResource AppBackgroundWash}">
+    <Grid x:Name="SourceLetterbox" Grid.Row="2" Background="{DynamicResource AppBackgroundWash}">
       <!-- Resize inset band (spec 16.3): the WebView2 child HWND swallows
            WM_NCHITTEST, so the top-level window must own the edge pixels for the resize subclass
            to see them. Left/right/bottom margin == BorderlessResizeHitTestPolicy.ResizeBorderDip

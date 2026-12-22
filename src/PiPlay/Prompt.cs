@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -160,6 +161,14 @@ internal static class Prompt
         };
         AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Polite);
         return error;
+    }
+
+    /// <summary>Show a live text and have a screen reader read it, which WPF does not do by itself.</summary>
+    internal static void ShowLive(TextBlock line, string text)
+    {
+        line.Text = text;
+        line.Visibility = Visibility.Visible;
+        UIElementAutomationPeer.CreatePeerForElement(line)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     /// <summary>

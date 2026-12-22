@@ -605,24 +605,9 @@ public class SettingsWindowAppearanceTests : IDisposable
         var w = new SettingsWindow(isBrowserReady: true, themeId: "minimal");
         var content = (FrameworkElement)w.Content;
         w.Content = null;
-        // A real source, never shown.
-        using var source = new HwndSource(new HwndSourceParameters("keys")
-        {
-            WindowStyle = unchecked((int)0x80000000),   // popup, not visible
-            PositionX = -30000,
-            PositionY = -30000,
-            Width = 540,
-            Height = 720,
-        }) { RootVisual = content };
-        content.UpdateLayout();
+        using var source = UiInput.Hidden(content);
 
-        var press = new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, key)
-        {
-            RoutedEvent = Keyboard.PreviewKeyDownEvent,
-        };
-        ((RadioButton)w.FindName("ThemeMinimalPreset")!).RaiseEvent(press);
-
-        Assert.True(press.Handled);
+        Assert.True(UiInput.Press((RadioButton)w.FindName("ThemeMinimalPreset")!, key, source));
         Assert.True(((RadioButton)w.FindName(expected)!).IsChecked);
     });
 
