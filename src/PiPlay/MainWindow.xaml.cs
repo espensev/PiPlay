@@ -68,6 +68,7 @@ public partial class MainWindow : Window
     // The address the Source reported last. The address box is no record of it: people type there, and
     // it stays empty on Home and while the Popout has the video.
     private string? _sourceAddress;
+    private long _sourceAddressSince;   // Environment.TickCount64
     // What the box holds when nothing in it waits to be sent. Any other text was typed there since.
     private string _settledBoxText = string.Empty;
     private bool _deactivated;
@@ -517,7 +518,7 @@ public partial class MainWindow : Window
         for (var attempt = 0; attempt < 12 && current() && CanStartVideoPopout; attempt++)
         {
             if (TryGetSourceCore() is not { } core) return false;
-            if (await YouTubeDomBridge.ReadPlayerStateAsync(core) is not null) return true;
+            if (await ReadSourceStateAsync(core) is not null) return true;
             await Task.Delay(150);
         }
         if (current() && CanStartVideoPopout)
@@ -579,7 +580,7 @@ public partial class MainWindow : Window
                     return;
                 }
 
-                var current = await YouTubeDomBridge.ReadPlayerStateAsync(core);
+                var current = await ReadSourceStateAsync(core);
                 if (!IsPendingReturnReplayCurrent(state)) return;
                 if (current is not null)
                 {
@@ -668,10 +669,18 @@ public partial class MainWindow : Window
     // the address. It also does so by itself, which must not overwrite what someone is typing.
     private void ShowSourceAddress(string url)
     {
+        if (url != _sourceAddress) _sourceAddressSince = Environment.TickCount64;
         _sourceAddress = url;
         SettleAddressBox();
         UpdatePopoutActionState();
         UpdateSourceCommandAvailability();
+    }
+
+    /// <summary>What the Source's page plays, or null when it has no video.</summary>
+    private async Task<PlayerState?> ReadSourceStateAsync(CoreWebView2 core)
+    {
+        var state = await YouTubeDomBridge.ReadPlayerStateAsync(core);
+        return state?.Settle(_sourceAddress, TimeSpan.FromMilliseconds(Environment.TickCount64 - _sourceAddressSince));
     }
 
     /// <summary>Show the open page's address, unless someone is in the middle of typing another.</summary>
@@ -1106,7 +1115,7 @@ public partial class MainWindow : Window
                 return;
             }
 
-            var state = await YouTubeDomBridge.ReadPlayerStateAsync(core);
+            var state = await ReadSourceStateAsync(core);
             var decision = AutoPopoutPolicy.Decide(
                 autoEnabled: true,
                 state,
@@ -2331,7 +2340,7 @@ public partial class MainWindow : Window
             // 1) Read source state; capture timestamp + was-playing + volume/mute/rate BEFORE
             // suppressing (spec 14). The settings are the return fallback if the popout never
             // reports live state, so suppression's mute is always undone on return (Q-1).
-            launchState = await YouTubeDomBridge.ReadPlayerStateAsync(core);
+            launchState = await ReadSourceStateAsync(core);
             ThrowIfPopoutLaunchOvertaken(core);
             _sourceWasPlayingAtPopout = launchState is { Paused: false };
             _sourceVolumeAtPopout = launchState?.Volume;
@@ -2352,7 +2361,7 @@ public partial class MainWindow : Window
                 return;
             }
 
-            var target = resolvedTarget ?? await ResolvePopoutTargetAsync(core);
+            var target = resolvedTarget ?? await ResolvePopoutTargetAsync(core, launchState?.VideoId);
             ThrowIfPopoutLaunchOvertaken(core);
             if (target is null || !PopoutLaunchPolicy.IsLaunchableTarget(target))
             {
@@ -2383,6 +2392,7 @@ public partial class MainWindow : Window
             _popoutSourceVideoId = target.IsPlaylistOnly ? null : target.VideoId;
             _popoutSourcePlaylistId = target.PlaylistId;
             _popoutLaunchedWithoutVideo = target.IsPlaylistOnly || string.IsNullOrEmpty(target.VideoId);
+            _sourceWasPlayingAtPopout = PopoutTargetResolver.IsPlaying(target, launchState);
 
             // 2b) Resolve the effective presentation (spec 10); playback is always the Normal
             // watch page (ADR-0010).
@@ -2717,10 +2727,10 @@ public partial class MainWindow : Window
         return PopoutPresentationPolicy.NormalizeProfilePresentation(profile.Presentation);
     }
 
-    private static async Task<YouTubeTarget?> ResolvePopoutTargetAsync(CoreWebView2 core)
+    private static async Task<YouTubeTarget?> ResolvePopoutTargetAsync(CoreWebView2 core, string? loadedVideoId)
     {
         var canonical = await YouTubeDomBridge.ReadCanonicalUrlAsync(core);
-        return PopoutTargetResolver.Resolve(core.Source, canonical);
+        return PopoutTargetResolver.Resolve(core.Source, loadedVideoId, canonical);
     }
 
     internal void ShowSourcePlaceholder(bool visible, string? note = null)
@@ -2895,8 +2905,11 @@ public partial class MainWindow : Window
         var core = Browser.CoreWebView2;
 
         // Return (spec 14): resume from the popout's current paused state when known; otherwise
-        // fall back to the older source-was-playing snapshot. 0 is a valid timestamp distinct from
-        // unknown. Decision lives in ReturnPolicy.
+        // fall back to the older source-was-playing snapshot, unless the popout has moved on: a video
+        // that was opened in it plays. 0 is a valid timestamp distinct from unknown. Decision lives in
+        // ReturnPolicy.
+        var wasPlaying = _sourceWasPlayingAtPopout ||
+            (state.VideoId is not null && state.VideoId != _popoutSourceVideoId);
         var sourceVideo = _popoutSourceVideoId;
         var sourceList = _popoutSourcePlaylistId;
         var needsNavigation = _popoutLaunchedWithoutVideo;
@@ -2907,7 +2920,7 @@ public partial class MainWindow : Window
             sourceList = live.PlaylistId;
             needsNavigation = sourceVideo is null;
         }
-        var action = ReturnPolicy.Decide(state.LastKnownSeconds, _sourceWasPlayingAtPopout,
+        var action = ReturnPolicy.Decide(state.LastKnownSeconds, wasPlaying,
             state.Paused, state.VideoId, sourceVideo, needsNavigation,
             state.PlaylistId, sourceList);
         LastReturnActionForTests = action;
@@ -2941,7 +2954,7 @@ public partial class MainWindow : Window
                 // to where the user actually is. The timestamp rides the watch URL; Auto's
                 // de-dup key updates FIRST so the returned video is not instantly re-popped.
                 _pendingReturnReplay = CloneForReturnReplay(
-                    state, _sourceWasPlayingAtPopout,
+                    state, wasPlaying,
                     _sourceVolumeAtPopout, _sourceMutedAtPopout, _sourcePlaybackRateAtPopout);
                 NavigateInternal(YouTubeUrlHelper.BuildWatchUrl(
                     new YouTubeTarget { VideoId = state.VideoId, PlaylistId = state.PlaylistId },

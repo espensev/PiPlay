@@ -117,7 +117,7 @@ public class YouTubeDomBehaviorTests
         Assert.Contains("DOM HARNESS PASS", output, StringComparison.Ordinal);
     }
 
-    private const string ReadState = """{"documentUrl":"https://www.youtube.com/watch?v=BBBBBBBBBBB","videoId":"AAAAAAAAAAA","currentTime":200,"paused":false,"duration":635,"volume":0.4,"muted":true,"playbackRate":1.5}""";
+    private const string ReadState = """{"documentUrl":"https://www.youtube.com/watch?v=BBBBBBBBBBB","videoId":"AAAAAAAAAAA","currentTime":200,"paused":false,"hasPlayed":true,"duration":635,"volume":0.4,"muted":true,"playbackRate":1.5}""";
 
     [Fact]
     public void Playback_state_is_read_with_the_video_it_belongs_to()
@@ -129,6 +129,31 @@ public class YouTubeDomBehaviorTests
         Assert.Equal(("https://www.youtube.com/watch?v=BBBBBBBBBBB", "AAAAAAAAAAA"), (state.DocumentUrl, state.VideoId));
         Assert.True(state.IsOf("AAAAAAAAAAA"));
         Assert.False(state.IsOf("BBBBBBBBBBB"));
+        Assert.True(state.HasPlayed);
+        Assert.False(YouTubeDomBridge.ParsePlayerState(ReadState.Replace("\"hasPlayed\":true", "\"hasPlayed\":false"))!.HasPlayed);
+    }
+
+    [Theory]
+    [InlineData("BBBBBBBBBBB", 9, "AAAAAAAAAAA")]    // the video before, still playing
+    [InlineData("BBBBBBBBBBB", 10, "BBBBBBBBBBB")]   // too long for that: another version of the same video
+    [InlineData("CCCCCCCCCCC", 60, "AAAAAAAAAAA")]   // the page has moved on, and PiPlay has not heard of it yet
+    [InlineData(null, 60, "AAAAAAAAAAA")]
+    public void A_player_that_never_takes_the_addresss_name_plays_the_addresss_video(string? shown, int seconds, string plays)
+    {
+        var state = YouTubeDomBridge.ParsePlayerState(ReadState)!
+            .Settle(shown is null ? null : $"https://www.youtube.com/watch?v={shown}", TimeSpan.FromSeconds(seconds));
+
+        Assert.True(state.IsOf(plays));
+        Assert.Equal(200, state.CurrentTime);
+    }
+
+    [Fact]
+    public void Under_an_address_without_a_video_the_players_name_stays()
+    {
+        const string home = "https://music.youtube.com/";
+        var state = YouTubeDomBridge.ParsePlayerState(ReadState.Replace("https://www.youtube.com/watch?v=BBBBBBBBBBB", home))!;
+
+        Assert.Equal("AAAAAAAAAAA", state.Settle(home, TimeSpan.FromMinutes(5)).VideoId);
     }
 
     [Theory]

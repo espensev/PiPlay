@@ -295,6 +295,8 @@ class FakeMediaElement extends FakeElement {
     super("video", { classes: ["html5-main-video"] });
     this.paused = true;
     this.duration = 120;
+    this.readyState = 4;
+    this.played = { length: 1 };
     this.writes = [];
     this.playCount = 0;
     this.pauseCount = 0;
@@ -940,6 +942,18 @@ scenario("The playback read tells whose position it is, and an ad's clock from t
     const silent = read({}, { getVideoData });
     equal(`${silent.videoId ?? null} ${silent.currentTime}`, "null 12", `${what}: the read still works`);
   }
+
+  // Just after a video was picked, its player has nothing loaded yet.
+  const early = (readyState, currentTime, played) => {
+    const environment = createEnvironment();
+    Object.assign(environment.document.media, { readyState, currentTime, played: { length: played } });
+    const state = JSON.parse(JSON.stringify(execute(environment, input.readStateScript)));
+    return `${state.currentTime} ${state.hasPlayed}`;
+  };
+  equal(early(0, 0, 0), "null false", "nothing loaded: zero is no position");
+  equal(early(0, 90.2, 0), "90 false", "a start time that YouTube has set already counts");
+  equal(early(1, 0, 0), "0 false", "loaded: zero is the beginning");
+  equal(early(4, 0.4, 1), "0 true", "it has played");
 });
 
 scenario("On a Shorts page every script reaches the Short, not the hidden watch player", () => {

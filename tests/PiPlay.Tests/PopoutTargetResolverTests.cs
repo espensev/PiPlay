@@ -11,6 +11,7 @@ public class PopoutTargetResolverTests
     {
         var target = PopoutTargetResolver.Resolve(
             "https://www.youtube.com/watch?v=BBBBBBBBBBB",
+            "AAAAAAAAAAA",
             "https://www.youtube.com/watch?v=AAAAAAAAAAA");
 
         Assert.NotNull(target);
@@ -18,10 +19,25 @@ public class PopoutTargetResolverTests
     }
 
     [Fact]
+    public void Under_an_address_without_a_video_the_player_knows_better_than_the_canonical_link()
+    {
+        // YouTube Music after Next, with the player page closed: the canonical link is a song behind.
+        var target = PopoutTargetResolver.Resolve(
+            "https://music.youtube.com/",
+            "BBBBBBBBBBB",
+            "https://music.youtube.com/watch?v=AAAAAAAAAAA");
+
+        Assert.Equal("BBBBBBBBBBB", target!.VideoId);
+        Assert.True(PopoutLaunchPolicy.IsLaunchableTarget(target));
+        Assert.Equal(42, PopoutTargetResolver.ResolveLaunchSeconds(target, Source(42, inPlayer: "BBBBBBBBBBB")));
+    }
+
+    [Fact]
     public void Canonical_is_the_fallback_when_current_source_has_no_playable_target()
     {
         var target = PopoutTargetResolver.Resolve(
             "https://www.youtube.com/",
+            null,
             "https://www.youtube.com/watch?v=AAAAAAAAAAA");
 
         Assert.NotNull(target);
@@ -33,6 +49,7 @@ public class PopoutTargetResolverTests
     {
         var target = PopoutTargetResolver.Resolve(
             "https://www.youtube.com/",
+            null,
             "https://www.youtube.com/playlist?list=PLabc");
 
         Assert.NotNull(target);
@@ -41,6 +58,7 @@ public class PopoutTargetResolverTests
 
         Assert.Null(PopoutTargetResolver.Resolve(
             "https://www.youtube.com/",
+            null,
             "https://www.youtube.com/"));
     }
 
@@ -49,6 +67,7 @@ public class PopoutTargetResolverTests
     {
         var target = PopoutTargetResolver.Resolve(
             "https://www.youtube.com/playlist?list=PLabc",
+            "AAAAAAAAAAA",
             "https://www.youtube.com/watch?v=AAAAAAAAAAA");
 
         Assert.NotNull(target);
@@ -156,8 +175,28 @@ public class PopoutTargetResolverTests
         Assert.Equal(17, PopoutTargetResolver.ResolveLaunchSeconds(Target("https://www.youtube.com/watch?v=AAAAAAAAAAA&t=17s"), source));
     }
 
-    private static PlayerState Source(int? seconds, string? inPlayer = null, string address = "AAAAAAAAAAA") =>
-        new(seconds, Paused: false, Duration: 635, Volume: 1, Muted: false, PlaybackRate: 1)
+    [Theory]
+    [InlineData(false, "AAAAAAAAAAA", true)]
+    [InlineData(true, "AAAAAAAAAAA", false)]
+    [InlineData(true, null, false)]
+    [InlineData(true, "BBBBBBBBBBB", true)]    // that is the video before; the one just picked starts by itself
+    public void The_pause_of_the_video_before_is_not_this_ones(bool paused, string? inPlayer, bool playing) =>
+        Assert.Equal(playing, PopoutTargetResolver.IsPlaying(
+            Target("https://www.youtube.com/watch?v=AAAAAAAAAAA"), Source(200, inPlayer, paused: paused)));
+
+    [Fact]
+    public void A_playlist_page_or_a_page_without_a_video_plays_only_what_it_plays()
+    {
+        var playlist = Target("https://www.youtube.com/playlist?list=PLabc");
+
+        Assert.False(PopoutTargetResolver.IsPlaying(playlist, Source(200, "BBBBBBBBBBB", paused: true)));
+        Assert.True(PopoutTargetResolver.IsPlaying(playlist, Source(200, "BBBBBBBBBBB")));
+        Assert.False(PopoutTargetResolver.IsPlaying(Target("https://www.youtube.com/watch?v=AAAAAAAAAAA"), source: null));
+    }
+
+    private static PlayerState Source(
+        int? seconds, string? inPlayer = null, string address = "AAAAAAAAAAA", bool paused = false) =>
+        new(seconds, paused, Duration: 635, Volume: 1, Muted: false, PlaybackRate: 1)
         {
             VideoId = inPlayer,
             DocumentUrl = $"https://www.youtube.com/watch?v={address}",

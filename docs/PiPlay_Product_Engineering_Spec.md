@@ -19,7 +19,7 @@ See [architecture decisions](DECISIONS.md), [theme values](Theme_Preset_Differen
 
 - Source controls cover navigation, URL/search, the profile button and its panel, the Save as profile star, Pin, Auto, Settings, Pop out video and Show Popout.
 - The address box shows the address of the open page, in-page navigation included. On Home it is empty and says what it takes. An address that arrives while someone types there leaves the text alone, also while they visit another app. An address PiPlay opens in the browser instead leaves the box showing the open page. While the video plays in the Popout the box is empty and off, and says so. (`SourceAddressTests`.)
-- Pop out video is on when the address names a video or playlist, on a channel's `/live` page, and on YouTube Music, where a song plays on under any page. There the canonical link names the video. Elsewhere, clips included, it is off and its tooltip says why. Auto and profile launches do not go through this rule. (`PopoutTargetResolver`, `PopoutTargetResolverTests`.)
+- Pop out video is on when the address names a video or playlist, on a channel's `/live` page, and on YouTube Music, where a song plays on under any page. There the page's player names the video, or else the canonical link. Elsewhere, clips included, it is off and its tooltip says why. Auto and profile launches do not go through this rule. (`PopoutTargetResolver`, `PopoutTargetResolverTests`.)
 - The Popout strip offers move, the video title, Save as profile, Settings, view, Fade, Pin, Expand/Restore and Close. The title trims with an ellipsis and hovering the drag area shows all of it. To keep the title at least `200 DIP` wide, Save and Settings go first, then Fade; view, Pin, Expand and Close always stay.
 - Focused view shows the video title and Save as profile, Settings, Standard view, Pin, Expand/Restore and Close. Play, seek, volume, captions and next are YouTube's own controls.
 - Apply the dark theme to popups, menus, dropdowns, item containers and tooltips.
@@ -126,7 +126,7 @@ Require a ready browser, a supported video or playlist, and no existing Popout, 
 
 ### 13.2 Launch
 
-Capture the Source state and target. Use the captured time only if it belongs to the target (§14); otherwise start at the time in the address, or at the beginning. For a video, require acknowledged mute and pause. Show the placeholder and open the Popout with the shared environment. If the video comes up paused although it played in the Source, start it once; any later pause is the user's. On a playlist-only page, start the first rendered playable item at zero, ignoring any miniplayer timestamp. (`PopoutTargetResolverTests`, `ReturnPositionTests`.)
+Capture the Source state and target. Use the captured time only if it belongs to the target (§14); otherwise start at the time in the address, or at the beginning. For a video, require acknowledged mute and pause. Show the placeholder and open the Popout with the shared environment. If the video comes up paused although it played in the Source, start it once, unless any of it has played already: then the pause is the user's. On a playlist-only page, start the first rendered playable item at zero, ignoring any miniplayer timestamp. (`PopoutTargetResolverTests`, `ReturnPositionTests`.)
 
 ### 13.3 Source Placeholder
 
@@ -142,7 +142,7 @@ Hide the placeholder, restore Source and recover captured playback where possibl
 
 ## 14. Return and close
 
-A position belongs to the video that YouTube's player has loaded. YouTube changes its address first and plays the video before for up to about half a second, so ask the player for its video ID and ignore a time that belongs to another. If the player does not say, the address counts. When the Popout moves to another video, forget the time and the pause; keep volume, mute and rate. This holds for Shorts opened in the Popout too. (`ReturnPositionTests`.)
+A position belongs to the video that YouTube's player has loaded. YouTube changes its address first and plays the video before for up to about half a second, so ask the player for its video ID and ignore a time that belongs to another. If the player does not say, or its ID still differs after ten seconds, the address counts. Before anything has loaded, zero is no position. When the Popout moves to another video, forget the time and the pause; keep volume, mute and rate. A video that was opened there, or picked in the Source just before the pop-out, counts as playing until its player says otherwise. This holds for Shorts opened in the Popout too. (`ReturnPositionTests`, `PopoutTargetResolverTests`, `YouTubeDomBehaviorTests`.)
 
 Prefer live Popout state to launch fallback. A null timestamp is unknown and zero is valid. Navigate for a different video or a new playlist/Mix. Otherwise seek when time is known. While YouTube shows an ad the seek is skipped and the Popout position is lost; after a pre-roll the video starts from its beginning. Restore play state, volume/mute and rate where YouTube permits. Restore Source placement and Pin and arm Auto de-duplication before asynchronous replay. (`ReturnPolicyTests`.)
 
