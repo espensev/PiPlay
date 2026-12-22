@@ -1,9 +1,11 @@
+using System.Reflection;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using Microsoft.Web.WebView2.Core;
 using PiPlay.Models;
 using PiPlay.Theme;
 
@@ -179,6 +181,36 @@ public class SourceAddressTests
     private static void RaiseWindowEvent(MainWindow main, string name) =>
         typeof(Window).GetMethod(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .Invoke(main, [EventArgs.Empty]);
+
+    /// <summary>Stands in for the COM object behind WebView2's report that a page has loaded.</summary>
+    private class FinishedLoad : DispatchProxy
+    {
+        protected override object? Invoke(MethodInfo? read, object?[]? args) =>
+            read!.Name == "get_IsSuccess" ? 1 : Activator.CreateInstance(read.ReturnType);
+    }
+
+    private static void FinishLoading(MainWindow main)
+    {
+        const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+        var wrapper = typeof(CoreWebView2NavigationCompletedEventArgs);
+        var com = wrapper.Assembly.GetType("Microsoft.Web.WebView2.Core.Raw.ICoreWebView2NavigationCompletedEventArgs")!;
+        var args = Activator.CreateInstance(wrapper, hidden, null, [DispatchProxy.Create(com, typeof(FinishedLoad))], null);
+        typeof(MainWindow).GetMethod("Core_NavigationCompleted", hidden)!.Invoke(main, [null, args]);
+    }
+
+    [Fact]
+    public void Opening_the_open_page_again_puts_its_address_back_in_the_box() => StaTestThread.Invoke(() =>
+    {
+        var main = Window(Video);
+        using var source = Keyboarded(main);
+        Box(main).Focus();
+        Box(main).Text = "youtu.be/trackAAAA01";
+        Assert.True(UiInput.Press(Box(main), Key.Enter, source));
+
+        FinishLoading(main);   // without a new address: the Source was there already
+
+        Assert.Equal((Video, Takes), Says(main));
+    });
 
     [Fact]
     public void F6_and_Enter_work_in_the_box_except_while_the_Popout_has_the_video() => StaTestThread.Invoke(() =>
