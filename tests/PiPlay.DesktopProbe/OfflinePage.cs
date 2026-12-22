@@ -16,7 +16,8 @@ internal static partial class Program
     /// <summary>What the next page of a window does, as an object of the page's own language. See <c>plan</c> in the page.</summary>
     static readonly Dictionary<string, string> s_plans = new() { ["Source"] = "{}", ["Popout"] = "{}" };
     /// <summary>The page's last resource. Until it has come, the page has not finished loading.</summary>
-    static TaskCompletionSource s_lastResource = new();
+    static TaskCompletionSource s_lastResource = Loaded();
+    static TaskCompletionSource Loaded() { var there = new TaskCompletionSource(); there.SetResult(); return there; }
     static int s_round;
     static readonly long s_epoch = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();   // when the streams of this run had the age that the plan gives them
 

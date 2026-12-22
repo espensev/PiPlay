@@ -23,7 +23,7 @@ internal static partial class Program
     {
         Plan(plan); var round = s_round; s_main.NavigateTo($"https://www.youtube.com/watch?v={One}{(start > 0 ? $"&t={start}s" : "")}"); await JsUntil(MainPage, $"!!window.sim&&sim.round>{round}", 8_000);
     }
-    static void Plan(string plan, bool loads = true) { s_plans["Source"] = plan; s_lastResource = new(); if (loads) s_lastResource.SetResult(); }
+    static void Plan(string plan, bool loads = true) { s_plans["Source"] = plan; s_lastResource = loads ? Loaded() : new(); }
 
     /// <summary>What the main window does with a video that comes back, by the app's own decision (spec 14). Another video than the open one loads a page.</summary>
     static Task Returns(int? seconds = 200, double? speed = 1.5, string video = One, bool paused = false) =>

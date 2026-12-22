@@ -40,8 +40,9 @@ internal static partial class Program
                 // Another program's window has come in front, so someone starts PiPlay again.
                 using (var other = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "cover") { UseShellExecute = false })!)
                 {
-                    bool InFront() => Native.FrontToBack().First(w => w == box || Native.TextOf(w) == "cover") == box;
+                    IntPtr Front() => Native.FrontToBack().First(w => w == box || Native.TextOf(w) == "cover"); bool InFront() => Front() == box;
                     for (var i = 0; i < 100 && InFront(); i++) Thread.Sleep(50);
+                    Thread.Sleep(600); Native.SetWindowPos(Front(), IntPtr.Zero, 0, 0, 0, 0, 0x13);   // a program that has just started comes to the front once more by itself
                     var hidden = !InFront(); var outcome = Launch(null); Thread.Sleep(200);
                     Check("a second launch brings the question to the front", hidden && InFront(), $"behind the other window before: {hidden}, {outcome}"); other.Kill();
                 }
