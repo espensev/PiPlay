@@ -113,17 +113,20 @@ public class AccentReachTests : IDisposable
         Lay(main, 1180, 760);
         Border? Shape(Control c) => c.Template?.FindName("bd", c) as Border;
 
+        List<Control> raised = [];
         foreach (var intensity in new[] { 60, 75, 100 })
         {
             var s = Use(themeId, intensity);
             // Off without a browser, the main buttons take this fill too. They have a stronger line then.
-            var raised = UiInput.Descendants<Control>((Visual)main.Content)
+            raised = UiInput.Descendants<Control>((Visual)main.Content)
                 .Where(c => Shape(c)?.Background is SolidColorBrush fill && fill.Color == s.ShellRaised)
                 .Where(c => c.Name is not ("PopOutButton" or "PlaceholderBringBackButton")).ToList();
             Assert.Equal(["AutoToggle", "PinToggle", "PlaceholderSaveProfileButton", "PlaceholderShowPopoutButton",
                 "ProfilesButton", "SourceNoticeCloseButton", "UrlBox"], raised.Select(c => c.Name).Order(StringComparer.Ordinal));
             Assert.All(raised, c => Assert.Equal(s.ShellOutline, Of(Shape(c)!.BorderBrush)));
         }
+        Use(themeId, 50);
+        Assert.All(raised, c => Assert.Equal(0, Of(Shape(c)!.BorderBrush).A));
 
         // The panel that asks for WebView2 is not tinted.
         var retry = UiInput.Descendants<Button>(Named<Border>(main, "RuntimeErrorPanel")).Single(b => b.Content is "Retry");
