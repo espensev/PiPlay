@@ -295,6 +295,8 @@ class FakeMediaElement extends FakeElement {
     super("video", { classes: ["html5-main-video"] });
     this.paused = true;
     this.duration = 120;
+    this.readyState = 4;
+    this.played = { length: 1 };
     this.writes = [];
     this.playCount = 0;
     this.pauseCount = 0;
@@ -871,15 +873,20 @@ scenario("Focused and Popout titles follow one rule", () => {
   }
 });
 
-scenario("Return scripts leave time and speed alone during an ad or without a player", () => {
+scenario("Return scripts leave time and speed alone during an ad, without a player and until the video has started", () => {
   const postures = [
     { name: "no ad", retime: true },
     { name: "ad-showing", adClass: "ad-showing" },
     { name: "ad-interrupting", adClass: "ad-interrupting" },
     { name: "no player", includePlayer: false },
+    { name: "nothing loaded", media: { readyState: 0, played: { length: 0 } } },
+    { name: "YouTube's own start", media: { readyState: 1, paused: false, played: { length: 0 } } },
+    { name: "a video that has just begun to play", media: { paused: false }, retime: true },
+    { name: "a video paused before it began", media: { played: { length: 0 } }, retime: true },
   ];
   const expected = {
-    seek: { retimed: "currentTime", rest: "", play: 0, pause: 0 },
+    retime: { retimed: "currentTime,playbackRate", rest: "", play: 0, pause: 0 },
+    retimeSpeedOnly: { retimed: "playbackRate", rest: "", play: 0, pause: 0 },
     seekAndPause: { retimed: "currentTime", rest: "", play: 0, pause: 1 },
     seekAndPlay: { retimed: "currentTime", rest: "", play: 1, pause: 0 },
     settings: { retimed: "playbackRate", rest: "volume,muted", play: 0, pause: 0 },
@@ -894,14 +901,74 @@ scenario("Return scripts leave time and speed alone during an ad or without a pl
         environment.document.body.appendChild(environment.document.media);
         environment.document.querySelector = selector => querySelectorWithin(environment.document.documentElement, selector);
       }
-      execute(environment, input.returnScripts[name]);
       const media = environment.document.media;
+      Object.assign(media, posture.media);
+      const taken = execute(environment, input.returnScripts[name]);
       const when = `${name} with ${posture.name}`;
-      equal(media.writes.filter(write => write === want.retimed).length, posture.retime ? 1 : 0, `${when}: ${want.retimed}`);
-      equal(media.writes.filter(write => write !== want.retimed).join(","), want.rest, `${when}: other writes`);
+      const retimes = write => write === "currentTime" || write === "playbackRate";
+      equal(media.writes.filter(retimes).join(","), posture.retime ? want.retimed : "", `${when}: time and speed`);
+      equal(media.writes.filter(write => !retimes(write)).join(","), want.rest, `${when}: other writes`);
+      if (name !== "settings") equal(taken, !!posture.retime, `${when}: says whether the page took it`);
       equal(media.playCount, want.play, `${when}: play`);
       equal(media.pauseCount, want.pause, `${when}: pause`);
     }
+  }
+});
+
+scenario("The playback read tells whose position it is, and an ad's clock from the video's", () => {
+  const read = (options, player) => {
+    const environment = createEnvironment(options);
+    environment.window.location.href = "https://www.youtube.com/watch?v=BBBBBBBBBBB";
+    Object.assign(environment.document.player, player);
+    environment.document.media.currentTime = 12.9;
+    environment.document.media.playbackRate = 1.5;
+    const written = environment.document.media.writes.length;
+    // Through JSON, as WebView2 hands it over.
+    const state = JSON.parse(JSON.stringify(execute(environment, input.readStateScript)));
+    equal(environment.document.media.writes.length, written, "a read changes nothing");
+    return state;
+  };
+  const named = { getVideoData: () => ({ video_id: "AAAAAAAAAAA" }), getCurrentTime: () => 200.9 };
+
+  const plain = read({}, named);
+  equal(`${plain.documentUrl.slice(-11)} ${plain.videoId}`, "BBBBBBBBBBB AAAAAAAAAAA", "the address and the player can differ");
+  equal(`${plain.currentTime} ${plain.playbackRate}`, "12 1.5", "without an ad the element tells time and speed");
+
+  for (const adClass of ["ad-showing", "ad-interrupting"]) {
+    const ad = read({ adClass }, named);
+    equal(`${ad.currentTime} ${ad.playbackRate} ${ad.videoId}`, "200 null AAAAAAAAAAA", `${adClass}: the video's time, not the ad's`);
+    equal(`${ad.paused} ${ad.volume} ${ad.muted}`, "true 1 false", `${adClass}: the rest is the player's`);
+    for (const [what, getCurrentTime] of [
+      ["no method", undefined], ["an error", () => { throw new Error("no"); }], ["no number", () => NaN], ["nothing", () => undefined],
+    ]) {
+      equal(read({ adClass }, { ...named, getCurrentTime }).currentTime, null, `${adClass}: ${what} is an unknown time`);
+    }
+  }
+  for (const [what, getVideoData] of [
+    ["no method", undefined], ["an error", () => { throw new Error("no"); }], ["nothing", () => undefined], ["no video", () => ({})],
+  ]) {
+    const silent = read({}, { getVideoData });
+    equal(`${silent.videoId ?? null} ${silent.currentTime}`, "null 12", `${what}: the read still works`);
+  }
+
+  // Just after a video was picked, wherever it is going to start.
+  const early = (readyState, currentTime, paused, played) => {
+    const environment = createEnvironment();
+    Object.assign(environment.document.media, { readyState, currentTime, paused, played: { length: played } });
+    const state = JSON.parse(JSON.stringify(execute(environment, input.readStateScript)));
+    return `${state.currentTime} ${state.hasPlayed}`;
+  };
+  equal(early(0, 0, true, 0), "null false", "nothing loaded: zero is no position");
+  equal(early(1, 0, false, 0), "null false", "YouTube is still moving it to its start");
+  equal(early(4, 0.4, false, 1), "0 true", "it plays: zero is the beginning");
+  equal(early(4, 60.4, true, 0), "60 false", "it was paused before it played");
+});
+
+scenario("Return scripts say no when the page has no video", () => {
+  for (const [name, script] of Object.entries(input.returnScripts)) {
+    const environment = createEnvironment({ includePlayer: false });
+    environment.document.querySelector = () => null;
+    if (name !== "settings") equal(execute(environment, script), false, name);
   }
 });
 
@@ -916,6 +983,8 @@ scenario("On a Shorts page every script reaches the Short, not the hidden watch 
     const player = new FakeElement("div", { id: "shorts-player", classes: ["html5-video-player"] });
     player.appendChild(short);
     document.body.appendChild(player);
+    document.player.getVideoData = () => ({ video_id: "watch" });
+    player.getVideoData = () => ({ video_id: "short" });
     environment.window.location.href = `https://www.youtube.com${pathname}`;
     return { environment, watch, short };
   };
@@ -924,7 +993,8 @@ scenario("On a Shorts page every script reaches the Short, not the hidden watch 
     equal(execute(environment, input.suppressScript), true, `${pathname}: silenced`);
     equal(`${players[wanted].paused} ${players[wanted].muted}`, "true true", `${pathname}: the playing video stops`);
     equal(`${players[other].paused} ${players[other].muted}`, "false false", `${pathname}: the other one is left alone`);
-    equal(execute(environment, input.readStateScript).currentTime, players[wanted].currentTime, `${pathname}: position`);
+    const state = execute(environment, input.readStateScript);
+    equal(`${state.currentTime} ${state.videoId}`, `${players[wanted].currentTime} ${wanted}`, `${pathname}: position and whose it is`);
     for (const [name, script] of Object.entries(input.returnScripts)) {
       const { environment: fresh, ...both } = page(pathname);
       const untouched = both[other].writes.length;

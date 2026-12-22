@@ -12,7 +12,7 @@ Focused is best-effort and reversible. It adds the video title and PiPlay's wind
 
 Do not download, rip, copy offline, proxy, extract, or re-host media; block, skip, accelerate, or hide ads; change monetization; bypass DRM, age, region, login, or playback restrictions; remove required controls/branding; or inspect/store Google/YouTube credentials.
 
-While YouTube reports `ad-showing` or `ad-interrupting`, custom code must not write `currentTime`, change playback rate, invoke Next, or issue another skip-capable action. PiPlay's scripts that seek or set the playback rate skip both writes while the video's player carries either class, or when no player surrounds the video; they still apply play, pause, volume and mute. (`YouTubeDomBridge`, `YouTubeDomBehaviorTests`.) PiPlay must not automate play, pause or mute to affect ad delivery. The Focused view has no playback control at all.
+While YouTube reports `ad-showing` or `ad-interrupting`, custom code must not write `currentTime`, change playback rate, invoke Next, or issue another skip-capable action. PiPlay's scripts that seek or set the playback rate skip both writes while the video's player carries either class, when no player surrounds the video, or before the video has loaded; they still apply play, pause, volume and mute. A returned position waits until the ad is over and never shortens it (`LateSeek`). (`YouTubeDomBridge`, `YouTubeDomBehaviorTests`.) PiPlay must not automate play, pause or mute to affect ad delivery. The Focused view has no playback control at all.
 
 ## Host-action boundary
 

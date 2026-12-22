@@ -1,0 +1,56 @@
+using System.Reflection;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
+
+namespace PiPlay.Tests;
+
+/// <summary>
+/// A page without a browser. It takes the place of the COM object under a real CoreWebView2, so a test
+/// decides what the page answers, and sees what PiPlay does to it.
+/// </summary>
+internal sealed class StandInPage
+{
+    private const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+    public string Address { get; set; } = "about:blank";
+    public bool Muted { get; private set; }
+
+    /// <summary>What a script returns, as the JSON that WebView2 hands over. Null: no answer yet.</summary>
+    public Func<string, string?> Answer { get; set; } = _ => "null";
+
+    /// <summary>Asks again for the answer that the last script still waits for.</summary>
+    public Action AnswerNow { get; private set; } = () => { };
+
+    /// <summary>Puts this page into a browser control that was never started.</summary>
+    public void OpenIn(WebView2 control)
+    {
+        var core = StandIn.For("ICoreWebView2_28", Core);
+        var controller = StandIn.Under<CoreWebView2Controller>((method, _) => method == "get_CoreWebView2" ? core : null);
+        var inner = typeof(WebView2).GetField("m_webview2Base", Any)!.GetValue(control)!;
+        inner.GetType().GetField("<CoreWebView2Controller>k__BackingField", Any)!.SetValue(inner, controller);
+    }
+
+    private object? Core(string method, object?[] arguments)
+    {
+        switch (method)
+        {
+            case "get_Source":
+                return Address;
+            case "get_IsMuted":
+                return Muted ? 1 : 0;
+            case "set_IsMuted":
+                Muted = (int)arguments[0]! != 0;
+                return null;
+            case "ExecuteScript":
+                var (script, whenDone) = ((string)arguments[0]!, arguments[1]!);
+                AnswerNow = () =>
+                {
+                    if (Answer(script) is { } answer) whenDone.GetType().GetMethod("Invoke", Any)!.Invoke(whenDone, [0, answer]);
+                };
+                AnswerNow();
+                return null;
+            default:
+                return null;
+        }
+    }
+}

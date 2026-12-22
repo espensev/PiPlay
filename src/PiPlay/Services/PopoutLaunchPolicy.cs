@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using PiPlay.Models;
 
 namespace PiPlay.Services;
@@ -24,18 +25,31 @@ internal static class PopoutLaunchPolicy
     public static bool RequiresAcknowledgedSuppression(YouTubeTarget target) =>
         !string.IsNullOrEmpty(target.VideoId) && !target.IsPlaylistOnly;
 
+    /// <summary>How long the Source's page may take to be silenced.</summary>
+    internal static readonly TimeSpan SuppressionPatience = TimeSpan.FromSeconds(1);
+
     /// <summary>
     /// Transfer playback ownership away from Source or throw into MainWindow's existing rollback
-    /// path. Code after this await is unreachable when suppression was not acknowledged.
+    /// path. Code after this await is unreachable when suppression was not acknowledged. In a page's
+    /// first moments one attempt has been seen to fail, so the page is asked again for a moment.
     /// </summary>
-    public static async Task RequireAcknowledgedSourceSuppressionAsync(
-        Func<Task<bool>> suppressSourceAsync)
+    /// <param name="isCurrent">Whether the launch still owns the Source. If not, nothing is asked again.</param>
+    /// <returns>How many attempts it took.</returns>
+    public static async Task<int> RequireAcknowledgedSourceSuppressionAsync(
+        Func<Task<bool>> suppressSourceAsync, Func<bool> isCurrent, TimeSpan? patience = null)
     {
         ArgumentNullException.ThrowIfNull(suppressSourceAsync);
-        if (!await suppressSourceAsync())
+        var clock = Stopwatch.StartNew();
+        var attempt = 1;
+        for (; !await suppressSourceAsync(); attempt++)
         {
-            throw new InvalidOperationException(
-                "Source playback suppression was not acknowledged; Popout launch was aborted.");
+            if (clock.Elapsed >= (patience ?? SuppressionPatience) || !isCurrent())
+            {
+                throw new InvalidOperationException(
+                    $"Source playback suppression was not acknowledged in {attempt} attempt(s); Popout launch was aborted.");
+            }
+            await Task.Delay(100);
         }
+        return attempt;
     }
 }
