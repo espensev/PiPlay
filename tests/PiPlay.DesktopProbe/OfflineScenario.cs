@@ -131,7 +131,8 @@ internal static partial class Program
             ("nobody picks, and it plays on to 205 before the page has finished loading", () => JsUntil(MainPage, "sim.now().at>=205", 10_000), 205, 1.5),
             ("754 picked on the bar before the page has finished loading", () => PressOn(".ytp-progress-bar-container", 754 / 1200.0), 754, 1.5),
             ("a line of the transcript, at 900, before the page has finished loading", () => PressOn("#transcript"), 900, 1.5),
-            ("speed 2 picked before the page has finished loading", () => PressOn("[data-speed=\"2\"]"), 200, 2),
+            ("speed 2 picked before the page has finished loading", async () => { await Task.Delay(800); await PressOn("[data-speed=\"2\"]"); }, 200, 2),
+            ("speed 2 picked with the first frame", () => PressOn("[data-speed=\"2\"]"), 200, 2),
         })
         {
             var place = picked; await Opens(); await JsUntil(MainPage, "sim.played()", 5_000); Case("a return that loads a page: " + what); Plan("{}", loads: act is null); var round = s_round;
@@ -144,7 +145,7 @@ internal static partial class Program
     /// <summary>A real Popout, which plays at 200 and at 1.5 times the speed. The main window's video stopped at about 100.</summary>
     static async Task<bool> PopsOut()
     {
-        await Opens(start: 100); await JsUntil(MainPage, "sim.played()", 5_000); await Click(Named<Button>("PopOutButton")); if (!await Until(() => Player is { IsLoaded: true }, 15_000)) { Check("the Popout opens", false, Dialog()?.Title); return false; }
+        await Opens(start: 100); await JsUntil(MainPage, "sim.played()", 5_000); await Click(Named<Button>("PopOutButton")); if (!await Until(() => Player is { IsLoaded: true }, 15_000)) { Check("the Popout opens", false, WhyNoPopout()); return false; }
         var page = PageOf(Player!); await JsUntil(page, "!!window.sim&&sim.played()", 8_000); await Js(page, "sim.seekTo(200);sim.speed(1.5)");
         var read = await Until(() => Player?.ReturnSecondsForTests >= 200, 8_000); Check("PiPlay reads the Popout's position", read, Player?.ReturnSecondsForTests); await Task.Delay(500); return read;
     }
@@ -177,7 +178,7 @@ internal static partial class Program
     /// <summary>Another video is opened. The address names it 1.5 seconds before the player has it, so PiPlay looks in between, and the time of the one before must not go along.</summary>
     static async Task Moves()
     {
-        const string slow = "{follows:1500}"; var popOut = Named<Button>("PopOutButton"); var auto = Named<ToggleButton>("AutoToggle"); s_plans["Popout"] = slow;
+        const string slow = "{follows:1500}"; var popOut = Named<Button>("PopOutButton"); s_plans["Popout"] = slow;
         void NoOldTime(string what, string? address, string? video = null) => Check($"{what}, without the old time", VideoIn(address) is { Length: > 0 } id && id != One && (video is null || id == video) && SecondsIn(address) is null or < 60, address);
         foreach (var (how, where, atOnce) in new[] { ("a recommendation", "#related a", false), ("the player's Next button", ".ytp-next-button", false), ("a recommendation, and back at once", "#related a", true) })
         {
@@ -189,10 +190,10 @@ internal static partial class Program
         }
         foreach (var byAuto in new[] { false, true })
         {
-            Case($"in the main window: another video, and out {(byAuto ? "by Auto" : "at once")}"); if (byAuto) { await Opens(slow, 200); await JsUntil(MainPage, "sim.played()", 5_000); await Click(auto); await Until(() => Player is { IsLoaded: true }, 12_000); await Closed(); await Task.Delay(1000); }   // Auto takes the open video first
+            Case($"in the main window: another video, and out {(byAuto ? "by Auto" : "at once")}"); if (byAuto) { await Opens(slow, 200); await JsUntil(MainPage, "sim.played()", 5_000); await SetAuto(true); await Until(() => Player is { IsLoaded: true }, 12_000); await Closed(); await Task.Delay(1000); }   // Auto takes the open video first
             else { await Opens(slow, 200); await JsUntil(MainPage, "sim.played()", 5_000); await Task.Delay(500); }
             await PressOn("#related a"); await Until(() => VideoIn(MainPage.CoreWebView2.Source) == Two, 2_000); if (!byAuto) Press(popOut);
-            await Until(() => Player is { IsLoaded: true }, 12_000); NoOldTime("the Popout starts the new video", Player?.CurrentLiveUrl, Two); await Closed(); if (byAuto) await Click(auto);
+            await Until(() => Player is { IsLoaded: true }, 12_000); NoOldTime("the Popout starts the new video", Player?.CurrentLiveUrl, Two); await Closed(); await SetAuto(false);
         }
         s_plans["Popout"] = "{}";
     }
@@ -206,7 +207,7 @@ internal static partial class Program
                 if (!dvr && there + here > 0) continue;
                 Case($"a stream, {what}; {at}"); s_plans["Popout"] = $"{{live:{{{live}}}}}"; await Opens($"{{live:{{{live},open:120}}}}", start: 0); await JsUntil(MainPage, "sim.played()", 5_000);
                 if (there > 0) { await Js(MainPage, $"sim.seekTo(sim.now().at-{there})"); await JsUntil(MainPage, "sim.now().plays", 5_000); }
-                await Task.Delay(1000); await Click(Named<Button>("PopOutButton")); if (!await Until(() => Player is { IsLoaded: true }, 12_000)) { Check("the Popout opens", false, Dialog()?.Title); Dialog()?.Close(); continue; }
+                await Task.Delay(1000); await Click(Named<Button>("PopOutButton")); if (!await Until(() => Player is { IsLoaded: true }, 12_000)) { Check("the Popout opens", false, WhyNoPopout()); Dialog()?.Close(); continue; }
                 var page = PageOf(Player!); var address = Player!.CurrentLiveUrl; await JsUntil(page, "!!window.sim&&sim.now().plays", 8_000); await Task.Delay(1000); var popout = await Sim(page); double Behind(JsonElement now) => now.GetProperty("behind").GetDouble();
                 Check($"{what}: the Popout goes on where the main window was", Math.Abs(Behind(popout) - there) < 8, FormattableString.Invariant($"{Behind(popout):0.0} s behind the live picture instead of {there}; {address}"));
                 if (here > 0) { await Js(page, $"sim.seekTo(sim.now().at-{here})"); await JsUntil(page, "sim.now().plays", 5_000); } else if (there == 0) await Js(page, "document.querySelector('#movie_player').seekToLiveHead()");
@@ -219,7 +220,7 @@ internal static partial class Program
     /// <summary>Pages that do not do what PiPlay asks: they do not stop their video, start it again, never name it, or have none.</summary>
     static async Task PagesThatResist()
     {
-        var popOut = Named<Button>("PopOutButton"); var auto = Named<ToggleButton>("AutoToggle"); var core = MainPage.CoreWebView2; core.IsMuted = false;   // the browser itself runs without sound
+        var popOut = Named<Button>("PopOutButton"); var core = MainPage.CoreWebView2; core.IsMuted = false;   // the browser itself runs without sound
         foreach (var (what, ms) in new[] { ("never", "1e9"), ("after 350 ms", "350") })
         {
             Case($"a page that stops its video {what}"); await Opens($"{{stubborn:{ms}}}"); await JsUntil(MainPage, "sim.played()", 5_000); var pressed = Ms; await Click(popOut); await Until(() => Player is { IsLoaded: true } || Dialog() is not null, 12_000); var took = Ms - pressed;
@@ -240,9 +241,9 @@ internal static partial class Program
             var back = await Sim(MainPage); Check("and after the return it plays with sound", !back.GetProperty("paused").GetBoolean() && !back.GetProperty("muted").GetBoolean() && !core.IsMuted, back);
         }
 
-        Case("a player that goes on giving another name than the address"); await Opens(); await JsUntil(MainPage, "sim.played()", 5_000); await Click(auto); await Until(() => Player is { IsLoaded: true }, 12_000); await Closed(); await Task.Delay(1000);   // Auto takes the open video first
+        Case("a player that goes on giving another name than the address"); await Opens(); await JsUntil(MainPage, "sim.played()", 5_000); await SetAuto(true); await Until(() => Player is { IsLoaded: true }, 12_000); await Closed(); await Task.Delay(1000);   // Auto takes the open video first
         await Js(MainPage, "sim.name='AAAAAAAAAAA'"); await PressOn("#related a"); var clock = Ms; var opened = await Until(() => Player is { IsLoaded: true }, 20_000);
-        Check("Auto still opens such a video, after ten seconds", opened && Ms - clock > 9_000 && VideoIn(Player?.CurrentLiveUrl) == Two, $"after {Ms - clock} ms: {Player?.CurrentLiveUrl}"); await Closed(); await Click(auto);
+        Check("Auto still opens such a video, after ten seconds", opened && Ms - clock > 9_000 && VideoIn(Player?.CurrentLiveUrl) == Two, $"after {Ms - clock} ms: {Player?.CurrentLiveUrl ?? WhyNoPopout()}"); await Closed(); await SetAuto(false);
 
         Case("a page without a player"); Plan("{player:false}"); var notice = Named<Border>("SourceNotice"); var asked = Ms; s_main.OpenProfile(Settings.Profiles[1]);
         Check("a profile on whose page there is no video says why nothing pops out", await Until(() => notice.IsVisible, 20_000) && Player is null && Dialog() is null, $"after {Ms - asked} ms: {Named<TextBlock>("SourceNoticeText").Text}"); Shot("offline-notice", s_main);

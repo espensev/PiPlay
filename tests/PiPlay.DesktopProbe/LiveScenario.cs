@@ -91,7 +91,7 @@ internal static partial class Program
 
     static async Task LiveScenario()
     {
-        var browser = Named<WebView2>("Browser"); var popOut = Named<Button>("PopOutButton"); var auto = Named<ToggleButton>("AutoToggle");
+        var browser = Named<WebView2>("Browser"); var popOut = Named<Button>("PopOutButton");
         Check("the browser starts", await Until(() => browser.CoreWebView2 is not null, 15_000)); var core = browser.CoreWebView2; core.IsMuted = true;
         if (await FindStream(browser, RightKind) is not { } id) { NotTested("a live stream of this kind: none was found"); return; }
         var url = $"https://www.youtube.com/watch?v={id}"; long opened = 0;
@@ -102,7 +102,7 @@ internal static partial class Program
             Case(how); SayAppLog("^$"); Stream? before = null;
             if (byAuto) for (var end = Ms + 60_000; Player is null && Ms < end; await Task.Delay(30)) before = await LiveNow(browser) ?? before;
             else { before = await SayLive("the main window", browser); await Click(popOut); }
-            if (!await Until(() => Player is { IsLoaded: true }, 15_000)) { Check($"{how}: the Popout opens", false, Dialog()?.Title); Dialog()?.Close(); return; }
+            if (!await Until(() => Player is { IsLoaded: true }, 15_000)) { Check($"{how}: the Popout opens", false, WhyNoPopout()); Dialog()?.Close(); return; }
             await Mute(); var p = Player!; var page = PageOf(p); var address = p.CurrentLiveUrl;
             if (await LivePlays(page, 60_000) is null) { NotTested($"{how}: the Popout did not play", await LiveNow(page)); await Closed(); return; }
             await Task.Delay(8000); var there = (await SayLive("the Popout after 8 s", page))!; var wanted = before is { Ad: false, Behind: { } b } ? b : 20;
@@ -116,6 +116,6 @@ internal static partial class Program
         }
         await Fresh(); await Until(() => Ms - opened > 120_000, 120_000); await OutAndBack("by the button, from a main window that has been open for two minutes");
         await Fresh(); await OutAndBack("by the button, from a page that has just begun to play");
-        core.Navigate("https://www.youtube.com/feed/history"); await Task.Delay(1500); await Click(auto); core.Navigate(url); await OutAndBack("by Auto", byAuto: true);
+        core.Navigate("https://www.youtube.com/feed/history"); await Task.Delay(1500); await SetAuto(true); core.Navigate(url); await OutAndBack("by Auto", byAuto: true);
     }
 }

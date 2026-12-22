@@ -32,7 +32,7 @@ internal static partial class Program
             var outDir = Path.GetFullPath(a[0]); Directory.CreateDirectory(outDir);
             var log = Path.Combine(outDir, "log.txt"); File.Delete(log);
             Environment.SetEnvironmentVariable("PROBE_OUT", outDir); Environment.SetEnvironmentVariable("PROBE_SCENARIO", a.Length > 1 ? a[1] : "profiles");
-            var code = Native.RunOnHiddenDesktop(Environment.ProcessPath!, "", a.Length > 1 && (a[1].StartsWith("live") || a[1] is "offline") ? 480_000 : 240_000);
+            var code = Native.RunOnHiddenDesktop(Environment.ProcessPath!, "", a.Length > 1 && (a[1].StartsWith("live") || a[1] is "offline" or "watch") ? 480_000 : 240_000);
             if (File.Exists(log)) Console.Write(File.ReadAllText(log));
             Console.WriteLine($"exit {code}");
             return code;

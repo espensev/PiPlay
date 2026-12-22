@@ -44,7 +44,7 @@ internal static partial class Program
 
     static async Task PositionScenario()
     {
-        var browser = Named<WebView2>("Browser"); var popOut = Named<Button>("PopOutButton"); var auto = Named<System.Windows.Controls.Primitives.ToggleButton>("AutoToggle");
+        var browser = Named<WebView2>("Browser"); var popOut = Named<Button>("PopOutButton");
         Check("the browser starts", await Until(() => browser.CoreWebView2 is not null, 15_000)); browser.CoreWebView2.IsMuted = true;
         await JsUntil(browser, Plays, 15_000); await Clean(browser); await Click(popOut);
         Check("the Popout opens", await Until(() => Player is { IsLoaded: true }, 15_000)); if (Player is null) return;
@@ -90,18 +90,18 @@ internal static partial class Program
             Case("another video in the main window, and out at once"); var picked = await Send(browser, Bunny, "a recommendation", PickRecommendation, 5_000); await Until(() => !browser.CoreWebView2.Source.Contains(Bunny), 2_000); Press(popOut);
             if (picked is null or "none") NotTested("a quick pop-out");
             else if (await Until(() => Player is { IsLoaded: true }, 12_000)) { await Mute(); var address = Player!.CurrentLiveUrl; await CheckStart("a quick pop-out starts the new video without the old time", PageOf(Player), address); await FirstPause(VideoIn(address)); }
-            else Check("a quick pop-out opens the Popout", false, Dialog()?.Title);
+            else Check("a quick pop-out opens the Popout", false, WhyNoPopout());
             await Closed();
         }
 
         // 4. The same by Auto.
         if (await At200(browser))
         {
-            await Click(auto); await Until(() => Player is { IsLoaded: true }, 12_000); await Closed();   // it takes the open video first
+            await SetAuto(true); await Until(() => Player is { IsLoaded: true }, 12_000); await Closed();   // it takes the open video first
             await Task.Delay(1500); Case("another video in the main window, and Auto"); var pressed = Ms; var picked = await Send(browser, Bunny, "a recommendation", PickRecommendation, 5_000);
             if (picked is null or "none") NotTested("a pop-out by Auto");
             else if (await Until(() => Player is { IsLoaded: true }, 12_000)) { await Mute(); var address = Player!.CurrentLiveUrl; Say($"     after {Ms - pressed} ms: {address}, picked {picked}"); await CheckStart("Auto starts the new video without the old time", PageOf(Player), address); }
-            else Check("Auto opens the Popout", false, Dialog()?.Title);
+            else Check("Auto opens the Popout", false, WhyNoPopout());
             SayRecord(pressed, 30); await Closed();
         }
     }

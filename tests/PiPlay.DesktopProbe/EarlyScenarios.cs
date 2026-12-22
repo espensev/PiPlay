@@ -13,6 +13,14 @@ internal static partial class Program
     static readonly List<(long At, bool On)> s_mutes = [];
     static bool MutedAt(long at) => s_mutes.LastOrDefault(m => m.At <= at).On;
 
+    /// <summary>Turns Auto on or off by mouse. While a video comes back the main window takes no command.</summary>
+    static async Task SetAuto(bool on)
+    {
+        var auto = Named<ToggleButton>("AutoToggle"); if (auto.IsChecked == on) return; await Until(() => auto.IsEnabled, 5_000); await Click(auto);
+        if (auto.IsChecked != on) Check($"a click turns Auto {(on ? "on" : "off")}", false, $"the button is {(auto.IsEnabled ? "on" : "off")}, and the click went to {s_target}");
+    }
+    static string WhyNoPopout() => $"dialog {Dialog()?.Title ?? "none"}; the button is {(Named<Button>("PopOutButton").IsEnabled ? "on" : "off")}: {Named<Button>("PopOutButton").ToolTip}; Auto {(Named<ToggleButton>("AutoToggle").IsChecked == true ? "on" : "off")}";
+
     const string AnyVideo = "[...document.querySelectorAll('video')].find(v=>v.readyState>0)";
 
     /// <summary>What could be heard: a frame has played ("playing"), the video is not muted, and neither is the window.</summary>
@@ -43,7 +51,7 @@ internal static partial class Program
         foreach (var (page, byAuto) in new[] { ("shorts/3jOPks7goKk", false), ("watch?v=eRsGyueVLvQ", false), ("shorts/3jOPks7goKk", false), ("watch?v=aqz-KE-bpKQ", true), ("watch?v=R6MlUcmOul8", true), ("watch?v=jNQXAC9IVRw", true) })
         {
             // Turning Auto on pops out whatever plays now, so do it on a page without a video.
-            if (byAuto && auto.IsChecked != true) { core.Navigate("https://www.youtube.com/feed/history"); await Task.Delay(1500); await Click(auto); }
+            if (byAuto && auto.IsChecked != true) { core.Navigate("https://www.youtube.com/feed/history"); await Task.Delay(1500); await SetAuto(true); }
             var url = "https://www.youtube.com/" + page; var how = $"{(byAuto ? "Auto" : "a quick press")}, {page}"; Case(how); core.Navigate(url);
             if (!byAuto)
             {
@@ -51,7 +59,7 @@ internal static partial class Program
                 for (var i = 0; i < 1500 && !Events().Any(x => x.What == "play"); i++) await Task.Delay(8);
                 await Click(button);
             }
-            if (!await Until(() => Player is { IsLoaded: true }, 12_000)) { Check($"the Popout opens: {how}", false, Dialog()?.Title); Dialog()?.Close(); continue; }
+            if (!await Until(() => Player is { IsLoaded: true }, 12_000)) { Check($"the Popout opens: {how}", false, WhyNoPopout()); Dialog()?.Close(); continue; }
             var opened = Ms; await Mute(); await Task.Delay(4000);
             Say("     0 ms: the Popout is shown"); SayRecord(opened - 1500, 60, opened);
             if (Events().Any(x => x.At > opened && x.What == "playing")) { restarts++; Say($"     YouTube started the video again by itself; paused again: {await JsUntil(browser, $"{AnyVideo}.paused", 2_500)}"); }
@@ -64,7 +72,7 @@ internal static partial class Program
             var plays = await JsUntil(browser, $"(()=>{{const v={AnyVideo};return !!v&&!v.paused&&!v.muted}})()", 8_000);
             Check($"after {way}, the main window plays with sound", plays && !core.IsMuted, $"window muted {core.IsMuted}, video {await Js(browser, $"(()=>{{const v={AnyVideo};return v?'paused '+v.paused+', muted '+v.muted:'none'}})()")}"); await Task.Delay(700);
         }
-        Say($"     YouTube started a video again by itself in {restarts} of 6 launches"); if (auto.IsChecked == true) await Click(auto);
+        Say($"     YouTube started a video again by itself in {restarts} of 6 launches"); await SetAuto(false);
     }
 
     /// <summary>The way PiPlay starts for someone who uses Auto: the last video loads and pops out by itself.</summary>
