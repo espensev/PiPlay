@@ -905,6 +905,43 @@ scenario("Return scripts leave time and speed alone during an ad or without a pl
   }
 });
 
+scenario("The playback read tells whose position it is, and an ad's clock from the video's", () => {
+  const read = (options, player) => {
+    const environment = createEnvironment(options);
+    environment.window.location.href = "https://www.youtube.com/watch?v=BBBBBBBBBBB";
+    Object.assign(environment.document.player, player);
+    environment.document.media.currentTime = 12.9;
+    environment.document.media.playbackRate = 1.5;
+    const written = environment.document.media.writes.length;
+    // Through JSON, as WebView2 hands it over.
+    const state = JSON.parse(JSON.stringify(execute(environment, input.readStateScript)));
+    equal(environment.document.media.writes.length, written, "a read changes nothing");
+    return state;
+  };
+  const named = { getVideoData: () => ({ video_id: "AAAAAAAAAAA" }), getCurrentTime: () => 200.9 };
+
+  const plain = read({}, named);
+  equal(`${plain.documentUrl.slice(-11)} ${plain.videoId}`, "BBBBBBBBBBB AAAAAAAAAAA", "the address and the player can differ");
+  equal(`${plain.currentTime} ${plain.playbackRate}`, "12 1.5", "without an ad the element tells time and speed");
+
+  for (const adClass of ["ad-showing", "ad-interrupting"]) {
+    const ad = read({ adClass }, named);
+    equal(`${ad.currentTime} ${ad.playbackRate} ${ad.videoId}`, "200 null AAAAAAAAAAA", `${adClass}: the video's time, not the ad's`);
+    equal(`${ad.paused} ${ad.volume} ${ad.muted}`, "true 1 false", `${adClass}: the rest is the player's`);
+    for (const [what, getCurrentTime] of [
+      ["no method", undefined], ["an error", () => { throw new Error("no"); }], ["no number", () => NaN], ["nothing", () => undefined],
+    ]) {
+      equal(read({ adClass }, { ...named, getCurrentTime }).currentTime, null, `${adClass}: ${what} is an unknown time`);
+    }
+  }
+  for (const [what, getVideoData] of [
+    ["no method", undefined], ["an error", () => { throw new Error("no"); }], ["nothing", () => undefined], ["no video", () => ({})],
+  ]) {
+    const silent = read({}, { getVideoData });
+    equal(`${silent.videoId ?? null} ${silent.currentTime}`, "null 12", `${what}: the read still works`);
+  }
+});
+
 scenario("On a Shorts page every script reaches the Short, not the hidden watch player", () => {
   const page = pathname => {
     const environment = createEnvironment({ pathname });
@@ -916,6 +953,8 @@ scenario("On a Shorts page every script reaches the Short, not the hidden watch 
     const player = new FakeElement("div", { id: "shorts-player", classes: ["html5-video-player"] });
     player.appendChild(short);
     document.body.appendChild(player);
+    document.player.getVideoData = () => ({ video_id: "watch" });
+    player.getVideoData = () => ({ video_id: "short" });
     environment.window.location.href = `https://www.youtube.com${pathname}`;
     return { environment, watch, short };
   };
@@ -924,7 +963,8 @@ scenario("On a Shorts page every script reaches the Short, not the hidden watch 
     equal(execute(environment, input.suppressScript), true, `${pathname}: silenced`);
     equal(`${players[wanted].paused} ${players[wanted].muted}`, "true true", `${pathname}: the playing video stops`);
     equal(`${players[other].paused} ${players[other].muted}`, "false false", `${pathname}: the other one is left alone`);
-    equal(execute(environment, input.readStateScript).currentTime, players[wanted].currentTime, `${pathname}: position`);
+    const state = execute(environment, input.readStateScript);
+    equal(`${state.currentTime} ${state.videoId}`, `${players[wanted].currentTime} ${wanted}`, `${pathname}: position and whose it is`);
     for (const [name, script] of Object.entries(input.returnScripts)) {
       const { environment: fresh, ...both } = page(pathname);
       const untouched = both[other].writes.length;

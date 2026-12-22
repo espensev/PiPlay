@@ -490,6 +490,12 @@ public partial class PlayerWindow : Window
     {
         if (YouTubeUrlHelper.TryParse(source, out var t) && t.VideoId is not null)
         {
+            if (t.VideoId != _returnState.VideoId)
+            {
+                // Where the video before stood says nothing about this one. Sound and speed are the player's.
+                _returnState.LastKnownSeconds = null;
+                _returnState.Paused = null;
+            }
             _returnState.VideoId = t.VideoId;
             // Follows the video, including to null: a video OUTSIDE the list (recommendation
             // click) must not return wearing the stale playlist context.
@@ -786,20 +792,15 @@ public partial class PlayerWindow : Window
         var core = Player.CoreWebView2;
         // Authentication/error surfaces can complete inside the normal player during redirects,
         // but they have no video state to read. Keep the cheap URL-shape check outside WebView IPC.
-        if (core is null || !YouTubeUrlHelper.IsWatchUrl(core.Source)
-            || !TryBeginSyncPoll(out var generation)) return;
+        if (core is null || !NamesVideo(core.Source) || !TryBeginSyncPoll(out var generation)) return;
 
         try
         {
             var state = await YouTubeDomBridge.ReadPlayerStateAsync(core);
             if (state is null || !IsSyncPollCurrent(generation) || _finalReturnPlaybackCaptured) return;
 
-            // The popout is the active surface now: if it came up paused, nudge play once
-            // (play() is an allowed control under docs/YouTube_Compliance.md). Best-effort; never forced again.
-            // A popout launched from a paused source is never auto-nudged.
-            if (_nudgePlayOnInitialPause && !_nudgedPlay && state.Paused)
+            if (TakePlayNudge(state))
             {
-                _nudgedPlay = true;
                 await YouTubeDomBridge.PlayAsync(core);
                 if (!IsSyncPollCurrent(generation) || _finalReturnPlaybackCaptured) return;
             }
@@ -813,6 +814,22 @@ public partial class PlayerWindow : Window
             EndSyncPoll();
         }
     }
+
+    /// <summary>
+    /// The popout is the active surface now: whether it came up paused and gets one nudge to play
+    /// (play() is an allowed control under docs/YouTube_Compliance.md). The first read decides, because
+    /// any later pause is somebody's own. A popout launched from a paused source is never nudged.
+    /// </summary>
+    internal bool TakePlayNudge(PlayerState state)
+    {
+        if (!_nudgePlayOnInitialPause || _nudgedPlay) return false;
+        _nudgedPlay = true;
+        return state.Paused;
+    }
+
+    /// <summary>A watch page, or a Short someone opened in the Popout.</summary>
+    internal static bool NamesVideo(string? source) =>
+        YouTubeUrlHelper.TryParse(source, out var target) && target.VideoId is not null;
 
     internal async Task<PlayerReturnState> CaptureReturnStateNowAsync()
     {
@@ -837,13 +854,14 @@ public partial class PlayerWindow : Window
         // NavigationCompleted may still be pending when Bring video back samples the mounted video.
         if (!YouTubeUrlHelper.TryParse(state.DocumentUrl, out var target) || target.VideoId is null ||
             !PopoutTargetResolver.MatchesAddress(target, liveSource)) return;
-        _returnState.VideoId = target.VideoId;
-        _returnState.PlaylistId = target.PlaylistId;
-        _returnState.LastKnownSeconds = state.CurrentTime;
-        _returnState.Paused = state.Paused;
+        TrackReturnIdentity(state.DocumentUrl);
         _returnState.Volume = state.Volume;
         _returnState.Muted = state.Muted;
-        _returnState.PlaybackRate = state.PlaybackRate;
+        _returnState.PlaybackRate = state.PlaybackRate ?? _returnState.PlaybackRate;
+
+        if (!state.IsOf(target.VideoId)) return;
+        _returnState.LastKnownSeconds = state.CurrentTime ?? _returnState.LastKnownSeconds;
+        _returnState.Paused = state.Paused;
     }
 
     private bool TryBeginSyncPoll(out int generation)

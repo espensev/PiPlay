@@ -1109,7 +1109,7 @@ public partial class MainWindow : Window
             var state = await YouTubeDomBridge.ReadPlayerStateAsync(core);
             var decision = AutoPopoutPolicy.Decide(
                 autoEnabled: true,
-                isPlaying: state is { Paused: false },
+                state,
                 isWatchVideo,
                 currentVideoId: target.VideoId,
                 lastHandledVideoId: _autoLastHandledVideoId,
@@ -2341,7 +2341,6 @@ public partial class MainWindow : Window
             _sourceVolumeAtPopout = launchState?.Volume;
             _sourceMutedAtPopout = launchState?.Muted;
             _sourcePlaybackRateAtPopout = launchState?.PlaybackRate;
-            var seconds = launchState?.CurrentTime;
 
             // 2) Resolve the currently visible Source video first; canonical is only a fallback for
             // pages whose address does not expose a playable target.
@@ -2393,7 +2392,7 @@ public partial class MainWindow : Window
             // watch page (ADR-0010).
             var presentation = PopoutPresentationPolicy.ResolveEffectivePresentation(
                 ResolveActiveProfilePresentation(target.VideoId, target.PlaylistId), _settings.Player.FocusedPresentation);
-            var launchSeconds = PopoutTargetResolver.ResolveLaunchSeconds(target, seconds);
+            var launchSeconds = PopoutTargetResolver.ResolveLaunchSeconds(target, launchState);
             target.StartSeconds = launchSeconds;
             var popoutUrl = YouTubeUrlHelper.BuildWatchUrl(target, launchSeconds);
 

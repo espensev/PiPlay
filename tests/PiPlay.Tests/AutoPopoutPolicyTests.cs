@@ -31,8 +31,30 @@ public class AutoPopoutPolicyTests
         AutoPopDecision expected)
     {
         Assert.Equal(expected, AutoPopoutPolicy.Decide(
-            autoEnabled, isPlaying, isWatchVideo, currentVideoId, lastHandledVideoId, popoutActive));
+            autoEnabled, State(playing: isPlaying, currentVideoId), isWatchVideo, currentVideoId, lastHandledVideoId, popoutActive));
     }
+
+    [Theory]
+    [InlineData(A,    B, AutoPopDecision.Skip)]   // someone picked B; the player still has A, and A's position
+    [InlineData(B,    B, AutoPopDecision.Pop)]
+    [InlineData(null, B, AutoPopDecision.Pop)]    // the player does not say: the address counts
+    [InlineData(null, A, AutoPopDecision.Skip)]
+    public void Decide_waits_until_the_player_has_the_video_of_the_address(
+        string? inPlayer, string address, AutoPopDecision expected)
+    {
+        var state = State(playing: true, inPlayer) with { DocumentUrl = $"https://www.youtube.com/watch?v={address}" };
+
+        Assert.Equal(expected, AutoPopoutPolicy.Decide(
+            autoEnabled: true, state, isWatchVideo: true, currentVideoId: B, lastHandledVideoId: A, popoutActive: false));
+    }
+
+    [Fact]
+    public void Decide_skips_a_page_without_a_readable_video() =>
+        Assert.Equal(AutoPopDecision.Skip, AutoPopoutPolicy.Decide(
+            autoEnabled: true, state: null, isWatchVideo: true, currentVideoId: A, lastHandledVideoId: null, popoutActive: false));
+
+    private static PlayerState State(bool playing, string? videoId) =>
+        new(CurrentTime: 201, Paused: !playing, Duration: 635, Volume: 1, Muted: false, PlaybackRate: 1) { VideoId = videoId };
 
     [Theory]
     [InlineData(true,  true,  A,    null, false, true)]

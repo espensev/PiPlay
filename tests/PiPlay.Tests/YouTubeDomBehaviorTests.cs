@@ -117,6 +117,54 @@ public class YouTubeDomBehaviorTests
         Assert.Contains("DOM HARNESS PASS", output, StringComparison.Ordinal);
     }
 
+    private const string ReadState = """{"documentUrl":"https://www.youtube.com/watch?v=BBBBBBBBBBB","videoId":"AAAAAAAAAAA","currentTime":200,"paused":false,"duration":635,"volume":0.4,"muted":true,"playbackRate":1.5}""";
+
+    [Fact]
+    public void Playback_state_is_read_with_the_video_it_belongs_to()
+    {
+        var state = YouTubeDomBridge.ParsePlayerState(ReadState)!;
+
+        Assert.Equal((200, false, 635, 0.4, true, 1.5),
+            (state.CurrentTime, state.Paused, state.Duration, state.Volume, state.Muted, state.PlaybackRate));
+        Assert.Equal(("https://www.youtube.com/watch?v=BBBBBBBBBBB", "AAAAAAAAAAA"), (state.DocumentUrl, state.VideoId));
+        Assert.True(state.IsOf("AAAAAAAAAAA"));
+        Assert.False(state.IsOf("BBBBBBBBBBB"));
+    }
+
+    [Theory]
+    [InlineData("\"currentTime\":200", "\"currentTime\":null")]   // an ad, and the player does not say
+    [InlineData("\"playbackRate\":1.5", "\"playbackRate\":null")]
+    public void What_an_ad_hides_is_unknown_not_zero(string known, string hidden)
+    {
+        var state = YouTubeDomBridge.ParsePlayerState(ReadState.Replace(known, hidden))!;
+
+        Assert.True(state.CurrentTime is null ^ state.PlaybackRate is null);
+        Assert.Equal("AAAAAAAAAAA", state.VideoId);
+    }
+
+    [Theory]
+    [InlineData("\"videoId\":null,")]
+    [InlineData("\"videoId\":\"\",")]
+    [InlineData("\"videoId\":\"not an id\",")]
+    [InlineData("\"videoId\":7,")]
+    [InlineData("")]
+    public void A_player_that_does_not_name_its_video_leaves_the_address_to_count(string videoId)
+    {
+        var state = YouTubeDomBridge.ParsePlayerState(ReadState.Replace("\"videoId\":\"AAAAAAAAAAA\",", videoId))!;
+
+        Assert.Null(state.VideoId);
+        Assert.Equal(200, state.CurrentTime);
+        Assert.True(state.IsOf("BBBBBBBBBBB"));
+        Assert.False(state.IsOf("AAAAAAAAAAA"));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("not json")]
+    [InlineData("[]")]
+    public void A_page_without_a_video_has_no_playback_state(string raw) =>
+        Assert.Null(YouTubeDomBridge.ParsePlayerState(raw));
+
     [Fact]
     public void Returning_video_reaches_the_page_only_through_the_guarded_seek_scripts()
     {

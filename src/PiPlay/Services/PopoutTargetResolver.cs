@@ -88,10 +88,12 @@ public static class PopoutTargetResolver
     /// <summary>
     /// Chooses the initial Popout timestamp. A playlist-only page may expose an unrelated video
     /// element through a miniplayer or preview, so neither that DOM timestamp nor a timestamp on the
-    /// playlist URL may be applied to the first item adopted for launch.
+    /// playlist URL may be applied to the first item adopted for launch. Nor may the time of the video
+    /// before, which the page still plays just after someone picked another.
     /// </summary>
-    public static int? ResolveLaunchSeconds(YouTubeTarget target, int? sourceSeconds) =>
-        target.IsPlaylistOnly ? null : sourceSeconds ?? target.StartSeconds;
+    public static int? ResolveLaunchSeconds(YouTubeTarget target, PlayerState? source) =>
+        target.IsPlaylistOnly ? null
+        : (source is not null && source.IsOf(target.VideoId) ? source.CurrentTime : null) ?? target.StartSeconds;
 
     /// <summary>
     /// A DOM read yields back to the dispatcher, so the YouTube SPA can advance the Source underneath

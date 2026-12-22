@@ -39,6 +39,9 @@
 - Your profiles and settings are no longer lost when another program has the settings file open as PiPlay starts. PiPlay waits a moment, then asks whether to try again or go on without them.
 - Editing or deleting a profile, Done in Settings and Reset app state say so when PiPlay cannot save. They looked done.
 - Clear browser data no longer keeps a theme you were only trying out in Settings.
+- A video no longer starts at the time of the one before it. With Auto on, that happened to nearly every video you picked. It also happened when you picked another video in the Popout and closed it at once, and after a Short opened there.
+- An ad no longer hides where the video stood. Popping out or closing the Popout during an ad took the ad's own time.
+- The first pause in a Popout holds. PiPlay started the video again.
 
 ## 0.16.3 — 2026-12-03 (build 47)
 
