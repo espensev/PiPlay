@@ -983,7 +983,26 @@ scenario("A live stream goes to the moment on the player's clock, by the distanc
   equal(media.currentTime, 46867);
 });
 
-scenario("Return scripts leave time and speed alone during an ad, without a player and until the video has started", () => {
+scenario("The marks belong to one wait, and a page that had no video yet begins anew", () => {
+  const environment = createEnvironment();
+  const { window, document } = environment;
+  window.location.href = "https://www.youtube.com/watch?v=AAAAAAAAAAA";
+  const look = (id = "wait-1") => execute(environment, input.waitingLookScript.replaceAll("wait-1", id));
+  const listeners = () => ["pointerdown", "pointerup", "pointercancel", "click", "keydown"]
+    .reduce((sum, type) => sum + window.listenerCount(type), document.listenerCount("ratechange"));
+
+  equal(`${look().newDocument} ${look().newDocument}`, "true false", "the first look, and the next");
+  const find = document.querySelector;
+  document.querySelector = () => null;
+  equal(look(), null, "no video yet");
+  document.querySelector = find;
+  equal(look().newDocument, true, "what was told before says nothing about the video that has come");
+
+  const one = listeners();
+  equal(`${look("wait-2").look} ${listeners()}`, `1 ${one}`, "another wait counts from one and leaves nothing of the last");
+});
+
+scenario("Return scripts leave time, speed and playing alone during an ad, without a player and until the video has started", () => {
   const postures = [
     { name: "no ad", retime: true },
     { name: "ad-showing", adClass: "ad-showing", refused: "an ad is showing" },
@@ -998,6 +1017,7 @@ scenario("Return scripts leave time and speed alone during an ad, without a play
   const expected = {
     retime: { retimed: "currentTime,playbackRate", rest: "" },
     retimeSpeedOnly: { retimed: "playbackRate", rest: "" },
+    pause: { retimed: "", rest: "", pauses: 1 },
     sound: { retimed: "", rest: "volume,muted" },
   };
   equal(Object.keys(input.returnScripts).sort().join(","), Object.keys(expected).sort().join(","),
@@ -1019,7 +1039,7 @@ scenario("Return scripts leave time and speed alone during an ad, without a play
       equal(media.writes.filter(retimes).join(","), posture.retime ? want.retimed : "", `${when}: time and speed`);
       equal(media.writes.filter(write => !retimes(write)).join(","), want.rest, `${when}: other writes`);
       if (name !== "sound") equal(taken.refused, posture.refused, `${when}: says why the page could not take it`);
-      equal(media.playCount + media.pauseCount, 0, `${when}: neither play nor pause`);
+      equal(`${media.playCount} ${media.pauseCount}`, `0 ${posture.retime && want.pauses || 0}`, `${when}: plays and pauses`);
     }
   }
 });
@@ -1094,7 +1114,8 @@ scenario("Return scripts say no when the page has no video", () => {
   for (const [name, script] of Object.entries(input.returnScripts)) {
     const environment = createEnvironment({ includePlayer: false });
     environment.document.querySelector = () => null;
-    if (name !== "sound") equal(execute(environment, script).refused, "no video", name);
+    const answer = execute(environment, script);
+    equal(name === "sound" ? answer : answer.refused, name === "sound" ? false : "no video", name);
   }
 });
 
@@ -1125,9 +1146,9 @@ scenario("On a Shorts page every script reaches the Short, not the hidden watch 
     for (const [name, script] of Object.entries(input.returnScripts)) {
       const { environment: fresh, ...both } = page(pathname);
       const untouched = both[other].writes.length;
-      const before = both[wanted].writes.length;
+      const touches = media => media.writes.length + media.pauseCount, before = touches(both[wanted]);
       execute(fresh, script.replace("watch?v=AAAAAAAAAAA", pathname.slice(1)).replace('"AAAAAAAAAAA"', `"${wanted}"`));
-      assert(both[wanted].writes.length > before, `${pathname}: ${name} reaches the video`);
+      assert(touches(both[wanted]) > before, `${pathname}: ${name} reaches the video`);
       equal(`${both[other].writes.length} ${both[other].playCount} ${both[other].pauseCount}`, `${untouched} 0 0`,
         `${pathname}: ${name} leaves the other one alone`);
     }

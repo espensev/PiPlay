@@ -76,15 +76,18 @@ public class SourcePlaybackTests : IDisposable
         public void StartsLoading(string video)
         {
             _browser.NavigationStarting(Opened!);
-            PageIsNow(Opened!, $"page.load('{Opened}', '{video}', {StartIn(Opened!)})");
-            _browser.ContentLoading();
+            PageIsNow(Opened!);
+            Begins(video, StartIn(Opened!));
         }
 
         /// <summary>The page loads itself anew, before the last of it had loaded.</summary>
-        public void StartsLoadingAgain(string video, int at)
+        public void StartsLoadingAgain(string video, int at) => Begins(video, $"{at}");
+
+        private void Begins(string video, string at)
         {
-            Page.Does($"page.load('{Opened}', '{video}', {at})");
-            _browser.ContentLoading();
+            Page.Does($"(page.load('{Opened}', '{video}', {at}), page.hasVideo = false)");
+            _browser.ContentLoading();   // the document is still empty
+            Page.Does("page.hasVideo = true");
         }
 
         /// <summary>Everything on the page has loaded, which can be seconds after its video began to play.</summary>
@@ -199,6 +202,38 @@ public class SourcePlaybackTests : IDisposable
         Assert.False(source.Page.Paused);
         source.Expect(200, 1.5);
         Assert.Equal("false", source.Page.Does("page.media.muted"));
+    });
+
+    [Fact]
+    public void A_page_that_does_not_take_the_sound_at_once_gets_it_later() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.PopOut();
+        source.Page.Does("page.hasVideo = false");
+
+        source.BringBack(at: 200);
+        Assert.Equal("true", source.Page.Does("page.media.muted"));
+        source.Page.Does("page.hasVideo = true");
+        StaTestThread.PumpFor(150);
+
+        Assert.Equal("[0.4,false]", source.Page.Does("[page.media.volume, page.media.muted]"));
+        source.Expect(200, 1.5);
+        Assert.Equal("true", source.Page.Does("page.window.__piplayWait === undefined"));
+    });
+
+    [Fact]
+    public void A_wait_that_is_over_writes_nothing_more() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source { LoadsSlowly = true };
+        source.PopOut();
+        source.Page.Does("(page.ad(true), page.videoTime = 60)");
+        source.BringBack(at: 200);
+        source.AdEnds();
+
+        source.AfterLook = () => source.Window.NavigateTo($"{Watch(A)}&t=300s");   // and the page before is still there
+        StaTestThread.PumpFor(150);
+
+        Assert.Empty(source.Page.Writes);
     });
 
     [Fact]

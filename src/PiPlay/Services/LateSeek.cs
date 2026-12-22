@@ -14,7 +14,7 @@ namespace PiPlay.Services;
 /// is somebody's own.
 /// </para>
 /// </summary>
-/// <param name="pause">The video was paused in the Popout, and this page starts it by itself.</param>
+/// <param name="pause">The video was paused in the Popout.</param>
 internal sealed class LateSeek(string videoId, int? seconds, double? playbackRate, bool pause = false)
 {
     internal static readonly TimeSpan Patience = TimeSpan.FromMinutes(10);   // longer than any ad seen
@@ -36,10 +36,13 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
     private long? _began;
     private int? _missedTime;
     private double? _missedRate;
-    private bool _saidWhy;
+    private bool _saidWhy, _gaveUp;
 
     /// <summary>Marks what this wait put into the page. Another document does not have it.</summary>
-    internal string Id { get; } = Guid.NewGuid().ToString("N");
+    internal string Id { get; init; } = Guid.NewGuid().ToString("N");
+
+    /// <summary>The sound, once the page did not take it: it hung, or had no video yet.</summary>
+    internal (double? Volume, bool? Muted)? Sound { get; set; }
 
     internal Func<long> Clock { private get; init; } = () => Environment.TickCount64;
 
@@ -48,36 +51,35 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
         (_missedTime, _missedRate) is (null, null) ? null : (_missedTime, _missedRate);
 
     /// <summary>One look at the page, and a write if the page can take it.</summary>
-    /// <param name="retime">Sets time and speed, unless the page is no longer the one that was looked at.</param>
+    /// <param name="retime">Sets time and speed and pauses, unless the page is no longer the one that was
+    /// looked at.</param>
+    /// <param name="giveSound">Tells whether the page took it.</param>
     /// <returns>Whether there is nothing left to do.</returns>
     internal async Task<bool> TryFinishAsync(string? address, Func<Task<PlayerState?>> read,
-        Func<PlayerState, int?, double?, Task<RetimeResult>> retime, Func<Task>? pausePage = null)
+        Func<PlayerState, int?, double?, bool, Task<RetimeResult>> retime, Func<double?, bool?, Task<bool>> giveSound)
     {
         var asked = Clock();
         _began ??= asked;
-        if (!YouTubeUrlHelper.TryParse(address, out var page) || page.VideoId != videoId) return true;
+        if (_gaveUp || !YouTubeUrlHelper.TryParse(address, out var page) || page.VideoId != videoId) return true;
         if (asked - _began >= Patience.TotalMilliseconds)
         {
-            Log.Warn("Returned video: the page could not take its position or speed in time.");
+            Log.Warn("Returned video: the page did not take everything in time.");
             (_missedTime, _missedRate) = (_seconds ?? _missedTime, _rate ?? _missedRate);
-            return true;
+            return _gaveUp = true;
         }
         // A player that does not name its video may still hold the one before (see PlayerState.Settle).
         if (Follow(await read(), asked) is not { VideoId: not null } state) return false;
 
-        if (_pause && state is { HasPlayed: true, PlaybackRate: not null })   // the video itself, not an ad
-        {
-            _pause = false;   // once: who plays it after this wants it to play
-            if (!state.Paused && pausePage is not null) await pausePage();
-        }
-        if (_seconds is null && _rate is null && !_pause) return true;
+        if (Sound is { } sound && await giveSound(sound.Volume, sound.Muted)) Sound = null;
+        if (IsDone) return true;
 
         var time = _sentTime is null ? _seconds : null;
         var rate = _sentRate is null && !Same(state.PlaybackRate, _rate) ? _rate : null;
-        if (time is null && rate is null) return false;
+        var pause = _pause && state is { HasPlayed: true, PlaybackRate: not null };   // the video itself plays, no ad
+        if (time is null && rate is null && !pause) return false;
 
         asked = Clock();
-        var result = await retime(state, time, rate);
+        var result = await retime(state, time, rate, pause);
         if (result.Refused is { } why)
         {
             if (!_saidWhy) Log.Info($"Returned video: its position or speed waits ({why}).");
@@ -87,8 +89,11 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
         if (result.Error is { } error) Log.Warn($"Returned video: the page did not take its position or speed ({error}).");
         if (time is { } second) _sentTime = (result.From ?? state.CurrentTime, result.Aim ?? second, asked);
         if (rate is { } speed) _sentRate = (result.FromRate ?? state.PlaybackRate, speed);
-        return false;   // only the next look tells whether they stayed
+        if (pause) _pause = false;   // once: who plays it after this wants it to play
+        return IsDone;   // time and speed are not: only the next look tells whether they stayed
     }
+
+    private bool IsDone => _seconds is null && _rate is null && !_pause && Sound is null;
 
     /// <summary>What a new Popout should take over: the page itself has not got there yet.</summary>
     internal PlayerState? Correct(PlayerState? state) => Follow(state, Clock()) is not { } own ? state
@@ -99,7 +104,8 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
     /// <returns>The state, or null when it is not one of this video.</returns>
     private PlayerState? Follow(PlayerState? state, long asked)
     {
-        var own = state is not null && state.IsOf(videoId) ? state : null;
+        if (state is null) return null;   // no answer, so whatever moves meanwhile shows at the next one
+        var own = state.IsOf(videoId) ? state : null;
         var before = _last;
         _last = (own?.CurrentTime, own is { IsStarted: true } ? own.PlaybackRate : null, asked);
         if (own is null) return null;
@@ -117,7 +123,9 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
 
         if (_seconds is { } second) FollowTime(second);
         if (_rate is { } speed) FollowRate(speed);
-        if (own.PlayPicked) _pause = false;
+        // YouTube starts a video before it has a picture. One that stands still with a picture does not start
+        // by itself any more, so whoever plays it wants it to play.
+        if (own.PlayPicked || own is { IsStarted: true, Paused: true, PlaybackRate: not null }) _pause = false;
         return own;
 
         void FollowTime(int wanted)
@@ -145,7 +153,8 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
                 }
             }
             else if (before.Place is { } last && !IsAt(last, before.At)) PickedAnotherTime();
-            else if (Math.Abs(at - wanted) <= Near) _seconds = null;   // YouTube has started it there itself
+            else if (own is { IsStarted: true, PlaybackRate: not null } && Math.Abs(at - wanted) <= Near)
+                _seconds = null;   // YouTube has started it there itself
         }
 
         void FollowRate(double wanted)
