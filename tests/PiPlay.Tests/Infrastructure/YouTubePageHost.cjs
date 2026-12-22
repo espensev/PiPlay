@@ -30,7 +30,8 @@ class Page {
       classList: { contains: name => this.adClasses.has(name) },
       getVideoData: () => ({ video_id: this.video, isLive: !!this.stream }),
       getCurrentTime: () => this.videoTime ?? this.media.currentTime + (this.stream ? this.stream.ahead : 0),
-      getProgressState: () => ({ allowSeeking: !this.stream || this.stream.rewinds }),
+      // While an ad shows this is the ad's, also on a stream (measured).
+      getProgressState: () => ({ allowSeeking: !this.adClasses.size && (!this.stream || this.stream.rewinds) }),
     });
     this.load(address, video, at);
   }

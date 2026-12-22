@@ -641,6 +641,17 @@ public class SourcePlaybackTests : IDisposable
     });
 
     [Fact]
+    public void A_live_stream_pops_out_at_its_moment_during_an_ad_too() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.Page.Does($"(page.goesLive({StreamToElement}, 46800), page.ad(true))");
+
+        source.PopOut();
+
+        Assert.Equal($"{Watch(A)}&t={StreamToElement + 46800}s", source.Popout!.CurrentUrlForTests);
+    });
+
+    [Fact]
     public void A_live_stream_that_YouTube_takes_back_is_set_again() => StaTestThread.Invoke(() =>
     {
         var source = new Source();
@@ -669,6 +680,38 @@ public class SourcePlaybackTests : IDisposable
 
         Assert.Empty(source.Page.Writes);
         Assert.False(source.Page.Paused);
+    });
+
+    [Fact]
+    public void A_live_stream_that_an_ad_moves_on_still_goes_to_the_Popouts_moment() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.Page.Does($"page.goesLive({StreamToElement}, 46800)");
+        source.PopOut();
+        source.Page.Does("page.ad(true)");
+        source.BringBack(at: StreamToElement + 46200, rate: 1);   // ten minutes behind
+        Assert.Empty(source.Page.Writes);
+
+        source.Page.Does("(page.ad(false), page.values.currentTime = 46810)");   // by the length of the ad (seen once)
+        StaTestThread.PumpFor(150);
+
+        source.Expect(46200, 1);
+    });
+
+    [Fact]
+    public void A_live_stream_that_cannot_be_rewound_takes_no_place_either() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.Page.Does($"page.goesLive({StreamToElement}, 46800, false)");
+        source.PopOut();
+
+        // The Popout closed during an ad. Then nobody can tell that the stream cannot be rewound, and it has a place.
+        source.BringBack(at: StreamToElement + 46800 + 120);
+        StaTestThread.PumpFor(200);
+
+        Assert.Equal([$"{A} playbackRate=1.5"], source.Page.Writes);
+        Assert.False(source.Page.Paused);
+        Assert.Equal("true", source.Page.Does("page.window.__piplayWait === undefined"));   // and PiPlay has finished
     });
 
     // --- A speed can wait without a time ---
