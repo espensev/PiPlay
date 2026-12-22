@@ -104,8 +104,9 @@
       </StackPanel>
     </Grid>
 
-    <!-- Always there, so a line that comes or goes never moves what the pointer is about to click. -->
-    <DockPanel x:Name="Note" MinHeight="18">
+    <!-- Never collapsed: an empty text keeps the height of a line, so one that comes or goes does not move
+         what the pointer is about to click. -->
+    <DockPanel x:Name="Note">
       <Border x:Name="NoteChip" Width="12" Height="12" Margin="0,3,6,0" VerticalAlignment="Center"
               CornerRadius="{DynamicResource RadiusScrollbarThumb}" Visibility="Collapsed" />
       <TextBlock x:Name="NoteText" FontSize="12" Margin="0,2,0,0" VerticalAlignment="Center" TextWrapping="Wrap"
