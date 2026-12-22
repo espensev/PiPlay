@@ -66,6 +66,10 @@
 - After a click on a button in the Popout's top bar, the bar hides again. It stayed until you clicked the video.
 - A double click on the Popout's view button switches once. Its second click could switch back, or turn off Fade.
 - The Pin button in the Focused view follows the pin of a profile that you open.
+- Accent intensity above 50% now has an effect you can see. The accent spreads over the title bar, the frame around the page, the card in the main window, the head of Settings and the Popout's top bar. Up to 50% nothing changes.
+- The Settings tabs, the buttons on the Privacy tab and the Dismiss button above the page have the size of the chosen theme.
+- The thin line before the Settings button can be seen.
+- At a display scale of 125, 150 or 175%, the lines between the parts of a window are sharp.
 
 ## 0.16.3 — 2026-12-03 (build 47)
 

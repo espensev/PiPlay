@@ -115,9 +115,9 @@ public static class ThemeCatalog
     /// <para>
     /// 0 = the accent paints only the primary action (the pre-v0.9.0 look: no title-bar wash, neutral
     /// toolbar glyphs). At 50 the glyphs have reached full accent and the wash matches v0.9.0's 1.45
-    /// target exactly. From 50–100 only the wash deepens, up to its restrained ceiling. This is a user
-    /// preference, not a preset trait — switching theme presets must not reset it, the same way a custom
-    /// accent survives a preset switch.
+    /// target exactly. From 50–100 the wash deepens and spreads to PiPlay's other surfaces
+    /// (docs/Theme_Preset_Differences.md). This is a user preference, not a preset trait — switching theme
+    /// presets must not reset it, the same way a custom accent survives a preset switch.
     /// </para>
     /// </summary>
     public const int DefaultAccentIntensity = 50;

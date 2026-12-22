@@ -1318,7 +1318,7 @@ public partial class MainWindow : Window
         ProfilesButtonRail.Visibility = name is null ? Visibility.Collapsed : Visibility.Visible;
         ProfilesButtonText.Text = name ?? "Profiles";
         ProfilesButtonText.SetResourceReference(TextBlock.ForegroundProperty,
-            name is null ? "TextSecondary" : "TextPrimary");
+            name is null ? "AccentShellText" : "TextPrimary");
         ProfilesButton.ToolTip = name ?? "Profiles";
         System.Windows.Automation.AutomationProperties.SetName(ProfilesButton,
             name is null ? "Profiles. None active" : $"Profiles. Active: {name}");

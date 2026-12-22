@@ -4,13 +4,6 @@ The owner retained three presets, three Settings tabs, the accent dial and color
 
 ## 3. Findings
 
-### 3.2 Medium
-
-| ID | Evidence | Open decision |
-|---|---|---|
-| M-13 | In 0.15.1 renders, moving intensity from 50 to 100 changed no header pixel by more than 24/255. Glyphs reach full accent at 50. | Should the upper half affect more than the wash and edge? |
-| M-14 | `PlayerWindow.xaml` fixes the strip at 38 DIP and its buttons at 30 × 30 DIP across all presets. | Use `DensityIconButtonSize` for the strip or limit density to Source and Settings? |
-
 ### 3.3 Low
 
 | IDs | Open issue or decision | Evidence |
@@ -22,7 +15,7 @@ The owner retained three presets, three Settings tabs, the accent dial and color
 | L-16 | Focused forwards accent, fade, pin and maximized state. Other overlay colors and sizes are fixed. | `YouTubeDomBridge` |
 | L-19–L-21, L-38 | The hue disc takes mouse input only. Its “readability” check validates hex. Partial input warns and disables **Done** on every tab. The swatch shows the stored color even when contrast correction lightens the painted accent. | `AccentColorPicker.xaml`, `AccentReadabilityPolicy`, `SettingsWindow.xaml` |
 | L-25 | Check whether a repeat Settings request reaches the existing-dialog branch while `ShowDialog` is modal. | `MainWindow.OpenSettings` |
-| L-27, L-31, L-39 | The 1 px divider before Settings was barely visible at 100%. `AccentAmber` has one fixed-color consumer. `DarkButton`, `IconButton`, `CloseIconButton` and `PinToggle` lack pressed states. | `MainWindow.xaml`, `src/PiPlay/Theme/ControlStyles.xaml` |
+| L-31, L-39 | `AccentAmber` has one fixed-color consumer. `DarkButton`, `IconButton`, `CloseIconButton` and `PinToggle` lack pressed states. | `MainWindow.xaml`, `src/PiPlay/Theme/ControlStyles.xaml` |
 | L-30 | At narrow widths the button shows no label while the video returns. Its tooltip and its accessible name still say it. | `MainWindow.ApplyPopoutActionState` |
 | L-34, L-36, L-52 | **Cancel** is the default in `AskConfirm`. Verify its initial keyboard focus. The confirm and info boxes keep their buttons inline, while the profile dialogs have a footer. Both files sit at the project root. | `Prompt.cs`, `ProfileDialogs.cs` |
 | L-66 | In a page's first moments an attempt to silence the main window can fail. Seen in two probe runs, cause unknown. PiPlay now tries for about a second and logs "attempts to go silent". If that is not enough, the launch still ends in a message box, and Auto skips that video. | `PopoutLaunchPolicy.RequireAcknowledgedSourceSuppressionAsync` |
