@@ -36,6 +36,8 @@ public partial class ProfilePanel : UserControl
     // Where the pointer was first seen since the list was loaded, then where it last moved to.
     private Point? _pointer;
     private bool _followingPointer;
+    private bool _pressing;
+    private ListBoxItem? _held;
 
     public ProfilePanel()
     {
@@ -188,6 +190,36 @@ public partial class ProfilePanel : UserControl
         // WPF also reports a move when the rows slide under a pointer that is still, which would take
         // the highlight away from the arrow keys and the wheel.
         PointerAt(e.GetPosition(this), e.OriginalSource);
+        if (_pressing) Hold(RowUnder(e.OriginalSource));
+    }
+
+    // A row opens on release, whichever one the pointer is on by then. That row looks pressed.
+    private void List_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        var row = RowUnder(e.OriginalSource);
+        // The pencil on the row answers for itself.
+        for (var at = e.OriginalSource as DependencyObject; at is Visual && at != row; at = VisualTreeHelper.GetParent(at))
+            if (at is Button) return;
+        _pressing = true;
+        Hold(row);
+    }
+
+    private void List_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e) => LetGo();
+
+    private void List_LostMouseCapture(object sender, MouseEventArgs e) => LetGo();
+
+    private void LetGo()
+    {
+        _pressing = false;
+        Hold(null);
+    }
+
+    private void Hold(ListBoxItem? row)
+    {
+        if (ReferenceEquals(row, _held)) return;
+        if (_held is not null) PressLook.SetIsHeld(_held, false);
+        _held = row;
+        if (row is not null) PressLook.SetIsHeld(row, true);
     }
 
     internal void PointerAt(Point pointer, object source)

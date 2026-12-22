@@ -142,7 +142,7 @@ public class SettingsWindowAppearanceTests : IDisposable
         });
 
     [Fact]
-    public void SettingsWindow_previews_accent_live_and_gates_done() => StaTestThread.Invoke(() =>
+    public void SettingsWindow_previews_accent_live() => StaTestThread.Invoke(() =>
     {
         var w = new SettingsWindow(isBrowserReady: true);
         Assert.False(w.AppearanceChanged);
@@ -155,14 +155,8 @@ public class SettingsWindowAppearanceTests : IDisposable
         Assert.Equal("#A78BFA", preview);
         Assert.True(w.AppearanceChanged);
         Assert.Equal("#A78BFA", w.AccentColor);
-        Assert.True(((Button)w.FindName("DoneButton")!).IsEnabled);
 
         picker.SelectedColor = "#787878";
-        Assert.True(((Button)w.FindName("DoneButton")!).IsEnabled);
-        Assert.Equal("#787878", preview);
-
-        picker.SelectedColor = "not-a-color";
-        Assert.False(((Button)w.FindName("DoneButton")!).IsEnabled);
         Assert.Equal("#787878", preview);
     });
 
@@ -437,34 +431,6 @@ public class SettingsWindowAppearanceTests : IDisposable
 
         Assert.Equal(expected, ((Button)w.FindName("ResetPresetDefaultsButton")!).Visibility);
     });
-
-    [Fact]
-    public void AccentColorPicker_use_nearest_readable_recovers_after_invalid_rgb_input_and_keeps_readability_row_layout_stable() =>
-        StaTestThread.Invoke(() =>
-        {
-            var w = new SettingsWindow(isBrowserReady: true, accentColor: "#38D996");
-            var picker = (AccentColorPicker)w.FindName("AccentPicker")!;
-            var rInput = (TextBox)picker.FindName("RInput")!;
-            var readabilityRow = (FrameworkElement)picker.FindName("ReadabilityRow")!;
-            var warning = (TextBlock)picker.FindName("ReadabilityWarning")!;
-            var recoverBtn = (Button)picker.FindName("UseNearestReadableButton")!;
-
-            // When valid, ReadabilityRow collapses (Hidden would keep 28 blank DIP reserved).
-            Assert.Equal(Visibility.Collapsed, readabilityRow.Visibility);
-
-            // Typing an out-of-range RGB value marks the picker unreadable with the RGB-specific hint,
-            // while SelectedColor remains "#38D996".
-            rInput.Text = "999";
-            Assert.Equal(Visibility.Visible, readabilityRow.Visibility);
-            Assert.Equal("Enter RGB values from 0 to 255.", warning.Text);
-            Assert.False(((Button)w.FindName("DoneButton")!).IsEnabled);
-
-            // Clicking "Use nearest valid color" recovers even though SelectedColor is already "#38D996".
-            recoverBtn.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            Assert.Equal(Visibility.Collapsed, readabilityRow.Visibility);
-            Assert.Equal("56", rInput.Text);
-            Assert.True(((Button)w.FindName("DoneButton")!).IsEnabled);
-        });
 
     [Fact]
     public void SettingsWindow_tabs_switch_sections_and_reset_preset_clears_overrides() => StaTestThread.Invoke(() =>

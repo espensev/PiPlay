@@ -10,6 +10,7 @@
   <UserControl.Resources>
     <!-- The pencil sits on the highlighted row, so its own hover has to differ from that fill. -->
     <Style x:Key="RowEditButton" TargetType="Button">
+      <Setter Property="controls:PressLook.IsHeld" Value="{Binding IsPressed, RelativeSource={RelativeSource Self}}" />
       <Setter Property="Width" Value="30" />
       <Setter Property="Height" Value="30" />
       <Setter Property="Focusable" Value="False" />
@@ -105,13 +106,27 @@
     <Border Background="{DynamicResource SurfaceBase}" CornerRadius="{DynamicResource RadiusPopup}"
             Effect="{DynamicResource ElevationPopup}" />
     <Border x:Name="Surface" Background="{DynamicResource SurfaceBase}" BorderThickness="1"
-            BorderBrush="{DynamicResource BorderStrong}" CornerRadius="{DynamicResource RadiusPopup}">
+            CornerRadius="{DynamicResource RadiusPopup}">
+      <Border.Style>
+        <Style TargetType="Border">
+          <Setter Property="BorderBrush" Value="{DynamicResource BorderStrong}" />
+          <Style.Triggers>
+            <!-- An empty panel whose button is off holds the keyboard itself. -->
+            <DataTrigger Binding="{Binding IsKeyboardFocused, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                         Value="True">
+              <Setter Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
+            </DataTrigger>
+          </Style.Triggers>
+        </Style>
+      </Border.Style>
       <Grid>
         <ListBox x:Name="List" Margin="5,5,5,4" Background="Transparent" BorderThickness="0"
                  ItemContainerStyle="{StaticResource ProfileRow}" ItemTemplate="{StaticResource ProfileRowContent}"
                  IsTextSearchEnabled="True" TextSearch.TextPath="Name"
                  KeyboardNavigation.TabNavigation="Once"
                  PreviewMouseMove="List_PreviewMouseMove" MouseLeftButtonUp="List_MouseLeftButtonUp"
+                 PreviewMouseLeftButtonDown="List_PreviewMouseLeftButtonDown"
+                 PreviewMouseLeftButtonUp="List_PreviewMouseLeftButtonUp" LostMouseCapture="List_LostMouseCapture"
                  AutomationProperties.Name="Saved profiles">
           <ListBox.Template>
             <ControlTemplate TargetType="ListBox">

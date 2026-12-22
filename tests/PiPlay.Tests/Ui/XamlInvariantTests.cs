@@ -225,8 +225,7 @@ public class XamlInvariantTests
         Assert.Contains("BInput", names);
         Assert.Contains("HexInput", names);
         Assert.Contains("PresetRow", names);
-        Assert.Contains("ReadabilityWarning", names);
-        Assert.Contains("UseNearestReadableButton", names);
+        Assert.Contains("NoteText", names);
     }
 
     [Fact]

@@ -304,27 +304,18 @@ internal static class ProfileDialogs
         };
         left.Child = delete;
 
-        // A color the wheel cannot read yet has nothing to save.
-        void UpdateSave() => save.IsEnabled =
-            wheel.Visibility != Visibility.Visible || swatches.SelectedColor is null || wheel.IsSelectedReadable;
         swatches.ColorPicked += (_, _) =>
         {
             if (swatches.SelectedColor is { } picked) wheel.SelectedColor = picked;
             request.AccentPreview?.Invoke(swatches.SelectedColor ?? request.AppAccent);
-            UpdateSave();
         };
         wheel.PreviewColorChanged += hex =>
         {
             swatches.SelectedColor = hex;
             request.AccentPreview?.Invoke(hex);
-            UpdateSave();
         };
-        wheel.ReadabilityChanged += _ => UpdateSave();
         customButton.Click += (_, _) =>
-        {
             wheel.Visibility = customButton.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-            UpdateSave();
-        };
 
         save.Click += (_, _) =>
         {

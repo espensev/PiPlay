@@ -216,21 +216,6 @@ public class ProfileDialogsTests
     });
 
     [Fact]
-    public void An_unfinished_wheel_color_cannot_be_saved() => StaTestThread.Invoke(() =>
-    {
-        var (dialog, _) = ProfileDialogs.BuildEdit(null, Dialogs.EditRequest(
-            new Profile { Name = "A", Url = Video, AccentColor = "#112233" }));
-        var wheel = Dialogs.All<AccentColorPicker>(dialog).Single();
-        var save = Dialogs.Button(dialog, "Save");
-
-        ((TextBox)wheel.FindName("RInput")!).Text = "999";
-        Assert.False(save.IsEnabled);
-
-        PickSwatch(dialog, "No color");
-        Assert.True(save.IsEnabled);
-    });
-
-    [Fact]
     public void A_profile_saved_on_Home_can_still_be_renamed() => StaTestThread.Invoke(() =>
     {
         var (dialog, choice) = ProfileDialogs.BuildEdit(null, Dialogs.EditRequest(

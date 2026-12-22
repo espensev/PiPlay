@@ -14,7 +14,7 @@
     </Style>
   </UserControl.Style>
   <StackPanel>
-    <Grid Margin="0,0,0,10">
+    <Grid>
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="152" />
         <ColumnDefinition Width="16" />
@@ -22,9 +22,22 @@
       </Grid.ColumnDefinitions>
 
       <Grid Width="148" Height="148">
-        <Image x:Name="HueSatDisc" Stretch="Fill"
-               ToolTip="Choose accent hue and saturation"
-               AutomationProperties.Name="Accent hue and saturation" />
+        <Ellipse x:Name="HueSatFocus" Margin="-4" Stroke="{DynamicResource TextPrimary}" StrokeThickness="2"
+                 IsHitTestVisible="False">
+          <Ellipse.Style>
+            <Style TargetType="Ellipse">
+              <Setter Property="Visibility" Value="Hidden" />
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding IsKeyboardFocused, ElementName=HueSatDisc}" Value="True">
+                  <Setter Property="Visibility" Value="Visible" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </Ellipse.Style>
+        </Ellipse>
+        <controls:HueDisc x:Name="HueSatDisc" Stretch="Fill" KeyDown="HueSatDisc_KeyDown"
+                          ToolTip="Choose accent hue and saturation. Arrow keys move the mark, with Ctrl in bigger steps"
+                          AutomationProperties.Name="Accent hue and saturation" />
         <Canvas IsHitTestVisible="False">
           <Ellipse x:Name="HueSatThumb" Width="12" Height="12"
                    Stroke="{DynamicResource TextPrimary}" StrokeThickness="2"
@@ -65,19 +78,23 @@
           <!-- A fixed small padding: four fields share a row that the roomier themes' padding would fill. -->
           <TextBox x:Name="RInput" Grid.Row="1" Grid.Column="0" Style="{StaticResource DarkTextBox}" Padding="8,0"
                    FontFamily="Cascadia Mono, Consolas, Segoe UI" FontSize="12.5"
-                   TextChanged="RgbInput_TextChanged" ToolTip="Red channel 0-255"
+                   Tag="Red" TextChanged="RgbInput_TextChanged"
+                   LostFocus="Field_LostFocus" KeyDown="Field_KeyDown" ToolTip="Red channel 0-255"
                    AutomationProperties.Name="Red channel" />
           <TextBox x:Name="GInput" Grid.Row="1" Grid.Column="2" Style="{StaticResource DarkTextBox}" Padding="8,0"
                    FontFamily="Cascadia Mono, Consolas, Segoe UI" FontSize="12.5"
-                   TextChanged="RgbInput_TextChanged" ToolTip="Green channel 0-255"
+                   Tag="Green" TextChanged="RgbInput_TextChanged"
+                   LostFocus="Field_LostFocus" KeyDown="Field_KeyDown" ToolTip="Green channel 0-255"
                    AutomationProperties.Name="Green channel" />
           <TextBox x:Name="BInput" Grid.Row="1" Grid.Column="4" Style="{StaticResource DarkTextBox}" Padding="8,0"
                    FontFamily="Cascadia Mono, Consolas, Segoe UI" FontSize="12.5"
-                   TextChanged="RgbInput_TextChanged" ToolTip="Blue channel 0-255"
+                   Tag="Blue" TextChanged="RgbInput_TextChanged"
+                   LostFocus="Field_LostFocus" KeyDown="Field_KeyDown" ToolTip="Blue channel 0-255"
                    AutomationProperties.Name="Blue channel" />
           <TextBox x:Name="HexInput" Grid.Row="1" Grid.Column="6" Style="{StaticResource DarkTextBox}" Padding="8,0"
                    FontFamily="Cascadia Mono, Consolas, Segoe UI" FontSize="12.5"
-                   TextChanged="HexInput_TextChanged" ToolTip="Hex accent color"
+                   TextChanged="HexInput_TextChanged" LostFocus="Field_LostFocus" KeyDown="Field_KeyDown"
+                   ToolTip="Hex accent color"
                    AutomationProperties.Name="Hex accent color" />
         </Grid>
 
@@ -87,21 +104,12 @@
       </StackPanel>
     </Grid>
 
-    <Grid x:Name="ReadabilityRow" MinHeight="28" Visibility="Collapsed">
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="*" />
-        <ColumnDefinition Width="Auto" />
-      </Grid.ColumnDefinitions>
-      <TextBlock x:Name="ReadabilityWarning"
-                 Text="Enter a valid 6-digit hex color (#RRGGBB)."
-                 Foreground="{DynamicResource DangerPin}" TextWrapping="Wrap"
-                 VerticalAlignment="Center" Visibility="Collapsed" />
-      <Button x:Name="UseNearestReadableButton" Grid.Column="1"
-              Style="{StaticResource DarkButton}" Content="Restore previous color"
-              Click="UseNearestReadableButton_Click" Visibility="Collapsed"
-              ToolTip="Restore the color you had before the invalid entry"
-              AutomationProperties.Name="Restore previous color" />
-    </Grid>
-
+    <!-- Always there, so a line that comes or goes never moves what the pointer is about to click. -->
+    <DockPanel x:Name="Note" MinHeight="18">
+      <Border x:Name="NoteChip" Width="12" Height="12" Margin="0,3,6,0" VerticalAlignment="Center"
+              CornerRadius="{DynamicResource RadiusScrollbarThumb}" Visibility="Collapsed" />
+      <TextBlock x:Name="NoteText" FontSize="12" Margin="0,2,0,0" VerticalAlignment="Center" TextWrapping="Wrap"
+                 AutomationProperties.LiveSetting="Polite" />
+    </DockPanel>
   </StackPanel>
 </UserControl>

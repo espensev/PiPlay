@@ -168,8 +168,11 @@ internal static class Prompt
     {
         line.Text = text;
         line.Visibility = Visibility.Visible;
-        UIElementAutomationPeer.CreatePeerForElement(line)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        Announce(line);
     }
+
+    internal static void Announce(TextBlock live) =>
+        UIElementAutomationPeer.CreatePeerForElement(live)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
 
     /// <summary>
     /// Themed dark Yes/No confirmation. Returns true only if the user confirms. Default focus is
