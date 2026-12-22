@@ -57,6 +57,15 @@
 - When the browser does not start, PiPlay says what to do about it. It showed the browser's own error text.
 - The Settings button works again right after Reset app state.
 - Clear browser data no longer keeps a theme you were only trying out in Settings.
+- The Popout's view button and the card in the main window name the view you see. They said Focused also when YouTube's page did not let it open.
+- When the Focused view does not open, or goes away, the Popout's top bar comes back and a line offers to try again. The next video tries by itself.
+- The Focused view's buttons no longer stay over the video when the top bar is back.
+- When the Popout cannot play, a line says why, with a button to reload or to bring the video back. That covers a page that does not load, crashes or hangs, YouTube not answering, and a browser that does not start.
+- Bring video back is quick when the Popout's page does not answer. It waited five seconds for it.
+- The Popout's top bar hides one hide delay after the pointer stops. It took up to twice as long.
+- After a click on a button in the Popout's top bar, the bar hides again. It stayed until you clicked the video.
+- A double click on the Popout's view button switches once. Its second click could switch back, or turn off Fade.
+- The Pin button in the Focused view follows the pin of a profile that you open.
 
 ## 0.16.3 — 2026-12-03 (build 47)
 

@@ -170,20 +170,22 @@ internal sealed class PlayerFirstSurfaceAppearancePump : IDisposable
 /// <summary>
 /// WebView2 lifecycle and security boundary for the optional Focused watch-page presentation.
 /// The page owns media controls; this bridge accepts only the closed nonce-and-document-token
-/// Popout action set and keeps live appearance/state synchronized best-effort.
+/// Popout action set and keeps live appearance/state synchronized best-effort. The window says when to
+/// open the controls and when they must go. The browser runs scripts in the order they are sent, so the
+/// last of those two words is the one that holds, however late the page gets to it.
 /// </summary>
 internal sealed class PlayerFirstSurfaceBridge : IDisposable
 {
+    // The page's thread is busy at times; a page that says nothing for this long shows nothing either.
+    private static readonly TimeSpan AnswerDeadline = TimeSpan.FromSeconds(5);
+
     private readonly CoreWebView2 _core;
+    private readonly TimeProvider _time;
     private readonly string _nonce;
     private readonly PlayerFirstSurfaceAppearancePump _appearancePump;
     private PlayerFirstSurfaceAppearance _latestAppearance;
-    private bool _enabled = true;
-    private bool _navigating;
-    private ulong? _activeNavigationId;
-    private int _documentGeneration;
-    private string? _pendingDocumentToken;
-    private string? _activeDocumentToken;
+    private string? _documentToken;   // new with every opening: only what the page says with this one counts
+    private bool _checking;
     private string? _scriptId;
     private bool _documentConfigurationFailureLogged;
     private bool _disposed;
@@ -191,9 +193,13 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
     internal event EventHandler<string>? ActionRequested;
     internal event Action<bool>? ActiveChanged;
 
-    private PlayerFirstSurfaceBridge(CoreWebView2 core, PlayerFirstSurfaceAppearance appearance)
+    /// <summary>The page was told to open the controls, and not since then to take them away.</summary>
+    internal bool MayBeInPage { get; private set; }
+
+    private PlayerFirstSurfaceBridge(CoreWebView2 core, PlayerFirstSurfaceAppearance appearance, TimeProvider time)
     {
         _core = core;
+        _time = time;
         _nonce = Guid.NewGuid().ToString("N");
         _latestAppearance = appearance;
         _appearancePump = new PlayerFirstSurfaceAppearancePump(
@@ -201,22 +207,17 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
             ex => Log.Error("Failed to refresh the Focused popout surface.", ex));
         _appearancePump.Enqueue(appearance);
         _core.WebMessageReceived += Core_WebMessageReceived;
-        _core.NavigationStarting += Core_NavigationStarting;
-        _core.NavigationCompleted += Core_NavigationCompleted;
     }
 
     internal static async Task<PlayerFirstSurfaceBridge> CreateAsync(
-        CoreWebView2 core, PlayerFirstSurfaceAppearance appearance)
+        CoreWebView2 core, PlayerFirstSurfaceAppearance appearance, TimeProvider time)
     {
-        var bridge = new PlayerFirstSurfaceBridge(core, appearance);
+        var bridge = new PlayerFirstSurfaceBridge(core, appearance, time);
         try
         {
-            var script = YouTubeDomBridge.BuildPlayerFirstSurfaceScript(
-                bridge._nonce, appearance.AccentColor, appearance.FadeEnabled,
-                appearance.FadeDelayMs, appearance.Topmost, appearance.Maximized, appearance.PageSaved);
-            // Registration must finish before navigation so Focused layout is present for the
-            // first watch document, not merely later SPA transitions.
-            bridge._scriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
+            // Pages to come get the script before their own ones. It shows nothing until it is told to.
+            bridge._scriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(
+                SurfaceScript(bridge._nonce, appearance));
             return bridge;
         }
         catch
@@ -233,122 +234,102 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
         _appearancePump.Enqueue(_latestAppearance);
     }
 
-    internal async Task ActivateLiveDocumentAsync()
+    /// <summary>Another page is on its way, or this one is gone: what it still says does not count.</summary>
+    internal void Revoke()
     {
-        if (_disposed) return;
-        _enabled = true;
-        if (_navigating || !IsCurrentTrustedDocument()) return;
-        await AuthorizeCompletedDocumentAsync(_activeNavigationId, true, installInCurrentDocument: true);
+        _documentToken = null;
+        _appearancePump.NavigationStarting();
     }
 
-    internal async Task DeactivateLiveDocumentAsync()
+    /// <summary>
+    /// Open the controls in the loaded page, as things are now. False when it does not take them, and when
+    /// something newer took over before it had answered. A page that has no player yet opens them once it has.
+    /// </summary>
+    internal async Task<bool> OpenAsync(PlayerFirstSurfaceAppearance appearance)
     {
-        if (_disposed) return;
-        _enabled = false;
-        _documentGeneration++;
-        _appearancePump.NavigationStarting();
-        _activeDocumentToken = null;
-        _pendingDocumentToken = null;
+        if (_disposed) return false;
+        ApplyAppearance(appearance);
+        Revoke();
+        var token = _documentToken = Guid.NewGuid().ToString("N");
+        string? answer = null;
+        Exception? failure = null;
         try
         {
-            _ = await _core.ExecuteScriptAsync(YouTubeDomBridge.BuildDeactivatePlayerFirstSurfaceScript());
+            if (IsCurrentTrustedDocument())
+            {
+                MayBeInPage = true;
+                answer = await _core.ExecuteScriptAsync(OpeningScript(_nonce, _latestAppearance, token));
+            }
         }
-        catch
+        catch (Exception ex) { failure = ex; }
+
+        if (_documentToken != token) return false;
+        if (ScriptReturnedTrue(answer) && IsCurrentTrustedDocument())
         {
-            // best-effort; native strip recovery already handles Standard display
+            _appearancePump.NavigationCompleted(succeeded: true);   // what has changed since the page was asked
+            return true;
         }
+        Revoke();
+        LogDocumentConfigurationFailureOnce(failure);
+        return false;
+    }
+
+    /// <summary>
+    /// Take the controls out of the page. An opening that still waits there runs before this, so nothing of
+    /// it stays.
+    /// </summary>
+    internal async Task WithdrawAsync()
+    {
+        if (_disposed) return;
+        Revoke();
+        MayBeInPage = false;
+        try { await _core.ExecuteScriptAsync(YouTubeDomBridge.BuildDeactivatePlayerFirstSurfaceScript()); }
+        catch { /* the page is gone, and its controls with it */ }
+    }
+
+    /// <summary>
+    /// Ask the page itself whether the Focused controls are there. Null when it was not told to open them, or
+    /// when another page or a newer try took over meanwhile.
+    /// </summary>
+    internal async Task<bool?> IsShownAsync()
+    {
+        if (_checking || _documentToken is not { } token) return null;
+        _checking = true;
+        string? answer = null;
+        try
+        {
+            answer = await _core.ExecuteScriptAsync(YouTubeDomBridge.BuildPlayerFirstShownScript(token))
+                .WaitAsync(AnswerDeadline, _time);
+        }
+        catch { /* a page that cannot answer shows no controls */ }
+        finally { _checking = false; }
+        return _documentToken == token ? ScriptReturnedTrue(answer) : null;
     }
 
     private Task ApplyAppearanceAsync(PlayerFirstSurfaceAppearance appearance) =>
         _core.ExecuteScriptAsync(ConfigurationScript(appearance));
+
+    private static string SurfaceScript(string nonce, PlayerFirstSurfaceAppearance appearance) =>
+        YouTubeDomBridge.BuildPlayerFirstSurfaceScript(
+            nonce, appearance.AccentColor, appearance.FadeEnabled,
+            appearance.FadeDelayMs, appearance.Topmost, appearance.Maximized, appearance.PageSaved);
 
     internal static string ConfigurationScript(PlayerFirstSurfaceAppearance appearance) =>
         YouTubeDomBridge.BuildPlayerFirstConfigurationScript(
             appearance.AccentColor, appearance.FadeEnabled,
             appearance.FadeDelayMs, appearance.Topmost, appearance.Maximized, appearance.PageSaved);
 
-    private void Core_NavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
-    {
-        // PlayerWindow's navigation policy is registered first and marks blocked navigations.
-        if (e.Cancel) return;
-        _documentGeneration++;
-        _activeNavigationId = e.NavigationId;
-        _navigating = true;
-        _activeDocumentToken = null;
-        _pendingDocumentToken = null;
-        _appearancePump.NavigationStarting();
-    }
-
-    private void Core_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
-    {
-        if (_disposed || _activeNavigationId != e.NavigationId) return;
-        _navigating = false;
-        if (_enabled) _ = AuthorizeCompletedDocumentAsync(e.NavigationId, e.IsSuccess);
-    }
-
-    private async Task AuthorizeCompletedDocumentAsync(ulong? navigationId, bool succeeded, bool installInCurrentDocument = false)
-    {
-        var generation = _documentGeneration;
-        var token = _pendingDocumentToken = Guid.NewGuid().ToString("N");
-        if (!succeeded || !IsCurrentTrustedDocument())
-        {
-            if (IsDocumentCurrent(navigationId, generation, token)) _pendingDocumentToken = null;
-            _appearancePump.NavigationCompleted(succeeded: false);
-            return;
-        }
-
-        try
-        {
-            if (installInCurrentDocument)
-            {
-                var script = YouTubeDomBridge.BuildPlayerFirstSurfaceScript(_nonce,
-                    _latestAppearance.AccentColor, _latestAppearance.FadeEnabled, _latestAppearance.FadeDelayMs,
-                    _latestAppearance.Topmost, _latestAppearance.Maximized, _latestAppearance.PageSaved);
-                await _core.ExecuteScriptAsync(script);
-                if (!IsDocumentCurrent(navigationId, generation, token) || !IsCurrentTrustedDocument()) return;
-            }
-            var authorizationResult = await _core.ExecuteScriptAsync(
-                YouTubeDomBridge.BuildPlayerFirstDocumentTokenScript(token));
-            if (!IsDocumentCurrent(navigationId, generation, token)) return;
-            if (!IsCurrentTrustedDocument() || !ScriptReturnedTrue(authorizationResult))
-            {
-                RevokeCurrentDocument();
-                LogDocumentConfigurationFailureOnce(null);
-                return;
-            }
-
-            // The authorization script itself never posts. Publish the host-side token only after
-            // ExecuteScript confirms installation, then explicitly request the recovery handshake.
-            _activeDocumentToken = token;
-            var stateResult = await _core.ExecuteScriptAsync(
-                YouTubeDomBridge.BuildPlayerFirstStateRequestScript());
-            if (!IsDocumentCurrent(navigationId, generation, token)) return;
-            if (!IsCurrentTrustedDocument() || !ScriptReturnedTrue(stateResult))
-            {
-                RevokeCurrentDocument();
-                LogDocumentConfigurationFailureOnce(null);
-                return;
-            }
-
-            _pendingDocumentToken = null;
-            _appearancePump.NavigationCompleted(succeeded: true);
-        }
-        catch (Exception ex)
-        {
-            if (!IsDocumentCurrent(navigationId, generation, token)) return;
-            // If authorization itself failed, revoke the capability. If only the state request
-            // failed, revocation is still the conservative choice and recovery chrome stays live.
-            RevokeCurrentDocument();
-            LogDocumentConfigurationFailureOnce(ex);
-        }
-    }
-
-    private bool IsDocumentCurrent(ulong? navigationId, int generation, string? token) =>
-        !_disposed
-        && _activeNavigationId == navigationId
-        && _documentGeneration == generation
-        && !string.IsNullOrEmpty(token)
-        && string.Equals(_pendingDocumentToken, token, StringComparison.Ordinal);
+    /// <summary>
+    /// All of it in one script, so the page does it as a whole or not at all: the script for a page older
+    /// than this bridge (in any other it does nothing), what changed since then, so that the star and the Pin
+    /// are right from the first moment, the token, and the order to open.
+    /// </summary>
+    internal static string OpeningScript(string nonce, PlayerFirstSurfaceAppearance appearance, string token) =>
+        string.Join(";\n",
+            SurfaceScript(nonce, appearance),
+            ConfigurationScript(appearance),
+            YouTubeDomBridge.BuildPlayerFirstDocumentTokenScript(token),
+            YouTubeDomBridge.BuildPlayerFirstStateRequestScript());
 
     private bool IsCurrentTrustedDocument()
     {
@@ -358,13 +339,6 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
 
     private static bool ScriptReturnedTrue(string? result) =>
         string.Equals(result, "true", StringComparison.OrdinalIgnoreCase);
-
-    private void RevokeCurrentDocument()
-    {
-        _activeDocumentToken = null;
-        _pendingDocumentToken = null;
-        _appearancePump.NavigationCompleted(succeeded: false);
-    }
 
     private void LogDocumentConfigurationFailureOnce(Exception? exception)
     {
@@ -393,7 +367,7 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
         }
 
         if (PlayerFirstSurfaceProtocol.TryParse(
-                json, e.Source, currentSource, _nonce, _activeDocumentToken,
+                json, e.Source, currentSource, _nonce, _documentToken,
                 out var action) && action is not null)
         {
             ActionRequested?.Invoke(this, action);
@@ -401,21 +375,17 @@ internal sealed class PlayerFirstSurfaceBridge : IDisposable
         }
 
         if (PlayerFirstSurfaceProtocol.TryParseState(
-                json, e.Source, currentSource, _nonce, _activeDocumentToken, out var active))
+                json, e.Source, currentSource, _nonce, _documentToken, out var active))
             ActiveChanged?.Invoke(active);
     }
 
     public void Dispose()
     {
         if (_disposed) return;
-        _documentGeneration++;
-        _activeDocumentToken = null;
-        _pendingDocumentToken = null;
+        _documentToken = null;
         _disposed = true;
         _appearancePump.Dispose();
         try { _core.WebMessageReceived -= Core_WebMessageReceived; } catch { /* core teardown */ }
-        try { _core.NavigationStarting -= Core_NavigationStarting; } catch { /* core teardown */ }
-        try { _core.NavigationCompleted -= Core_NavigationCompleted; } catch { /* core teardown */ }
         if (_scriptId is not null)
         {
             try { _core.RemoveScriptToExecuteOnDocumentCreated(_scriptId); } catch { /* core teardown */ }
