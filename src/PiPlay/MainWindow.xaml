@@ -267,37 +267,46 @@
         </wv2:WebView2.Style>
       </wv2:WebView2>
 
-      <!-- Live Stage Monitor Card: shown (and the WebView hidden) while popped out (spec 13.3). -->
+      <!-- The card in the hidden WebView's place while the video plays in the Popout (spec 13.3).
+           Stretched up to its MaxWidth, so its width does not follow its words. -->
       <Border x:Name="SourcePlaceholder" Background="{DynamicResource AccentLetterbox}" Visibility="Collapsed">
-        <Border x:Name="PlaceholderCard" MaxWidth="520" Padding="32,26"
-                HorizontalAlignment="Center" VerticalAlignment="Center"
+        <Border x:Name="PlaceholderCard" MaxWidth="420" Padding="32,26" VerticalAlignment="Center"
                 Background="{DynamicResource SurfaceBase}"
                 BorderBrush="{DynamicResource BorderSubtle}"
                 BorderThickness="{DynamicResource BorderThicknessDefault}"
                 CornerRadius="{DynamicResource RadiusPanel}"
                 Effect="{DynamicResource ElevationPanel}">
-          <StackPanel HorizontalAlignment="Center">
-            <TextBlock x:Name="PlaceholderTitleText" Text="Playing in Video Popout"
+          <StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+              <controls:LineIcon Size="15" Margin="0,0,7,0" Foreground="{DynamicResource AccentText}"
+                                 Data="M14,4 H20 V10 M20,4 L11,13 M18,14 V19 A1,1 0 0 1 17,20 H5 A1,1 0 0 1 4,19 V7 A1,1 0 0 1 5,6 H10" />
+              <TextBlock x:Name="PlaceholderBadgeText" Text="Playing in the Popout" VerticalAlignment="Center"
+                         FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentText}" />
+            </StackPanel>
+            <TextBlock x:Name="PlaceholderTitleText" Margin="0,10,0,0" Visibility="Collapsed"
                        FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="18" FontWeight="SemiBold"
-                       TextTrimming="CharacterEllipsis" MaxWidth="440"
+                       TextTrimming="CharacterEllipsis"
                        Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" />
-            <TextBlock Text="Ready to bring playback back here."
-                       FontSize="12" Margin="0,6,0,0"
+            <TextBlock x:Name="PlaceholderStateText" FontSize="12" Margin="0,4,0,0"
                        Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" />
+            <!-- The side padding is the card's own: Soft Glass's would push the three out of it. -->
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,20,0,0">
-              <Button x:Name="PlaceholderSaveProfileButton" Style="{StaticResource DarkButton}"
-                      Content="Save as profile" Click="PlaceholderSaveProfileButton_Click"
-                      ToolTip="Save the active Popout video or playlist as a profile"
-                      AutomationProperties.Name="Save as profile" />
-              <Button x:Name="PlaceholderShowPopoutButton" Style="{StaticResource DarkButton}"
-                      Content="Show Popout" Margin="8,0,0,0" Click="PlaceholderShowPopoutButton_Click"
-                      ToolTip="Restore and focus the existing Popout Player"
-                      AutomationProperties.Name="Show Popout" />
               <Button x:Name="PlaceholderBringBackButton" Style="{StaticResource AccentButton}"
-                      Content="Bring video back" Margin="8,0,0,0"
-                      Click="PlaceholderBringBackButton_Click"
+                      Height="{DynamicResource DensityControlHeight}" Padding="12,0"
+                      Content="Bring video back" Click="PlaceholderBringBackButton_Click"
                       ToolTip="Return playback to the Source Window"
                       AutomationProperties.Name="Bring video back" />
+              <Button x:Name="PlaceholderShowPopoutButton" Style="{StaticResource DarkButton}"
+                      Height="{DynamicResource DensityControlHeight}" Padding="12,0" Margin="8,0,0,0"
+                      Content="Show Popout" Click="PlaceholderShowPopoutButton_Click"
+                      ToolTip="Restore and focus the existing Popout Player"
+                      AutomationProperties.Name="Show Popout" />
+              <!-- Its label, tooltip and name follow the page: see UpdateSaveProfileCommands. -->
+              <Button x:Name="PlaceholderSaveProfileButton" Style="{StaticResource DarkButton}"
+                      Height="{DynamicResource DensityControlHeight}" Padding="12,0" Margin="8,0,0,0"
+                      Content="Save as profile" Click="PlaceholderSaveProfileButton_Click"
+                      ToolTipService.ShowOnDisabled="True"
+                      AutomationProperties.Name="Save as profile" />
             </StackPanel>
             <!-- Non-blocking fallback note (Q-6): e.g. the mix/radio "popped out the current video
                  only" reason, previously log-only. Lives on the SOURCE side by design - it must not

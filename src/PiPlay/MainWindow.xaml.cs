@@ -1319,7 +1319,7 @@ public partial class MainWindow : Window
         await SaveOrEditOpenPageAsync(this);
 
     private async void PlaceholderSaveProfileButton_Click(object sender, RoutedEventArgs e) =>
-        await SaveProfileCoreAsync(this);
+        await SaveOrEditOpenPageAsync(this);
 
     private async void Player_SaveProfileRequested(object? sender, EventArgs e) =>
         await SaveOrEditOpenPageAsync(_player ?? (Window)this);
@@ -1362,11 +1362,15 @@ public partial class MainWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(SaveProfileButton,
             _savedProfile is not null ? SavedProfileTooltip : SaveProfileTooltip);
 
-        PlaceholderSaveProfileButton.IsEnabled = profileEnabled && refusal is null;
-        PlaceholderSaveProfileButton.ToolTip = refusal ?? PlaceholderSaveProfileTooltip;
+        var label = _savedProfile is not null ? "Edit profile" : SaveProfileTooltip;
+        PlaceholderSaveProfileButton.Content = label;
+        System.Windows.Automation.AutomationProperties.SetName(PlaceholderSaveProfileButton, label);
+        PlaceholderSaveProfileButton.IsEnabled = SaveProfileButton.IsEnabled;
+        PlaceholderSaveProfileButton.ToolTip =
+            _savedProfile is not null ? SavedProfileTooltip : refusal ?? PlaceholderSaveProfileTooltip;
     }
 
-    /// <summary>The star, and the Popout's own Save button.</summary>
+    /// <summary>The star, the card's button and the Popout's own Save button.</summary>
     private async Task SaveOrEditOpenPageAsync(Window dialogOwner)
     {
         if (!ProfileCommandsAvailable) return;
@@ -2068,13 +2072,16 @@ public partial class MainWindow : Window
         {
             _player.StageTitleChanged -= SetPlaceholderTitle;
             _player.AddressChanged -= Player_AddressChanged;
+            _player.ViewOrPinChanged -= Player_ViewOrPinChanged;
         }
         _player = player;
         SetPlaceholderTitle(null);
+        ShowPlaceholderState();
         if (player is not null)
         {
             player.StageTitleChanged += SetPlaceholderTitle;
             player.AddressChanged += Player_AddressChanged;
+            player.ViewOrPinChanged += Player_ViewOrPinChanged;
         }
         UpdateSourceCommandAvailability();
     }
@@ -2090,8 +2097,24 @@ public partial class MainWindow : Window
 
     internal void HostPlayerForTests(PlayerWindow player) => HostPlayer(player);
 
-    private void SetPlaceholderTitle(string? title) =>
-        PlaceholderTitleText.Text = string.IsNullOrEmpty(title) ? "Playing in Video Popout" : title;
+    private void SetPlaceholderTitle(string? title)
+    {
+        PlaceholderTitleText.Text = title ?? string.Empty;
+        PlaceholderTitleText.ToolTip = title;
+        PlaceholderTitleText.Visibility = string.IsNullOrEmpty(title) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void Player_ViewOrPinChanged(object? sender, EventArgs e) => ShowPlaceholderState();
+
+    /// <summary>How the Popout shows the video: its view, and whether it stays on top.</summary>
+    private void ShowPlaceholderState()
+    {
+        PlaceholderStateText.Text = _player is null
+            ? string.Empty
+            : (_player.Presentation == PopoutPresentation.Focused ? "Focused" : "Standard")
+              + (_player.Topmost ? " · On top" : string.Empty);
+        PlaceholderStateText.Visibility = _player is null ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     internal void AttachPlayerForTests(PlayerWindow? player) => SetPlayer(player);
     internal void PrepareExistingSettingsDialogForTests(SettingsWindow dialog, Window requester) =>

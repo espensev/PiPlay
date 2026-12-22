@@ -130,7 +130,7 @@ Capture the Source state and target. For a video, require acknowledged mute and 
 
 ### 13.3 Source Placeholder
 
-Hide the WebView, disable Source navigation and URL commands, and update the title as tracks advance. Keep the profile panel, **Save as profile**, Auto-off, **Show Popout** and **Bring video back** available. Prompt for return before opening a browse-only profile.
+Hide the WebView and disable Source navigation and URL commands. The card in its place shows the video title, once known, and the Popout's view and Pin. It follows tracks, view and Pin as they change. Keep **Bring video back**, **Show Popout**, **Save as profile** (**Edit profile** for a saved page), the profile panel and Auto-off available. Prompt for return before opening a browse-only profile. (`SourceCardTests`.)
 
 ### 13.4 Race gate
 
