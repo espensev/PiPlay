@@ -246,7 +246,7 @@ Alternate main-window layouts, chrome-only/video-opaque transparency, curve-foll
 
 ### 26.3 Video selector
 
-In `YouTubeDomBridge`, try `#movie_player video.html5-main-video`, then `video.html5-main-video`, then `video`.
+In `YouTubeDomBridge`, try `#movie_player video.html5-main-video`, then `video.html5-main-video`, then `video`. On a `/shorts/` page try `#shorts-player video.html5-main-video` before these, because a watch page's hidden player can still be in the document.
 
 ### 26.4 Atomic settings save
 

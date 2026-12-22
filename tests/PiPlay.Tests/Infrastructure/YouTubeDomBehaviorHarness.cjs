@@ -227,6 +227,14 @@ class FakeElement extends EventHub {
     if (!selector) return false;
     if (selector === ":active") return !!this.active;
     if (selector === ":focus-visible") return !!this.focusVisible;
+    const nested = selector.match(/^(.+) (\S+)$/);
+    if (nested) {
+      if (!this.matchesOne(nested[2])) return false;
+      for (let up = this.parentNode; up; up = up.parentNode) {
+        if (up.matchesOne(nested[1])) return true;
+      }
+      return false;
+    }
     if (selector.endsWith(":hover")) {
       return !!this.hovered && this.matchesOne(selector.slice(0, -6));
     }
@@ -894,6 +902,31 @@ scenario("Return scripts leave time and speed alone during an ad or without a pl
       equal(media.playCount, want.play, `${when}: play`);
       equal(media.pauseCount, want.pause, `${when}: pause`);
     }
+  }
+});
+
+scenario("On a Shorts page every script reaches the Short, not a watch page's hidden player", () => {
+  const page = pathname => {
+    const environment = createEnvironment({ pathname });
+    const { document } = environment;
+    const watch = document.media;
+    const short = new FakeMediaElement();
+    short.paused = watch.paused = false;
+    short.currentTime = 7;
+    const player = new FakeElement("div", { id: "shorts-player", classes: ["html5-video-player"] });
+    player.appendChild(short);
+    document.body.appendChild(player);
+    environment.window.location.href = `https://www.youtube.com${pathname}`;
+    return { environment, watch, short };
+  };
+  for (const [pathname, wanted, other] of [["/shorts/abc", "short", "watch"], ["/watch", "watch", "short"]]) {
+    const { environment, ...players } = page(pathname);
+    equal(execute(environment, input.suppressScript), true, `${pathname}: silenced`);
+    equal(`${players[wanted].paused} ${players[wanted].muted}`, "true true", `${pathname}: the playing video stops`);
+    equal(`${players[other].paused} ${players[other].muted}`, "false false", `${pathname}: the other one is left alone`);
+    equal(execute(environment, input.readStateScript).currentTime, players[wanted].currentTime, `${pathname}: position`);
+    execute(environment, input.returnScripts.seekAndPlay);
+    equal(players[wanted].currentTime, 95, `${pathname}: the return seeks the right video`);
   }
 });
 
