@@ -25,12 +25,13 @@ internal static partial class Program
 
     static async Task<bool> OverlayShows(int ms = 10_000) { var page = PageOf(Player!); return await JsUntil(page, $"(()=>{{const o={Overlay};return !!o&&!o.hidden}})()", ms) && await Until(() => !BarShown, 2_000); }
 
-    /// <summary>What the card said, in order, while something went on.</summary>
-    static async Task<string> CardWhile(Func<Task> work)
+    /// <summary>What the card said, in order, while something went on. With the bar too, when that matters.</summary>
+    static async Task<string> CardWhile(Func<Task> work, bool withBar = false)
     {
-        var said = new List<string> { CardView }; var busy = work();
-        while (!busy.IsCompleted) { if (said[^1] != CardView) said.Add(CardView); await Task.Delay(15); }
-        await busy; if (said[^1] != CardView) said.Add(CardView); return string.Join(" > ", said);
+        string Now() => CardView + (withBar && BarShown ? " with the bar" : "");
+        var said = new List<string> { Now() }; var busy = work();
+        while (!busy.IsCompleted) { if (said[^1] != Now()) said.Add(Now()); await Task.Delay(15); }
+        await busy; if (said[^1] != Now()) said.Add(Now()); return string.Join(" > ", said);
     }
 
     const string OverlayGone = $"(()=>{{const o={Overlay};return !o||o.hidden}})()";
@@ -134,6 +135,10 @@ internal static partial class Program
         Check("a channel page has no Focused view, and a line says so", await Until(() => Says("Standard") && Line is not null, 9_000) && BarShown, $"{page.CoreWebView2.Source}: {View()}"); Shot("view-channel", (FrameworkElement)p.Content);
         await JsUntil(page, "(()=>{const a=[...document.querySelectorAll('ytd-browse a[href^=\"/watch\"]')].find(a=>a.getClientRects().length);if(!a)return false;a.click();return true})()", 10_000); await Until(() => page.CoreWebView2.Source.Contains("/watch"), 10_000);
         Check("a video from there is Focused again by itself", await OverlayShows() && await Until(() => Says("Focused"), 2_000), $"{page.CoreWebView2.Source}: {View()}");
+        var was = page.CoreWebView2.Source; var next = "ytd-watch-next-secondary-results-renderer a[href^=\"/watch\"]"; var offered = await JsUntil(page, $"!!document.querySelector('{next}')", 10_000);
+        card = await CardWhile(async () => { await Js(page, $"document.querySelector('{next}')?.click()"); await Until(() => page.CoreWebView2.Source != was, 10_000); await Task.Delay(3_000); }, withBar: true);
+        if (!offered || page.CoreWebView2.Source == was) Say("NOT TESTED: from video to video inside YouTube, because the page offered none");
+        else Check("from video to video inside YouTube nothing changes at all", card == "Focused" && Line is null && await Js(page, OverlayGone) == "false", $"{page.CoreWebView2.Source}: {card}");
 
         await ClickInPage(page, "[data-action=togglePresentation]");
         Check("Standard view comes back", await Until(() => BarShown && Says("Standard") && Line is null, 5_000), View()); await Task.Delay(700);   // what has just come up takes no click
