@@ -82,4 +82,18 @@ internal static class StaTestThread
 
     /// <summary>Run <paramref name="action"/> on the shared STA/UI thread; exceptions rethrow to the caller.</summary>
     public static void Invoke(Action action) => _dispatcher.Invoke(action);
+
+    /// <summary>Lets timers and queued work run for a while. For a test body on this thread.</summary>
+    public static void PumpFor(int milliseconds)
+    {
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(milliseconds) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            frame.Continue = false;
+        };
+        timer.Start();
+        Dispatcher.PushFrame(frame);
+    }
 }

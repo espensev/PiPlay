@@ -113,16 +113,18 @@ public class MainWindowClearDataTests : IDisposable
         StaTestThread.Invoke(() =>
         {
             var window = NewUnactivatedWindow();
+            var page = new StandInPage();
+            page.OpenIn(window.Browser);
             var core = window.BeginPopoutLaunchForTests();
             window.StartSourceSuppressionGuardForTests();
-            Assert.True(window.SourceMutedForTests);
+            Assert.True(page.Muted);
 
             if (end == "the Popout closes")
             {
                 var player = new PlayerWindow(null!, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", false, null, 960, 540);
                 window.HostPlayerForTests(player);
                 window.CompletePopoutLaunchForTests();
-                Assert.True(window.SourceMutedForTests);
+                Assert.True(page.Muted);
 
                 player.Close();
             }
@@ -133,7 +135,7 @@ public class MainWindowClearDataTests : IDisposable
             }
 
             Assert.False(window.HasPlayerForTests);
-            Assert.False(window.SourceMutedForTests);
+            Assert.False(page.Muted);
         });
     }
 

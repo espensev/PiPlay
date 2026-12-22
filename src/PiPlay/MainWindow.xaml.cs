@@ -740,7 +740,7 @@ public partial class MainWindow : Window
         return state?.Settle(_sourceAddress, TimeSpan.FromMilliseconds(Environment.TickCount64 - _sourceAddressSince));
     }
 
-    internal long SourceAddressSinceForTests => _sourceAddressSince;
+    internal long SourceAddressSinceForTests { get => _sourceAddressSince; set => _sourceAddressSince = value; }
 
     /// <summary>Show the open page's address, unless someone is in the middle of typing another.</summary>
     private void SettleAddressBox()
@@ -782,6 +782,7 @@ public partial class MainWindow : Window
 
     private void NavigateInternal(string? input, YouTubeTarget? profileTarget = null)
     {
+        ForgetLateSeek();   // whatever opens now has a position of its own
         _pendingProfileTarget = profileTarget;
         _profileNavigationId = null;
         if (!_browserReady || Browser.CoreWebView2 is null)
@@ -2401,6 +2402,11 @@ public partial class MainWindow : Window
     private async void PlaceholderBringBackButton_Click(object sender, RoutedEventArgs e) =>
         await BringVideoBackAsync();
 
+    // Tests keep the windows of a launch off the screen; the app shows them.
+    internal Action<PlayerWindow> ShowPopout { get; set; } = popout => popout.Show();
+    internal Action<Window, string> SayNotPoppedOut { get; set; } = (owner, why) =>
+        Prompt.ShowInfo(owner, "Pop out video", why);
+
     private bool CanStartVideoPopout =>
         _browserReady && !_popoutInProgress && !_returnInProgress && _player is null &&
         IsSourceWindowCurrent;
@@ -2424,7 +2430,6 @@ public partial class MainWindow : Window
             launchState = await ReadSourceStateAsync(core);
             ThrowIfPopoutLaunchOvertaken(core);
             if (_lateSeek is { } late) launchState = late.Correct(launchState);
-            ForgetLateSeek();
             _sourceWasPlayingAtPopout = launchState is { Paused: false };
             _sourceVolumeAtPopout = launchState?.Volume;
             _sourceMutedAtPopout = launchState?.Muted;
@@ -2448,7 +2453,7 @@ public partial class MainWindow : Window
             ThrowIfPopoutLaunchOvertaken(core);
             if (target is null || !PopoutLaunchPolicy.IsLaunchableTarget(target))
             {
-                Prompt.ShowInfo(this, "Pop out video", "Open a YouTube video or playlist first, then press Pop out video.");
+                SayNotPoppedOut(this, "Open a YouTube video or playlist first, then press Pop out video.");
                 return;
             }
 
@@ -2522,8 +2527,8 @@ public partial class MainWindow : Window
             ShowSourcePlaceholder(true, target.FallbackReason);
 
             // 4) Create the single Popout Player on the shared environment, in the resolved presentation.
-            var env = App.Current.WebViewEnvironment.Environment
-                      ?? await App.Current.WebViewEnvironment.EnsureCreatedAsync();
+            var env = App.SharedWebViewEnvironment.Environment
+                      ?? await App.SharedWebViewEnvironment.EnsureCreatedAsync();
             // Last checkpoint: nothing awaits from here through Show(), so a clear or shutdown
             // cannot land between creating the Popout and registering it as _player.
             ThrowIfPopoutLaunchOvertaken(core);
@@ -2541,7 +2546,8 @@ public partial class MainWindow : Window
                 presentation: presentation);
             HostPlayer(player);
             SuspendSourcePinForPopout();
-            player.Show();
+            ShowPopout(player);
+            ForgetLateSeek();   // the Popout has it now; a launch that failed leaves it waiting
 
             if (target.FallbackReason is not null) Log.Info($"Popout fallback: {target.FallbackReason}");
             Log.Info($"Video Popout started at t={launchSeconds?.ToString() ?? "0"}s, " +
@@ -2552,7 +2558,7 @@ public partial class MainWindow : Window
             // Re-check after the rollback's page calls: a close that lands during them must not
             // get an owned prompt on a closing window.
             if (await RollBackPopoutLaunchAsync(core, launchState, ex) && IsPopoutLaunchCurrent(core))
-                Prompt.ShowInfo(this, "Pop out video", "PiPlay couldn't pop out this video. It stayed in the main window.");
+                SayNotPoppedOut(this, "PiPlay couldn't pop out this video. It stayed in the main window.");
         }
         finally
         {
@@ -2914,7 +2920,6 @@ public partial class MainWindow : Window
     /// <summary>Mutes everything the Source plays. The page can neither see nor change this.</summary>
     private void MuteSource(bool muted)
     {
-        SourceMutedForTests = muted;
         try
         {
             if (TryGetSourceCore() is { } core) core.IsMuted = muted;
@@ -2926,7 +2931,6 @@ public partial class MainWindow : Window
     }
 
     internal void StartSourceSuppressionGuardForTests() => StartSourceSuppressionGuard();
-    internal bool? SourceMutedForTests { get; private set; }
 
     private async void SourceSuppressionTimer_Tick(object? sender, EventArgs e)
     {
