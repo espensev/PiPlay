@@ -671,6 +671,12 @@ public partial class MainWindow : Window
         _lateSeekTimer?.Stop();
     }
 
+    /// <summary>An address that names a time is somebody's choice, even if the page already has it.</summary>
+    private void YieldLateSeekTo(string? opened)
+    {
+        if (YouTubeUrlHelper.TryParse(opened, out var target) && target.StartSeconds is not null) ForgetLateSeek();
+    }
+
     private async void LateSeekTimer_Tick(object? sender, EventArgs e)
     {
         if (_lateSeekTickInProgress) return;
@@ -708,6 +714,7 @@ public partial class MainWindow : Window
             NavigationPolicy.IsAllowed(uri))
         {
             // Keep allowed targets (YouTube / Google sign-in) inside the Source Window.
+            YieldLateSeekTo(e.Uri);
             Browser.CoreWebView2.Navigate(e.Uri);
         }
         else
@@ -782,6 +789,7 @@ public partial class MainWindow : Window
 
     private void NavigateInternal(string? input, YouTubeTarget? profileTarget = null)
     {
+        YieldLateSeekTo(input);
         _pendingProfileTarget = profileTarget;
         _profileNavigationId = null;
         if (!_browserReady || Browser.CoreWebView2 is null)
