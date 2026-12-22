@@ -187,6 +187,22 @@ public class ReturnPositionTests
     });
 
     [Fact]
+    public void How_long_an_address_has_been_shown_counts_from_when_it_changed() => StaTestThread.Invoke(() =>
+    {
+        var main = new MainWindow();
+        main.SourceAddressChangedForTests(Watch(A));
+        var since = main.SourceAddressSinceForTests;
+        Assert.NotEqual(0, since);
+
+        Thread.Sleep(50);   // more than one step of the clock
+        main.SourceAddressChangedForTests(Watch(A));   // YouTube reports the same one again
+        Assert.Equal(since, main.SourceAddressSinceForTests);
+
+        main.SourceAddressChangedForTests(Watch(B));
+        Assert.True(main.SourceAddressSinceForTests > since);
+    });
+
+    [Fact]
     public void A_pause_before_the_first_look_holds_too() => StaTestThread.Invoke(() =>
     {
         // PiPlay looks for the first time when the page has loaded, up to three seconds after it plays.
