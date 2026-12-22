@@ -23,6 +23,11 @@ public partial class AccentColorPicker : UserControl
 
     public static readonly DependencyProperty IsSelectedReadableProperty = IsSelectedReadablePropertyKey.DependencyProperty;
 
+    public static readonly DependencyProperty ShowsSwatchesProperty =
+        DependencyProperty.Register(nameof(ShowsSwatches), typeof(bool), typeof(AccentColorPicker),
+            new PropertyMetadata(true, (d, e) => ((AccentColorPicker)d).PresetRow.Visibility =
+                (bool)e.NewValue ? Visibility.Visible : Visibility.Collapsed));
+
     private bool _updating;
     // The last color that passed validation; the recovery button restores this instead of
     // replacing the user's typed color with the global default.
@@ -40,7 +45,7 @@ public partial class AccentColorPicker : UserControl
     public AccentColorPicker()
     {
         InitializeComponent();
-        PresetRow.ItemsSource = ThemeCatalog.AccentOptions;
+        PresetRow.ColorPicked += (_, _) => SelectedColor = PresetRow.SelectedColor!;
         Loaded += (_, _) => RenderDisc();
         SizeChanged += (_, _) => RenderDisc();
         HueSatDisc.MouseLeftButtonDown += HueSatDisc_MouseLeftButtonDown;
@@ -59,6 +64,13 @@ public partial class AccentColorPicker : UserControl
     {
         get => (string)GetValue(SelectedColorProperty);
         set => SetValue(SelectedColorProperty, value);
+    }
+
+    /// <summary>False where the host shows its own swatch row and opens the wheel for a custom color.</summary>
+    public bool ShowsSwatches
+    {
+        get => (bool)GetValue(ShowsSwatchesProperty);
+        set => SetValue(ShowsSwatchesProperty, value);
     }
 
     public bool IsSelectedReadable => (bool)GetValue(IsSelectedReadableProperty);
@@ -122,6 +134,7 @@ public partial class AccentColorPicker : UserControl
         try
         {
             if (!ReferenceEquals(_editingTextBox, HexInput)) HexInput.Text = value;
+            PresetRow.SelectedColor = value;   // an unfinished hex value marks no swatch
             if (ThemeCatalog.IsValidHex(value))
             {
                 var color = ThemeColors.ParseColor(value);
@@ -137,7 +150,6 @@ public partial class AccentColorPicker : UserControl
                 if (!ReferenceEquals(_editingTextBox, GInput)) GInput.Text = color.G.ToString();
                 if (!ReferenceEquals(_editingTextBox, BInput)) BInput.Text = color.B.ToString();
                 ValueSlider.Value = _v;
-                PreviewSwatch.Background = ThemeColors.Brush(value);
                 MoveThumb();
             }
         }
@@ -214,12 +226,6 @@ public partial class AccentColorPicker : UserControl
         {
             _editingTextBox = null;
         }
-    }
-
-    private void Preset_Click(object sender, RoutedEventArgs e)
-    {
-        if (((FrameworkElement)sender).DataContext is ThemeAccentOption option)
-            SelectedColor = option.HexColor;
     }
 
     private void UseNearestReadableButton_Click(object sender, RoutedEventArgs e) => UseNearestReadable();

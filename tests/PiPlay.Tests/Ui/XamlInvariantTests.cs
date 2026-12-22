@@ -244,7 +244,6 @@ public class XamlInvariantTests
         Assert.Contains("BInput", names);
         Assert.Contains("HexInput", names);
         Assert.Contains("PresetRow", names);
-        Assert.Contains("PreviewSwatch", names);
         Assert.Contains("ReadabilityWarning", names);
         Assert.Contains("UseNearestReadableButton", names);
     }
@@ -623,11 +622,7 @@ public class XamlInvariantTests
     [Fact]
     public void Every_StaticResource_reference_is_defined()
     {
-        var files = new[]
-        {
-            "App.xaml", "MainWindow.xaml", "PlayerWindow.xaml", "SettingsWindow.xaml",
-            "Controls/AccentColorPicker.xaml", "Theme/ControlStyles.xaml", "Theme/Colors.xaml",
-        };
+        string[] files = ["App.xaml", "Theme/ControlStyles.xaml", "Theme/Colors.xaml", .. XamlTestFiles.WindowsAndControls];
 
         var defined = new HashSet<string>();
         var referenced = new HashSet<string>();
@@ -659,11 +654,7 @@ public class XamlInvariantTests
         // App.xaml merged dictionaries) are reachable from every window; window-local keys only
         // from their own file.
         var appFiles = new[] { "App.xaml", "Theme/ControlStyles.xaml", "Theme/Colors.xaml" };
-        var windowFiles = new[]
-        {
-            "MainWindow.xaml", "PlayerWindow.xaml", "SettingsWindow.xaml",
-            "Controls/AccentColorPicker.xaml",
-        };
+        var windowFiles = XamlTestFiles.WindowsAndControls;
         var rx = new Regex(@"\{DynamicResource\s+([^}]+)\}", RegexOptions.Compiled);
 
         HashSet<string> KeysOf(string f) => XamlTestFiles.Load(f).Descendants()
@@ -687,13 +678,8 @@ public class XamlInvariantTests
 
     // --- Theme-owned rounding (docs/Theme_Preset_Differences.md): no scattered hardcoded radii ---
 
-    [Theory]
-    [InlineData("MainWindow.xaml")]
-    [InlineData("PlayerWindow.xaml")]
-    [InlineData("SettingsWindow.xaml")]
-    [InlineData("Controls/AccentColorPicker.xaml")]
-    [InlineData("Theme/ControlStyles.xaml")]
-    public void No_hardcoded_corner_radii_outside_the_token_dictionary(string file)
+    [Fact]
+    public void No_hardcoded_corner_radii_outside_the_token_dictionary()
     {
         // Every control radius must ride a semantic Radius* token via DYNAMIC resource (a
         // StaticResource reference yields correct initial values but silently defeats the live
@@ -702,7 +688,7 @@ public class XamlInvariantTests
         // lookup), and the real outer corner belongs to native DWM/window-region shaping — tests pin 0.
         // Setter-form radii are swept too (the adversarial review's escape hatch).
         var checkedCount = 0;
-        void AssertRadius(string radius, string context)
+        void AssertRadius(string file, string radius, string context)
         {
             checkedCount++;
             if (radius.StartsWith("{"))
@@ -715,16 +701,18 @@ public class XamlInvariantTests
                 $"{file}: hardcoded CornerRadius=\"{radius}\" on {context} — use a Radius* token.");
         }
 
+        foreach (var file in XamlTestFiles.WindowsAndControls.Append("Theme/ControlStyles.xaml"))
         foreach (var el in XamlTestFiles.Load(file).Descendants())
         {
             if (el.Attribute("CornerRadius")?.Value is { } direct)
-                AssertRadius(direct, el.Name.LocalName);
+                AssertRadius(file, direct, el.Name.LocalName);
             if (el.Name.LocalName == "Setter" && el.Attribute("Property")?.Value == "CornerRadius" &&
                 el.Attribute("Value")?.Value is { } setterValue)
-                AssertRadius(setterValue, "Setter");
+                AssertRadius(file, setterValue, "Setter");
         }
 
-        Assert.True(checkedCount > 0, $"Expected at least one CornerRadius in {file}.");
+        // One in each window at the least, so an empty sweep cannot pass.
+        Assert.True(checkedCount > 10, $"Expected the sweep to find the app's radii, found {checkedCount}.");
     }
 
     [Fact]

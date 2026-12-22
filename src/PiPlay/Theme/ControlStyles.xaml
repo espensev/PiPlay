@@ -649,11 +649,13 @@
             <ContentPresenter Margin="0,0,12,0" VerticalAlignment="Center"
                               HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                               RecognizesAccessKey="True" />
-            <Border x:Name="track" Grid.Column="1" Width="38" Height="20" CornerRadius="10"
+            <Border x:Name="track" Grid.Column="1" Width="38" Height="20"
+                    CornerRadius="{DynamicResource RadiusInput}"
                     VerticalAlignment="Center" BorderThickness="1"
                     Background="{DynamicResource SurfaceRaised}" BorderBrush="{DynamicResource TextSecondary}">
-              <Ellipse x:Name="knob" Width="12" Height="12" Margin="3,0" HorizontalAlignment="Left"
-                       Fill="{DynamicResource TextSecondary}" />
+              <Border x:Name="knob" Width="12" Height="12" Margin="3,0" HorizontalAlignment="Left"
+                      CornerRadius="{DynamicResource RadiusScrollbarThumb}"
+                      Background="{DynamicResource TextSecondary}" />
             </Border>
           </Grid>
           <ControlTemplate.Triggers>
@@ -663,7 +665,7 @@
             <Trigger Property="IsChecked" Value="True">
               <Setter TargetName="track" Property="Background" Value="{DynamicResource AccentPrimary}" />
               <Setter TargetName="track" Property="BorderBrush" Value="{DynamicResource AccentPrimary}" />
-              <Setter TargetName="knob" Property="Fill" Value="{DynamicResource OnAccent}" />
+              <Setter TargetName="knob" Property="Background" Value="{DynamicResource OnAccent}" />
               <Setter TargetName="knob" Property="HorizontalAlignment" Value="Right" />
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
