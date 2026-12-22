@@ -506,6 +506,11 @@ public partial class MainWindow : Window
         {
             if (succeeded && Current() && (target.IsPlaylistOnly || await waitForVideo(Current)) && Current())
                 await launch(target);
+            else if (succeeded && Current() && CanStartVideoPopout)
+            {
+                Log.Warn("Profile video did not become ready. Pop out video remains available.");
+                ShowSourceNotice(ProfileDidNotPopOut);
+            }
         }
         finally
         {
@@ -516,17 +521,30 @@ public partial class MainWindow : Window
 
     private async Task<bool> WaitForProfileVideoAsync(Func<bool> current)
     {
-        // NavigationCompleted can precede YouTube mounting its media element.
-        for (var attempt = 0; attempt < 12 && current() && CanStartVideoPopout; attempt++)
+        // NavigationCompleted can precede YouTube mounting its media element, by seconds on a slow line.
+        for (var clock = Stopwatch.StartNew(); clock.Elapsed < ProfileVideoPatience && current() && CanStartVideoPopout;)
         {
             if (TryGetSourceCore() is not { } core) return false;
             if (await ReadSourceStateAsync(core) is not null) return true;
             await Task.Delay(150);
         }
-        if (current() && CanStartVideoPopout)
-            Log.Warn("Profile video did not become ready. Pop out video remains available.");
         return false;
     }
+
+    private static readonly TimeSpan ProfileVideoPatience = TimeSpan.FromSeconds(5);
+    internal const string ProfileDidNotPopOut =
+        "The profile did not pop out, because YouTube shows no video here yet. When one plays, press Pop out video.";
+
+    /// <summary>One line above the page about something PiPlay did not do. It goes when the page does.</summary>
+    internal void ShowSourceNotice(string text)
+    {
+        SourceNotice.Visibility = Visibility.Visible;
+        Prompt.ShowLive(SourceNoticeText, text);
+    }
+
+    private void HideSourceNotice() => SourceNotice.Visibility = Visibility.Collapsed;
+
+    private void SourceNoticeCloseButton_Click(object sender, RoutedEventArgs e) => HideSourceNotice();
 
     internal void ObserveProfileNavigation(ulong navigationId, string uri)
     {
@@ -726,7 +744,11 @@ public partial class MainWindow : Window
     // the address. It also does so by itself, which must not overwrite what someone is typing.
     private void ShowSourceAddress(string url)
     {
-        if (url != _sourceAddress) _sourceAddressSince = Environment.TickCount64;
+        if (url != _sourceAddress)
+        {
+            _sourceAddressSince = Environment.TickCount64;
+            HideSourceNotice();
+        }
         _sourceAddress = url;
         SettleAddressBox();
         UpdatePopoutActionState();
@@ -739,6 +761,8 @@ public partial class MainWindow : Window
         var state = await YouTubeDomBridge.ReadPlayerStateAsync(core);
         return state?.Settle(_sourceAddress, TimeSpan.FromMilliseconds(Environment.TickCount64 - _sourceAddressSince));
     }
+
+    internal long SourceAddressSinceForTests => _sourceAddressSince;
 
     /// <summary>Show the open page's address, unless someone is in the middle of typing another.</summary>
     private void SettleAddressBox()
@@ -780,6 +804,7 @@ public partial class MainWindow : Window
 
     private void NavigateInternal(string? input, YouTubeTarget? profileTarget = null)
     {
+        HideSourceNotice();
         _pendingProfileTarget = profileTarget;
         _profileNavigationId = null;
         if (!_browserReady || Browser.CoreWebView2 is null)
@@ -2826,6 +2851,7 @@ public partial class MainWindow : Window
         {
             _sourceNavigationSuspended = visible;
             ShowAddressInBox();
+            HideSourceNotice();
         }
         UpdateSourceCommandAvailability();
 

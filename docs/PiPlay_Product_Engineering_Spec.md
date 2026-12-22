@@ -75,7 +75,7 @@ Play the real YouTube watch page. Preserve valid `PL...` and `RD...` list IDs in
 
 ### 10.4 Standard and Focused
 
-Default to Standard. Focused view replaces the strip with one row over the video: the video title and PiPlay's six window buttons. It adds no playback control and never changes playback. The title follows YouTube's document title, and drops out at page widths of `360 px` or less. At page heights under about `90 px` (large Windows text in a small Popout) the buttons sit over YouTube's progress bar until they fade. Selecting it as the default disables only the Settings switch **Hide the top bar**. The hide delay stays available because it also times the Focused view's buttons. (`SettingsWindowAppearanceTests`.) See the [Focused overlay policy](YouTube_Compliance.md#allowed-surface).
+Default to Standard. Focused view replaces the strip with one row over the video: the video title and PiPlay's six window buttons. It adds no playback control and never changes playback. The title follows YouTube's document title, and drops out at page widths of `360 px` or less. At page heights of `90 px` or less (large Windows text in a small Popout) the row lies over YouTube's progress bar until it fades, so only Standard view, Pin and Close stay, and part of that bar is free. Selecting it as the default disables only the Settings switch **Hide the top bar**. The hide delay stays available because it also times the Focused view's buttons. (`SettingsWindowAppearanceTests`.) See the [Focused overlay policy](YouTube_Compliance.md#allowed-surface).
 
 ## 11. Runtime coordination
 
@@ -127,6 +127,8 @@ Sanitize and persist schema `5` atomically (§26.4).
 ### 13.1 Preconditions
 
 Require a ready browser, a supported video or playlist, and no existing Popout, launch, return, clear or shutdown.
+
+A profile's page has five seconds after loading to show its video. If it does not, the page stays open, and one line above it says why nothing popped out. The line goes with **Dismiss**, another page or a Popout. (`ProfilePlaybackTests`.)
 
 ### 13.2 Launch
 
