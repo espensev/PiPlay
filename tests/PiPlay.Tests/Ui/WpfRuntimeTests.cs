@@ -2341,7 +2341,7 @@ public class WpfRuntimeTests : IDisposable
             // a neutral element outside the strip (the window itself cannot take focus while
             // inactive in the test session).
             var root = Assert.IsAssignableFrom<Panel>(
-                Assert.IsType<System.Windows.Controls.Border>(w.Content).Child);
+                Assert.IsAssignableFrom<System.Windows.Controls.Border>(w.Content).Child);
             var outsider = new Control { Focusable = true, Width = 0, Height = 0 };
             root.Children.Add(outsider);
             Assert.Same(outsider, Keyboard.Focus(outsider));
