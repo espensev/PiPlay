@@ -332,6 +332,20 @@ public class PopoutTroubleTests
     });
 
     [Fact]
+    public void A_page_that_hangs_until_it_crashes_is_told_as_a_crash() => Run(p =>
+    {
+        p.Browser.Hang();
+        p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessExited);
+        p.Browser.IsBusy = false;
+        Assert.Equal("The page stopped working. PiPlay loaded it again.", p.Line);
+        p.Browser.Hang();   // a page that hangs matters more than what was wrong before
+        Tells(p, "The page does not respond.", "Reload");
+        p.Browser.IsBusy = false;
+        p.Browser.Load();
+        p.EndsIn(Standard);
+    });
+
+    [Fact]
     public void A_browser_process_that_ends_closes_the_Popout_and_the_main_window_tells() => Run(p =>
     {
         p.Browser.Fail(CoreWebView2ProcessFailedKind.BrowserProcessExited);
