@@ -22,9 +22,24 @@ public static class ChoiceRow
     private static void OnIsActiveChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         if (d is not FrameworkElement row || !(bool)e.NewValue) return;
-        row.Loaded += (_, _) => PlaceTabStop(row);
+        row.Loaded += (_, _) =>
+        {
+            foreach (var choice in Choices(row))
+            {
+                choice.IsEnabledChanged -= Choice_IsEnabledChanged;   // Loaded can come more than once
+                choice.IsEnabledChanged += Choice_IsEnabledChanged;
+            }
+            PlaceTabStop(row);
+        };
         row.AddHandler(ToggleButton.CheckedEvent, new RoutedEventHandler((_, _) => PlaceTabStop(row)));
         row.PreviewKeyDown += Row_PreviewKeyDown;
+    }
+
+    private static void Choice_IsEnabledChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        var parent = VisualTreeHelper.GetParent((DependencyObject)sender);
+        while (parent is not null && !GetIsActive(parent)) parent = VisualTreeHelper.GetParent(parent);
+        if (parent is not null) PlaceTabStop(parent);
     }
 
     private static void Row_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -45,19 +60,21 @@ public static class ChoiceRow
     /// <summary>The choice <paramref name="step"/> places along, wrapping at both ends.</summary>
     internal static RadioButton? Next(DependencyObject row, RadioButton? from, int step)
     {
-        var choices = Choices(row).Where(c => c.IsEnabled && c.Visibility == Visibility.Visible).ToList();
+        var choices = Choices(row).Where(CanBeChosen).ToList();
         var index = from is null ? -1 : choices.IndexOf(from);
         return index < 0 ? null : choices[(index + step + choices.Count) % choices.Count];
     }
 
-    /// <summary>One stop: the checked choice, or the first one while nothing is checked.</summary>
+    /// <summary>One stop: the checked choice, or the first one when the checked one cannot take focus.</summary>
     internal static void PlaceTabStop(DependencyObject row)
     {
         var choices = Choices(row).ToList();
-        var stop = choices.Find(c => c.IsChecked == true && c.Visibility == Visibility.Visible)
-            ?? choices.Find(c => c.Visibility == Visibility.Visible);
+        var stop = choices.Find(c => c.IsChecked == true && CanBeChosen(c)) ?? choices.Find(CanBeChosen);
         foreach (var choice in choices) choice.IsTabStop = choice == stop;
     }
+
+    private static bool CanBeChosen(RadioButton choice) =>
+        choice.IsEnabled && choice.Visibility == Visibility.Visible;
 
     private static IEnumerable<RadioButton> Choices(DependencyObject parent)
     {

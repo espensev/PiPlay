@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using PiPlay.Controls;
 using PiPlay.Models;
@@ -22,20 +23,26 @@ public class SharedControlTests
 
     [Theory]
     [MemberData(nameof(FilledButtons))]
-    public void A_filled_buttons_plain_text_label_is_readable_enabled_and_disabled(string themeId, string style) =>
+    public void A_filled_buttons_plain_text_label_is_readable_in_every_state(string themeId, string style) =>
         StaTestThread.Invoke(() =>
         {
-            // Plain text: WPF builds the TextBlock itself, which is where the app-wide style got in.
-            foreach (var enabled in new[] { true, false })
+            foreach (var state in new[] { "ready", "hover", "pressed", "disabled" })
             {
-                var button = new Button { Content = "Save", IsEnabled = enabled, Style = Shared<Style>(style) };
+                // Plain text: WPF builds the TextBlock itself, which is where the app-wide style got in.
+                var button = new Button { Content = "Save", IsEnabled = state != "disabled", Style = Shared<Style>(style) };
                 Realize(button, themeId);
+                if (state is "hover" or "pressed") Force(button, typeof(UIElement), "IsMouseOverPropertyKey");
+                if (state == "pressed") Force(button, typeof(ButtonBase), "IsPressedPropertyKey");
 
                 var label = Assert.Single(Descendants(button).OfType<TextBlock>());
                 var fill = Descendants(button).OfType<Border>().First();
                 var ratio = ThemeColors.ContrastRatio(ColorOf(label.Foreground), ColorOf(fill.Background));
-                Assert.True(ratio >= 4.5, $"{themeId} {style} enabled={enabled}: {ratio:0.00}:1");
-                Assert.Equal(1.0, button.Opacity);   // fading would undo the ratio above
+                Assert.True(ratio >= 4.5, $"{themeId} {style} {state}: {ratio:0.00}:1");
+
+                // Fading the button or its frame blends both into what is behind and undoes the ratio.
+                for (DependencyObject e = label; e != button; e = VisualTreeHelper.GetParent(e))
+                    Assert.Equal(1.0, ((UIElement)e).Opacity);
+                Assert.Equal(1.0, button.Opacity);
             }
         });
 
@@ -117,7 +124,7 @@ public class SharedControlTests
         Realize(row, "sharp-dark");
         Assert.True(ChoiceRow.GetIsActive(row));
 
-        ChoiceRow.PlaceTabStop(row);   // Loaded does this in a window
+        row.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));   // a window does this
         Assert.Equal([true, false, false, false], choices.Select(c => c.IsTabStop));
 
         choices[1].IsChecked = true;
@@ -129,10 +136,22 @@ public class SharedControlTests
         choices[2].IsEnabled = false;
         Assert.Same(choices[1], ChoiceRow.Next(row, choices[0], -1));
         Assert.Null(ChoiceRow.Next(row, null, 1));
+
+        // The stop never rests on a button that cannot take focus: Tab would skip the whole row.
+        choices[1].IsEnabled = false;
+        Assert.Equal([true, false, false, false], choices.Select(c => c.IsTabStop));
+        choices[1].IsEnabled = true;
+        Assert.Equal([false, true, false, false], choices.Select(c => c.IsTabStop));
     });
 
     private static RadioButton Marked(AccentSwatchRow row) =>
         Assert.Single(row.VisibleSwatchesForTests, s => s.IsChecked == true);
+
+    /// <summary>Turns on a state WPF only sets from real input, so its template triggers run.</summary>
+    private static void Force(UIElement element, Type owner, string keyField) =>
+        element.SetValue((DependencyPropertyKey)owner
+            .GetField(keyField, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .GetValue(null)!, true);
 
     private static T Shared<T>(string key) => (T)Application.Current.FindResource(key);
 

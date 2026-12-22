@@ -151,7 +151,8 @@
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
-              <Setter TargetName="bd" Property="Opacity" Value="0.88" />
+              <!-- An outline, not a fade: the label leaves too little contrast to give any away. -->
+              <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
               <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
