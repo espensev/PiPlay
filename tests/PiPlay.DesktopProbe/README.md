@@ -27,7 +27,7 @@ Runs the real app, with the real browser on live YouTube, on a desktop that is n
 | `locked-retry`, `locked-continue`, `locked-cancel` | PiPlay starts while another program has `settings.json`: the question, each answer to it, a second launch meanwhile, and what is left in the file |
 | `changed` | Another program edits `settings.json` while a pinned Popout lies over the main window: the message comes once and in front, and the edited file stays |
 
-Most take 20 to 45 seconds; `race`, `position`, `ad` and `picked` take up to 90, `begin` 200. The exit code is the number of failed checks. A line `NOT TESTED` names a check that YouTube gave no occasion for. Pictures and `log.txt` land in `-Out`.
+Most take 20 to 45 seconds; `race`, `position`, `ad` and `picked` take up to 90, `begin` 200, and `view`, `fail` and `hide` two to four minutes. The exit code is the number of failed checks. A line `NOT TESTED` names a check that YouTube gave no occasion for. Pictures and `log.txt` land in `-Out`.
 
 ## Limits
 
