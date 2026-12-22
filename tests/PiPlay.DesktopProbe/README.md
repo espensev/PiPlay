@@ -14,6 +14,7 @@ Runs the real app, with the real browser on live YouTube, on a desktop that is n
 | `hide` | How long the top bar and the Focused buttons stay after the pointer stops, for each hide delay, and after a click on Pin |
 | `shorts` | A Short stops in the Source, carries its position over and plays on after the return |
 | `settings` | Preview, tabs, cards and sliders, Cancel, Reset, Done |
+| `controls` | Where the keyboard is in every dialog and after it, also after a real reset and a real clearing of the browser data; a press that slides off a button; a color that is only half typed |
 | `profiles` | The profile panel by mouse and keyboard, and each profile's own window (needs the profile panel) |
 | `panel` | The panel's edges: a resting pointer, Enter held down, F6, moving and minimizing the window, switching to the Popout (needs the profile panel) |
 | `window` | Address box, Pop out button, Source card, and a browser crash with a Popout open, then Retry |

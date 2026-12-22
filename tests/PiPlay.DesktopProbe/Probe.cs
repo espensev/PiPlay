@@ -167,7 +167,7 @@ internal static partial class Program
     static async Task Scenario()
     {
         s_main.Activate();
-        await (Environment.GetEnvironmentVariable("PROBE_SCENARIO") switch { "popout" => PopoutScenario(), "shorts" => ShortsScenario(), "settings" => SettingsScenario(), "panel" => PanelScenario(), "window" => WindowScenario(), "race" => RaceScenario(), "start" => StartScenario(), "position" => PositionScenario(), "ad" => AdScenario(), "begin" => BeginScenario(), "real-ad" => RealAdScenario(), "real-ad-60" => RealAdScenario(start: 60), "picked" => PickedScenario(), "changed" => ChangedScenario(), "small" => SmallScenario(), "hide" => HideScenario(), "fail" => FailScenario(), "view" => ViewScenario(), "locked-continue" or "locked-retry" or "locked-cancel" => LockedScenario(), _ => ProfileScenario() });
+        await (Environment.GetEnvironmentVariable("PROBE_SCENARIO") switch { "popout" => PopoutScenario(), "shorts" => ShortsScenario(), "settings" => SettingsScenario(), "controls" => ControlsScenario(), "panel" => PanelScenario(), "window" => WindowScenario(), "race" => RaceScenario(), "start" => StartScenario(), "position" => PositionScenario(), "ad" => AdScenario(), "begin" => BeginScenario(), "real-ad" => RealAdScenario(), "real-ad-60" => RealAdScenario(start: 60), "picked" => PickedScenario(), "changed" => ChangedScenario(), "small" => SmallScenario(), "hide" => HideScenario(), "fail" => FailScenario(), "view" => ViewScenario(), "locked-continue" or "locked-retry" or "locked-cancel" => LockedScenario(), _ => ProfileScenario() });
         s_main.Close();
     }
 

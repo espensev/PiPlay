@@ -134,7 +134,12 @@ public class DialogKeyboardTests : IDisposable
             opened => PressSpaceOn(Button(opened, "Close dialog", "Close settings")),
             opened => PressSpaceOn(Button(opened, "Cancel", "OK")),
         ];
-        foreach (var way in ways) Assert.True(Open(dialog, way) is null or false);
+        foreach (var way in ways)
+            Assert.True(Open(dialog, opened =>
+            {
+                way(opened);
+                Assert.False(opened.IsVisible);
+            }) is null or false);
     });
 
     private static void PressSpaceOn(UIElement button)
