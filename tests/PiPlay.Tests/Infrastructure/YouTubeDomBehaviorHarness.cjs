@@ -864,6 +864,15 @@ scenario("Hidden Focused controls take no clicks", () => {
   }
 });
 
+scenario("A very short page keeps the way out: Standard view, Pin and Close", () => {
+  const css = focusedEnvironment().document.getElementById("piplay-focused-surface-style").textContent;
+  const short = css.slice(css.indexOf("@media (max-height: 90px)"));
+  const hidden = [...short.slice(0, short.indexOf("display: none")).matchAll(/data-action="(\w+)"/g)].map(match => match[1]);
+  equal(WINDOW_ACTIONS.filter(action => !hidden.includes(action)).join(","), "togglePresentation,pinToggle,close",
+    "buttons left in a very short page");
+  equal(hidden.length, WINDOW_ACTIONS.length - 3, "every hidden button exists");
+});
+
 scenario("Focused and Popout titles follow one rule", () => {
   const environment = focusedEnvironment();
   const { title } = environment.document.focused;

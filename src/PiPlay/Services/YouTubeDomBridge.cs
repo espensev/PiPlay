@@ -568,7 +568,7 @@ public static class YouTubeDomBridge
       .piplay-focused-button svg { width: 17px; max-width: 100%; height: 17px; min-width: 0; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
       .piplay-focused-overlay.is-visible .piplay-focused-plate,
       .piplay-focused-overlay.is-visible .piplay-focused-button { pointer-events: auto; }
-      /* This overlay replaces the native strip, so every button, Close included, must stay on screen
+      /* This overlay replaces the native strip, so its buttons, Close above all, must stay on screen
          in the smallest Popout. Windows text scaling shrinks the page further: the buttons shrink
          with it, and the title gives up its room first. */
       @media (max-width: 360px) {
@@ -584,6 +584,12 @@ public static class YouTubeDomBridge
         .piplay-focused-top { top: 2px; }
         .piplay-focused-plate { padding: 1px; }
         .piplay-focused-button { height: 22px; }
+      }
+      /* Shorter still, that bar lies under the plate. Three narrow buttons leave part of it free:
+         Standard view, which has the other three, Pin and Close. */
+      @media (max-height: 90px) {
+        .piplay-focused-button { flex-basis: 22px; }
+        .piplay-focused-button:is([data-action="saveProfile"], [data-action="settings"], [data-action="fullscreenToggle"]) { display: none; }
       }
     `;
     document.head.appendChild(style);
