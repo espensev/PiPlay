@@ -111,6 +111,7 @@ public partial class PlayerWindow : Window
     // that has to open or has to stay, a line that goes away.
     private readonly DispatcherTimer _watchTimer;
     private Notice? _trouble;                        // the video does not play; goes before _viewNotice
+    private Notice? _pageHangs;                      // that trouble, when it is a page that does not respond
     private Notice? _viewNotice;
     private Notice? _shownNotice;
 
@@ -821,10 +822,7 @@ public partial class PlayerWindow : Window
     private enum LoadedPage { None, There, Dead }
 
     private sealed record Notice(
-        string Text, long Since, string? Button = null, Action? Press = null, bool Passing = false)
-    {
-        public long Since { get; set; } = Since;
-    }
+        string Text, long Since, string? Button = null, Action? Press = null, bool Passing = false);
 
     private const int PassingNoticeMs = 10_000;
     private const int SlowPageMs = 15_000;
@@ -838,14 +836,30 @@ public partial class PlayerWindow : Window
         "This page did not load. Check your connection.", Clock(), "Reload", () => Reload());
     private Notice PageIsSlow() => new("YouTube is taking long to answer.", Clock(), "Reload", () => Reload());
     private Notice PageStopped() => new("The page stopped working.", Clock(), "Reload", () => Reload());
-    private Notice PageHangs() => new(HangsText, Clock(), "Reload", () => Reload(), Passing: true);
-    private const string HangsText = "The page does not respond.";
-    private bool IsPageHanging => _trouble?.Text == HangsText;
+    private Notice PageHangs() => new("The page does not respond.", Clock(), "Reload", () => Reload());
 
     /// <summary>What was wrong with one page is no news on the next. What passes by itself may stay that long.</summary>
     private void ForgetPageBefore()
     {
-        if (_trouble is { Passing: false } || IsPageHanging) _trouble = null;
+        if (_trouble is { Passing: false }) _trouble = null;
+    }
+
+    private bool IsPageHanging => _pageHangs is not null && ReferenceEquals(_trouble, _pageHangs);
+
+    /// <summary>
+    /// WebView2 says that a page does not respond, and nothing when it does again. So a question waits there:
+    /// the line goes with its answer, or with the page.
+    /// </summary>
+    private async Task TellPageHangsAsync()
+    {
+        if (_trouble is { Passing: false } || LiveCore is not { } core) return;
+        var hang = _pageHangs = PageHangs();
+        Tell(hang);
+        try { await core.ExecuteScriptAsync("0"); }
+        catch { /* the page is gone, and that is told in its own words */ }
+        if (_closing || !ReferenceEquals(_trouble, hang)) return;
+        _trouble = null;
+        ShowView();
     }
 
     /// <summary>So long without an answer that nobody should wait for one any more.</summary>
@@ -1620,12 +1634,7 @@ public partial class PlayerWindow : Window
     {
         if (_closing) return;
         Log.Error($"Popout WebView2 process failed ({kind}).");
-        if (kind == CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)
-        {
-            // WebView2 repeats this until the page answers again, and says nothing then. The line stays as long.
-            if (IsPageHanging) _trouble!.Since = Clock();
-            else if (_trouble is null) Tell(PageHangs());
-        }
+        if (kind == CoreWebView2ProcessFailedKind.RenderProcessUnresponsive) _ = TellPageHangsAsync();
         if (!BrowserFailurePolicy.IsPageGone(kind)) return;
 
         if (!BrowserFailurePolicy.RequiresBrowserRebuild(kind))

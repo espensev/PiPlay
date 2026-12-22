@@ -163,7 +163,7 @@ public class PopoutTroubleTests
             p.Browser.Finish();
         }
         if (page == "is overdue") { p.Browser.Start(Second); p.After(15_000); }
-        if (page == "hangs") p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive);
+        if (page == "hangs") p.Browser.Hang();
         Assert.Equal(!page.Contains("first"), p.Line is not null);
         ComesBackAtOnce(p);
     }, loaded: false);
@@ -308,26 +308,24 @@ public class PopoutTroubleTests
     });
 
     [Fact]
-    public void A_page_that_hangs_is_told_for_as_long_as_the_browser_says_so() => Run(p =>
+    public void A_page_that_hangs_is_told_until_it_answers_again() => Run(p =>
     {
         const string hangs = "The page does not respond.";
-        p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive);
+        p.Browser.Hang();
+        p.After(60_000);   // WebView2 has said it once
         Tells(p, hangs, "Reload");
-        for (var again = 0; again < 4; again++)
-        {
-            p.After(8_000);
-            Tells(p, hangs, "Reload");
-            p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive);
-        }
-        p.After(10_000);
+        p.Browser.IsBusy = false;
+        p.Browser.Settle();
         p.EndsIn(Standard);
 
-        p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive);
+        p.Browser.Hang();
         p.PressOnLine();
+        Assert.Equal([First, First], p.Browser.Visited);
         p.Browser.Start();
         Assert.Null(p.Line);   // that was the page before
-        p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive);
+        p.Browser.Hang();
         Tells(p, hangs, "Reload");   // and it still does, before the next one comes
+        p.Browser.IsBusy = false;
         p.Browser.ShowContent();
         p.Browser.Finish();
         p.EndsIn(Standard);
@@ -361,7 +359,7 @@ public class PopoutTroubleTests
         Automation.AddAutomationEventHandler(AutomationElementIdentifiers.LiveRegionChangedEvent, window, TreeScope.Subtree, listen);
         try
         {
-            StaTestThread.Invoke(() => p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive));
+            StaTestThread.Invoke(() => p.Browser.Hang());
             Assert.Equal("The page does not respond.", await heard.Task.WaitAsync(TimeSpan.FromSeconds(10)));
         }
         finally

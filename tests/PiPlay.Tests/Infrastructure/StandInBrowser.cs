@@ -189,6 +189,13 @@ internal sealed class StandInBrowser : StandInPage
         Settle();
     }
 
+    /// <summary>The page's thread does not come free, and the browser has noticed that and says so once.</summary>
+    public void Hang()
+    {
+        IsBusy = true;
+        Fail(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive);
+    }
+
     /// <summary>Everything that is not held back runs and arrives.</summary>
     public void Settle()
     {

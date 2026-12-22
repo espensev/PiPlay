@@ -240,7 +240,7 @@ public class PopoutViewTests
             ("nothing came", () => { if (b.IsWaitingForPage) b.Finish(succeeded: false); }),
             ("an error page", () => { if (b.IsWaitingForPage) { b.ShowContent(errorPage: true); b.Finish(succeeded: false); } }),
             ("the page crashes", () => { if (!b.IsWaitingForPage) b.Fail(CoreWebView2ProcessFailedKind.RenderProcessExited); }),
-            ("the page hangs", () => b.Fail(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)),
+            ("the page hangs", () => b.Hang()),
             ("to another video", () => { if (!b.IsLoading) b.MoveTo(chance.Next(2) == 0 ? First : Second); }),
             ("to a channel", () => { if (!b.IsLoading) b.MoveTo(Channel); }),
             ("the buttons go", () => { b.DropOverlay(says: chance.Next(2) == 0); b.ShowsFocused = true; }),
