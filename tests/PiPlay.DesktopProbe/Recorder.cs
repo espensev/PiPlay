@@ -25,7 +25,7 @@ internal static partial class Program
           };
           const tell = (what, now = look(), of = null) => { host.postMessage(JSON.stringify(['probe', Date.now(), what, now.text, of && [of.paused, of.muted]])); };
           window.__rec = tell; tell('a new document');
-          setInterval(() => {
+          const timer = setInterval(() => {
             const now = look(), jump = Math.abs(now.at - at) > 1.5 || Math.abs((now.told ?? -1) - (place ?? -1)) > 1.5;
             if (now.key !== last || jump) tell(now.key !== last ? 'now' : 'jumps', now); else if (now.plain) calm = now;
             last = now.key; at = now.at; place = now.told;
@@ -40,6 +40,7 @@ internal static partial class Program
               for (const ms of [250, 500, 1000, 2000]) setTimeout(() => tell(`${ms} ms after the ad`), ms);
             } else if (now.paused) stood += passed;
           }, 16);
+          window.addEventListener('pagehide', () => { tell('the page is left'); clearInterval(timer); }, true);
           // The element has moved. When does the player tell the new place, on its own clock?
           document.addEventListener('seeking', () => {
             const began = performance.now(), target = look(); if (!calm || !target.plain) return; const want = target.at + calm.told - calm.at;
