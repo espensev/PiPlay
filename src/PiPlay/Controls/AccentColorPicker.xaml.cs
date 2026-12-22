@@ -56,6 +56,11 @@ public partial class AccentColorPicker : UserControl
         HueSatDisc.MouseLeftButtonUp += HueSatDisc_MouseLeftButtonUp;
         HueSatDisc.MouseMove += HueSatDisc_MouseMove;
         Unloaded += (_, _) => ReleaseHueSatCapture();
+        // A screen reader can hide the page or fold the wheel without taking the keyboard out of the field.
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible && _unfinished is { } field) Settle(field);
+        };
 
         SetResourceReference(LightestSurfaceProperty, "SurfaceHover");
         ShowSelectedColor();
@@ -194,7 +199,8 @@ public partial class AccentColorPicker : UserControl
         {
             _updating = false;
         }
-        if (unfinished) ShowNote(outcome: $"The color stays {SelectedColor}.");
+        // It does not say which color stays: in Edit profile that can be none, whatever the wheel shows.
+        if (unfinished) ShowNote(outcome: "Not a color, so nothing changed.");
         return unfinished;
     }
 
@@ -202,7 +208,7 @@ public partial class AccentColorPicker : UserControl
     /// The one line under the picker: what is wrong with the text, else what became of it, else that the
     /// color is painted lighter than it is stored.
     /// </summary>
-    private void ShowNote(string? problem = null, string? outcome = null)
+    internal void ShowNote(string? problem = null, string? outcome = null)
     {
         var line = problem ?? outcome;
         var painted = line is null && GetValue(LightestSurfaceProperty) is SolidColorBrush surface
@@ -217,7 +223,7 @@ public partial class AccentColorPicker : UserControl
         // Said once. The painted color changes with every step of a slider, and a mistake stays the same
         // mistake while the user types on.
         var about = line ?? (painted is null ? null : "painted");
-        if (about != _announced && about is not null && IsLoaded) Prompt.Announce(NoteText);
+        if (about != _announced && about is not null && IsLoaded && IsVisible) Prompt.Announce(NoteText);
         _announced = about;
     }
 

@@ -50,7 +50,7 @@ With auto-hide enabled, collapse the idle strip so video fills the window. Revea
 
 ### 7.3 Whole-window opacity
 
-Apply active and idle opacity to the whole Popout. Only the active wash reaches the Source title backdrop. Cap idle at active. ADR-0006 defines the UI and persisted opacity floors.
+Apply active and idle opacity to the whole Popout. Only the active wash reaches the Source title backdrop. Cap idle at active, and say in Settings which value applies then. A slider on the preset's own value stores no override. ADR-0006 defines the UI and persisted opacity floors. (`OpacityChoiceTests`.)
 
 ### 7.4 Click-through
 
@@ -200,7 +200,7 @@ Expand the Popout to exactly its monitor, including the taskbar, without a windo
 - The profile button names the active profile and opens a panel: one row per profile, then **No profile**. One highlight follows the arrow keys, Home, End, typed letters and the pointer, and moving it opens nothing. Enter or a click opens the row, also the active one. F2 or the pencil edits without opening. Escape closes. A UI Automation selection opens nothing. (`ProfilePanelTests`, `ProfileHeaderTests`.)
 - The star follows the open page (the Popout's when open) through in-page navigation. A saved page fills it and it edits that profile; another savable page saves; anything else disables it with a reason. The button on the Source card does the same, and so does the Popout's star in its top bar and in Focused view, which stays enabled. A page becoming saved or not never brings up faded Focused controls. (`ProfileHeaderTests`, `PopoutStripTests`, `YouTubeDomBehaviorTests`.)
 - Apply the active profile's accent. Navigate Source to its edited address when no Popout is open. Deselect the profile to restore global settings.
-- **Save as profile** suggests a short name and a distinct curated accent. With an open Popout, **Remember this Popout's window and pin** (checked) stores both; unchecked or without one, a new profile leaves both unset and a replaced one keeps its own. Replacing keeps the old view, and the old color unless one was picked. **Update instead**, offered when the active profile holds another page, changes only its page. (`ProfileDialogsTests`, `ProfileDialogFlowTests`.)
+- **Save as profile** suggests a short name and, of the curated accents other than the app's, the first that the fewest profiles have. With an open Popout, **Remember this Popout's window and pin** (checked) stores both; unchecked or without one, a new profile leaves both unset and a replaced one keeps its own. Replacing keeps the old view, and the old color unless one was picked. **Update instead**, offered when the active profile holds another page, changes only its page. (`ProfileDialogsTests`, `ProfileDialogFlowTests`.)
 - **Edit profile** holds name, address, color, and what happens on pop out: View, Pin and Window, each naming its global default. A window of its own starts from the stored place, else the open Popout, else the default window. **Delete...** asks first. The accent previews only while editing the active profile.
 - Validate URLs, tolerate broken values and confirm duplicate names before replacing. Any YouTube page except Home can be saved. (`ProfileServiceTests`, `ProfileAccentServiceTests`.)
 
@@ -223,6 +223,11 @@ No telemetry, analytics, crash upload, or credential collection (`PrivacyService
 ## 20. Accessibility and usability
 
 - Give icon-only controls keyboard focus and accessible names. Name Pin and Pop out video for the next action.
+- Mark the control with the keyboard by a frame that changes by 3:1 or more, beside a border that shows a state. A held control gets a little smaller, by mouse, Space and Enter, and its label stays as readable. (`FocusMarkTests`, `PressLookTests`.)
+- Start Settings on its tab, a question on **Cancel**, a message on **OK** and a profile dialog in the name. Tab goes down the body to the footer, then to the close button. (`DialogKeyboardTests`.)
+- After a dialog, or work that switched a button off, the keyboard is back on that button, or on the one beside it when that stays off. (`DialogKeyboardTests`, `KeyboardPlaceTests`.)
+- One press of Enter or Space is one click. A key that is still held does nothing in the dialog it opened, nor behind the one it closed. (`DialogKeyboardTests`.)
+- A typed color takes effect once it is whole. Until then the last one stays in force, and **Done** and **Save** work. One line names a real mistake. A field that is left, and Enter in one that is not finished, shows the color in force again and says that nothing changed. (`AccentEntryTests`, `AccentLeaveTests`.)
 - While Source commands are available, focus the URL with `Ctrl+L` (Control only, excluding `AltGr+L`), `Alt+D` or unmodified `F6`. In `UrlBox`, `Escape` leaves the box and shows the address of the open page again, or nothing on Home.
 - Require 3:1 for toolbar glyphs on the title tint at every intensity. Require 4.5:1 for small accent text and for accent/destructive button labels on their state fills, disabled included.
 

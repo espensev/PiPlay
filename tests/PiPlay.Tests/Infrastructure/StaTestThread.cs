@@ -83,6 +83,8 @@ internal static class StaTestThread
     /// <summary>Run <paramref name="action"/> on the shared STA/UI thread; exceptions rethrow to the caller.</summary>
     public static void Invoke(Action action) => _dispatcher.Invoke(action);
 
+    public static T Get<T>(Func<T> read) => _dispatcher.Invoke(read);
+
     /// <summary>Lets timers and queued work run for a while. For a test body on this thread.</summary>
     public static void PumpFor(int milliseconds)
     {

@@ -49,7 +49,7 @@ internal static class LiveWindow
     /// </summary>
     public static void During(Action open, params Action<Window>[] drive)
     {
-        var known = Application.Current.Windows.Cast<Window>().ToHashSet();
+        var known = Application.Current.Windows.Cast<Window>().Where(w => w.IsVisible).ToHashSet();
         var timers = new List<DispatcherTimer>();
         var driven = 0;
         Exception? failure = null;

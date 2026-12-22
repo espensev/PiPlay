@@ -432,10 +432,13 @@ public partial class SettingsWindow : Window
     private void OpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_seedingOpacitySliders) return;
-        var slider = (Slider)sender;
-        var level = Math.Round(slider.Value) / 100.0;
-        if (ReferenceEquals(slider, ActiveOpacitySlider)) ActiveOpacityOverride = level;
-        else IdleOpacityOverride = level;
+        // Back on the theme's own value it follows the theme again.
+        static double? Choice(double percent, double themes) =>
+            Math.Round(percent) == DisplayPercent(themes) ? null : Math.Round(percent) / 100.0;
+        var preset = ThemeCatalog.PresetFor(ThemeId);
+        if (ReferenceEquals(sender, ActiveOpacitySlider))
+            ActiveOpacityOverride = Choice(e.NewValue, preset.DefaultActiveWindowOpacity);
+        else IdleOpacityOverride = Choice(e.NewValue, preset.DefaultIdleWindowOpacity);
         AppearanceChanged = true;
         UpdateOpacityValueTexts();
         OpacityPreviewChanged?.Invoke(EffectiveActiveOpacity, IdleWindowOpacity);
@@ -445,6 +448,16 @@ public partial class SettingsWindow : Window
     {
         ActiveOpacityValueText.Text = $"{Math.Round(ActiveOpacitySlider.Value)}%";
         IdleOpacityValueText.Text = $"{Math.Round(IdleOpacitySlider.Value)}%";
+
+        var applies = WindowOpacityPolicy.Effective(isIdle: true, EffectiveActiveOpacity, IdleWindowOpacity);
+        var line = applies < IdleWindowOpacity
+            ? $"When idle it stays at {Math.Round(applies * 100)}%, never more solid than in use"
+            : string.Empty;
+        // Said when it begins, not again with every step of the slider.
+        var begins = IdleOpacityNote.Text.Length == 0 && line.Length > 0;
+        IdleOpacityNote.Text = line;
+        AutomationProperties.SetHelpText(IdleOpacitySlider, line);
+        if (begins && IsLoaded) Prompt.Announce(IdleOpacityNote);
     }
 
     private void ResetAppStateButton_Click(object sender, RoutedEventArgs e)

@@ -56,14 +56,21 @@ public class KeyboardPlaceTests : IDisposable
         Assert.Same(second, Keyboard.FocusedElement);
     });
 
-    [Fact]
-    public void Also_when_a_dialog_opened_at_once() => StaTestThread.Invoke(() =>
+    /// <summary>Off just before the dialog opens, or behind it, as when Auto pops out meanwhile.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Also_when_a_dialog_was_open(bool offBefore) => StaTestThread.Invoke(() =>
     {
         var (window, _, second) = TwoButtons();
         second.Focus();
 
-        second.IsEnabled = false;
-        LiveWindow.During(() => Prompt.ShowInfo(window, "Not saved", "Why"), _ => LiveWindow.Press(Key.Enter));
+        if (offBefore) second.IsEnabled = false;
+        LiveWindow.During(() => Prompt.ShowInfo(window, "Not saved", "Why"), _ =>
+        {
+            second.IsEnabled = false;
+            LiveWindow.Press(Key.Enter);
+        });
         Assert.Null(Keyboard.FocusedElement);
 
         Switch(second, on: true);
@@ -81,12 +88,11 @@ public class KeyboardPlaceTests : IDisposable
         Switch(second, on: true);
         Assert.Same(first, Keyboard.FocusedElement);
 
-        // Nor later, when nobody has it any more.
+        // Nor when the user gave the keyboard to the window, as Escape in the address box does.
         second.Focus();
-        Switch(second, on: false);
-        first.Focus();
         FocusManager.SetFocusedElement(window, window);   // it would hand the keyboard back to the button
         Keyboard.Focus(window);
+        Switch(second, on: false);
         Switch(second, on: true);
         Assert.Same(window, Keyboard.FocusedElement);
     });

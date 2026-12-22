@@ -307,6 +307,7 @@ internal static class ProfileDialogs
         swatches.ColorPicked += (_, _) =>
         {
             if (swatches.SelectedColor is { } picked) wheel.SelectedColor = picked;
+            wheel.ShowNote();   // "nothing changed" is over, also when the wheel had this color already
             request.AccentPreview?.Invoke(swatches.SelectedColor ?? request.AppAccent);
         };
         wheel.PreviewColorChanged += hex =>

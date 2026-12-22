@@ -53,6 +53,18 @@
 - A message or question of PiPlay no longer opens behind a pinned Popout.
 - The Settings button works again right after Reset app state.
 - Clear browser data no longer keeps a theme you were only trying out in Settings.
+- A color you have only half typed no longer switches Done or Save off. The last whole color stays in use, and the field shows it again when you leave it.
+- The color picker names what is wrong with a typed color. It also says when PiPlay paints a very dark color lighter, and shows that color.
+- The arrow keys move the mark on the color disc, with Ctrl in bigger steps.
+- Every button, card and switch gets a little smaller while you press it, by mouse, Space or Enter.
+- You can see which control has the keyboard. On theme and view cards, choices in a row, the top-bar switch and Custom it hardly showed.
+- Settings, questions and messages open with the keyboard on a control. A question starts on Cancel, and the close button comes last.
+- After a dialog the keyboard is back on the button that opened it. Reset app state, Clear browser data and a pop-out that failed lost it.
+- Holding Enter a moment too long no longer answers the dialog it just opened, and holding Escape no longer closes Settings behind a question.
+- A double click on the star in Focused view opens Edit profile once. It opened twice.
+- An opacity slider put back on the theme's value follows the theme again.
+- When the idle opacity is above the one in use, Settings says which value applies.
+- Once all suggested profile colors are taken, PiPlay suggests the one the fewest profiles have.
 
 ## 0.16.3 — 2026-12-03 (build 47)
 

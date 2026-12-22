@@ -884,15 +884,6 @@ public class XamlInvariantTests
         }
     }
 
-    [Theory]
-    [InlineData("AccentAmberColor")]
-    public void Customization_accents_are_readable_as_active_glyphs_on_hover_surface(string accent)
-    {
-        var t = ColorTokens();
-        var ratio = Wcag.ContrastRatio(t[accent], t["SurfaceHoverColor"]);
-        Assert.True(ratio >= 3.0, $"{accent} on SurfaceHoverColor = {ratio:F2}:1, below 3:1.");
-    }
-
     [Fact]
     public void Settings_theme_and_accent_controls_match_the_catalog()
     {

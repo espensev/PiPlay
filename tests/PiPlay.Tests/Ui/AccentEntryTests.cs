@@ -88,7 +88,7 @@ public class AccentEntryTests : IDisposable
         Assert.True(stage.Next.Focus());
 
         Assert.Equal(back, box.Text);
-        Assert.Equal($"The color stays {Start}.", stage.Note);
+        Assert.Equal("Not a color, so nothing changed.", stage.Note);
         Assert.Equal(Start, stage.Picker.SelectedColor);
 
         stage.Type("RInput", "57");                              // the next edit starts clean
@@ -131,7 +131,7 @@ public class AccentEntryTests : IDisposable
 
         Assert.True(UiInput.Press(box, Key.Enter, stage.Source));   // kept from the default button
         Assert.Equal((Start, Start), (box.Text, box.SelectedText));
-        Assert.Equal($"The color stays {Start}.", stage.Note);
+        Assert.Equal("Not a color, so nothing changed.", stage.Note);
         Assert.False(UiInput.Press(box, Key.Enter, stage.Source));  // now it is the dialog's
 
         box.Text = "#12AB56";
@@ -244,76 +244,42 @@ public class AccentEntryTests : IDisposable
     [Fact]
     public void Typing_is_not_a_stream_of_errors_for_a_screen_reader()
     {
-        var heard = new List<string>();
         Stage stage = null!;
         StaTestThread.Invoke(() => stage = new Stage());
         StaTestThread.Invoke(() => StaTestThread.PumpFor(50));   // Loaded
-        var window = AutomationElement.FromHandle(StaHandle(stage));
-        // From here on as another program: through Windows' own UI Automation.
-        void Heard(object sender, AutomationEventArgs e)
-        {
-            lock (heard) heard.Add(((AutomationElement)sender).Current.Name);
-        }
-        Automation.AddAutomationEventHandler(AutomationElementIdentifiers.LiveRegionChangedEvent, window, TreeScope.Subtree, Heard);
         try
         {
+            var (window, line) = StaTestThread.Get(() => (stage.Source.Handle, (TextBlock)stage.Picker.FindName("NoteText")!));
+            using var reader = new ScreenReader(window, line);
             void Type(params string[] steps)
             {
                 foreach (var step in steps) StaTestThread.Invoke(() => stage.Type("HexInput", step));
             }
 
-            string[] Said(int count)
-            {
-                for (var i = 0; i < 100; i++)
-                {
-                    lock (heard)
-                        if (heard.Count >= count) break;
-                    Thread.Sleep(20);
-                }
-                Thread.Sleep(200);                               // and nothing after it
-                lock (heard)
-                {
-                    var said = heard.ToArray();
-                    heard.Clear();
-                    return said;
-                }
-            }
-
-            // Windows can hand one announcement to this listener more than once. Count how often.
-            StaTestThread.Invoke(() => Prompt.Announce((TextBlock)stage.Picker.FindName("NoteText")!));
-            var copies = Said(1).Length;
-            Assert.NotEqual(0, copies);
-            void Hears(string start) => Assert.All(Said(copies) is var said && said.Length == copies ? said
-                : throw new Xunit.Sdk.XunitException($"{said.Length / (double)copies} announcements: {string.Join(" | ", said)}"),
-                line => Assert.StartsWith(start, line));
-
             Type("", "#", "#4", "#40", "#40C", "#40C0", "#40C0F", "#40C0FF");
-            Assert.Empty(Said(0));
+            reader.HearsNothing();
 
             Type("#40C0F", "#40C0FG", "#40C0FG1", "#40C0FG12");
-            Hears("“G” is not a hex digit.");
+            reader.HearsOnce("“G” is not a hex digit.");
 
             StaTestThread.Invoke(() => stage.Next.Focus());
-            Hears("The color stays #40C0FF.");
+            reader.HearsOnce("Not a color, so nothing changed.");
 
             // Down to black by the brightness slider: the painted color changes on the way, the news does not.
             StaTestThread.Invoke(() =>
             {
                 for (var v = 0.3; v > 0; v -= 0.05) ((Slider)stage.Picker.FindName("ValueSlider")!).Value = v;
             });
-            Hears("Too dark to stand out");
+            reader.HearsOnce("Too dark to stand out");
+
+            // A closing dialog has nothing more to say about a half-typed color.
+            Type("#40C");
+            StaTestThread.Invoke(() => stage.Picker.Visibility = Visibility.Collapsed);
+            reader.HearsNothing();
         }
         finally
         {
-            Automation.RemoveAutomationEventHandler(AutomationElementIdentifiers.LiveRegionChangedEvent, window, Heard);
             StaTestThread.Invoke(stage.Dispose);
-        }
-
-        static IntPtr StaHandle(Stage stage)
-        {
-            IntPtr handle = default;
-            StaTestThread.Invoke(() => handle = stage.Source.Handle);
-            return handle;
         }
     }
 

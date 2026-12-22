@@ -333,7 +333,7 @@
                  diverge the popout captures. -->
             <TextBlock x:Name="PlaceholderNoteText" FontSize="12" Margin="0,14,0,0" MaxWidth="420"
                        TextWrapping="Wrap" TextAlignment="Center" Visibility="Collapsed"
-                       Foreground="{StaticResource AccentAmber}" HorizontalAlignment="Center" />
+                       Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" />
           </StackPanel>
         </Border>
       </Border>
