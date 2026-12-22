@@ -432,25 +432,140 @@ public class SettingsServiceTests : IDisposable
         Assert.Equal(restored, File.ReadAllBytes(_path));
         Assert.DoesNotContain(_path + ".tmp", Directory.GetFiles(_dir));
 
-        File.Delete(_path);                        // gone again: what PiPlay has is all there is
-        Assert.True(svc.Save(settings));
-        Assert.False(settings.IsStandIn);
-        Assert.Equal("Mine", OnlyProfile());
+        File.Delete(_path);
+        if (savedBefore || atStart == "whole")     // gone again: what PiPlay has is all there is
+        {
+            Assert.True(svc.Save(settings));
+            Assert.False(settings.IsStandIn);
+            Assert.Equal("Mine", OnlyProfile());
+        }
+        else                                       // PiPlay never had it, and a new one may be on its way
+        {
+            Assert.False(svc.Save(settings));
+            Assert.DoesNotContain(Directory.GetFiles(_dir), f => !f.Contains(".corrupt."));
+        }
+    }
+
+    private const string Theirs = "{\"schemaVersion\":5,\"profiles\":[{\"name\":\"Theirs\"}]}";
+
+    /// <summary>What another program does to the file, as soon as PiPlay does not have it open.</summary>
+    private static void Insist(Action does)
+    {
+        for (; ; Thread.Sleep(5))
+        {
+            try { does(); return; }
+            catch (IOException) { }
+        }
     }
 
     [Theory]
-    [InlineData(true, "")]
-    [InlineData(false, "")]
-    [InlineData(true, "null")]
-    [InlineData(true, "\0\0\0\0")]                                              // what a power cut can leave
-    [InlineData(true, "{\"schemaVersion\":5,\"profiles\":[{\"name\":\"Mi")]        // cut off
-    [InlineData(true, "{\"schemaVersion\":5 \"profiles\":[{\"name\":\"Mine\"}]}")]   // edited by hand, a comma missing
-    public void A_file_that_is_spoiled_while_PiPlay_runs_goes_aside_and_the_profiles_stay(bool fileAtStart, string spoiled)
+    [InlineData("")]
+    [InlineData("{\"schemaVersion\":5,\"prof")]
+    public void Even_the_beginning_of_a_file_is_worth_more_than_defaults(string beginning)
     {
-        if (fileAtStart) SaveProfile();
         var svc = new SettingsService(_path);
         var settings = svc.Load();
-        if (!fileAtStart) settings.Profiles.Add(new Profile { Name = "Saved" });
+        File.WriteAllText(_path, beginning);
+
+        Assert.False(svc.Save(settings, wait: true));
+
+        Assert.True(settings.IsStandIn);
+        Assert.Equal(beginning, File.ReadAllText(_path));
+        Assert.Equal([_path], Directory.GetFiles(_dir));
+    }
+
+    [Theory]
+    [InlineData("empties the old one first")]
+    [InlineData("takes the old one away first")]
+    public async Task A_version_that_another_program_is_just_putting_there_stays(string how)
+    {
+        SaveProfile();
+        var svc = new SettingsService(_path) { WritePatience = TimeSpan.FromSeconds(20) };
+        var settings = svc.Load();
+        if (how == "empties the old one first") File.WriteAllText(_path, "");
+        else File.Delete(_path);
+        var other = Task.Run(async () =>
+        {
+            await Task.Delay(300);
+            Insist(() => File.WriteAllText(_path, Theirs));
+        });
+
+        Assert.False(svc.Save(settings));
+
+        await other;
+        Assert.Equal(Theirs, File.ReadAllText(_path));
+        Assert.Equal([_path], Directory.GetFiles(_dir));
+    }
+
+    [Fact]
+    public async Task A_file_that_keeps_changing_is_left_to_the_program_that_writes_it()
+    {
+        SaveProfile();
+        var svc = new SettingsService(_path) { WritePatience = TimeSpan.FromSeconds(1) };
+        var settings = svc.Load();
+        File.WriteAllText(_path, "{");
+        using var done = new CancellationTokenSource();
+        var other = Task.Run(() =>
+        {
+            for (var text = "{ "; !done.IsCancellationRequested; text += " ", Thread.Sleep(50))
+                Insist(() => File.WriteAllText(_path, text));
+        });
+
+        Assert.False(svc.Save(settings));
+
+        done.Cancel();
+        await other;
+        Assert.False(settings.IsStandIn);   // a write that failed, and the next one makes it good
+        Assert.StartsWith("{ ", File.ReadAllText(_path));
+        Assert.True(svc.Save(settings, wait: true));
+        Assert.Equal("Saved", OnlyProfile());
+    }
+
+    [Fact]
+    public void How_long_a_file_has_been_spoiled_counts_anew_with_every_save()
+    {
+        SaveProfile();
+        var svc = new SettingsService(_path) { WritePatience = TimeSpan.FromSeconds(1) };
+        var settings = svc.Load();
+        File.WriteAllText(_path, "{");
+        using (Hold(FileShare.Read)) Assert.False(svc.Save(settings));   // it cannot go aside
+
+        Assert.False(svc.Save(settings));                                // a click on Pin, and no time to look twice
+        Assert.True(svc.Save(settings, wait: true));
+
+        Assert.Equal("Saved", OnlyProfile());
+    }
+
+    [Theory]
+    [InlineData("gone", true)]
+    [InlineData("spoiled", true)]
+    [InlineData("as PiPlay left it", false)]
+    [InlineData("none at the start", false)]
+    public void Only_a_file_that_is_gone_or_spoiled_costs_a_wait(string file, bool waits)
+    {
+        if (file != "none at the start") SaveProfile();
+        var svc = new SettingsService(_path) { WritePatience = TimeSpan.FromSeconds(2) };
+        var settings = svc.Load();
+        if (file == "gone") File.Delete(_path);
+        if (file == "spoiled") File.WriteAllText(_path, "{");
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.True(svc.Save(settings));
+
+        Assert.Equal(waits, clock.Elapsed.TotalSeconds >= 1.6);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("null")]
+    [InlineData("\0\0\0\0")]                                              // what a power cut can leave
+    [InlineData("{\"schemaVersion\":5,\"profiles\":[{\"name\":\"Mi")]        // cut off
+    [InlineData("{\"schemaVersion\":5 \"profiles\":[{\"name\":\"Mine\"}]}")]   // edited by hand, a comma missing
+    public void A_file_that_is_spoiled_while_PiPlay_runs_goes_aside_and_the_profiles_stay(string spoiled)
+    {
+        SaveProfile();
+        var svc = new SettingsService(_path);
+        var settings = svc.Load();
         File.WriteAllText(_path, spoiled);
 
         Assert.True(svc.Save(settings));
@@ -459,6 +574,22 @@ public class SettingsServiceTests : IDisposable
         var aside = Assert.Single(Directory.GetFiles(_dir), f => f != _path);
         Assert.Contains(".corrupt.", aside);
         Assert.Equal(spoiled, File.ReadAllText(aside));
+    }
+
+    [Fact]
+    public void Two_files_that_are_spoiled_within_a_second_both_go_aside()
+    {
+        SaveProfile();
+        var svc = new SettingsService(_path) { WritePatience = TimeSpan.FromMilliseconds(50) };
+        var settings = svc.Load();
+
+        foreach (var spoiled in new[] { "", "{" })
+        {
+            File.WriteAllText(_path, spoiled);
+            Assert.True(svc.Save(settings));
+        }
+
+        Assert.Equal(["", "{"], Directory.GetFiles(_dir, "*.corrupt.*.json").Order(StringComparer.Ordinal).Select(File.ReadAllText));
     }
 
     [Fact]
@@ -511,6 +642,48 @@ public class SettingsServiceTests : IDisposable
     }
 
     [Theory]
+    [InlineData(FileShare.Read, 1)]     // another program still has the file that it emptied
+    [InlineData(FileShare.None, 1)]
+    [InlineData(FileShare.Read, 2)]     // and has it at the first of the next starts, too
+    public void The_last_save_is_taken_up_at_the_next_start_that_finds_the_file_spoiled(FileShare share, int starts)
+    {
+        SaveProfile();
+        var svc = new SettingsService(_path) { WritePatience = TimeSpan.Zero, StartPatience = TimeSpan.Zero };
+        var settings = svc.Load();
+        settings.Profiles[0].Name = "Renamed";
+        using (new FileStream(_path, FileMode.Create, FileAccess.Write, share)) Assert.False(svc.Save(settings, wait: true));
+        if (starts == 2)
+        {
+            using var held = Hold(FileShare.Read);
+            Assert.True(svc.LoadForStart(() => MessageBoxResult.Continue)!.IsStandIn);
+        }
+
+        var next = svc.LoadForStart(() => throw new InvalidOperationException("The user was asked."))!;
+
+        Assert.Equal("Renamed", Assert.Single(next.Profiles).Name);
+        Assert.Equal("Renamed", OnlyProfile());
+        Assert.Contains(".corrupt.", Assert.Single(Directory.GetFiles(_dir), f => f != _path));
+    }
+
+    [Fact]
+    public async Task An_unfinished_save_that_another_program_holds_is_awaited()
+    {
+        SaveProfile();
+        File.Move(_path, _path + ".tmp");
+        var held = new FileStream(_path + ".tmp", FileMode.Open, FileAccess.Read, FileShare.None);
+        var letGo = Task.Run(async () =>
+        {
+            await Task.Delay(200);
+            held.Dispose();
+        });
+
+        var settings = new SettingsService(_path).Load(TimeSpan.FromSeconds(20));
+
+        await letGo;
+        Assert.Equal("Saved", Assert.Single(settings.Profiles).Name);
+    }
+
+    [Theory]
     [InlineData(false, "{\"schemaVersion\":5,\"profiles\":[{\"name\":\"Unf", 0)]             // cut off while it was written
     [InlineData(true, "{\"schemaVersion\":5,\"profiles\":[{\"name\":\"Unfinished\"}]}", 1)]   // the swap never began
     public void What_did_not_get_as_far_as_the_swap_does_not_count(bool hasFile, string unfinished, int profiles)
@@ -522,6 +695,7 @@ public class SettingsServiceTests : IDisposable
 
         Assert.Equal(Enumerable.Repeat("Saved", profiles), settings.Profiles.Select(p => p.Name));
         Assert.False(settings.IsStandIn);
+        Assert.Empty(Directory.GetFiles(_dir, "*.corrupt.*"));   // half a save is not the user's damaged file
     }
 
     [Theory]
@@ -755,6 +929,7 @@ public class SettingsServiceTests : IDisposable
         using (Hold())
             Assert.Null(new SettingsService(_path) { WritePatience = TimeSpan.Zero }.Reset());
 
+        Assert.Equal([_path], Directory.GetFiles(_dir));   // no defaults beside it that a later start could take up
         Assert.Equal("Saved", OnlyProfile());
     }
 

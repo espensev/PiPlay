@@ -46,7 +46,7 @@
 - The main window stays silent while the Popout has the video. YouTube sometimes started the video there again, with sound for up to a second.
 - Pop out video tries for about a second to stop the video in the main window. It gave up after one attempt, and Auto then skipped that video.
 - On YouTube Music, Pop out video takes the song that is playing, also after you closed its page. It could open the song before. On the page of a playlist it opens that playlist.
-- Your profiles and settings are no longer lost when another program has the settings file open as PiPlay starts. PiPlay waits a moment, then asks whether to try again or go on without them. A settings file that you put back or edit while PiPlay runs is kept too: PiPlay then saves nothing until you restart it, and says so at your next change. A file that is emptied or damaged meanwhile is put aside, and your profiles stay. They also survive when PiPlay is cut off in the middle of a save.
+- Your profiles and settings are no longer lost when another program has the settings file open as PiPlay starts. PiPlay waits a moment, then asks whether to try again or go on without them. A settings file that you put back or edit while PiPlay runs is kept too: PiPlay then saves nothing until you restart it or delete that file, and says so at your next change. A file that is emptied or damaged meanwhile is put aside, and your profiles stay. They also survive when PiPlay is cut off in the middle of a save, or cannot save as you close it.
 - Editing or deleting a profile, Done in Settings and Reset app state say so when PiPlay cannot save. They looked done.
 - A message or question of PiPlay no longer opens behind a pinned Popout.
 - The Settings button works again right after Reset app state.
