@@ -138,7 +138,7 @@ public class YouTubeDomBehaviorTests
     [InlineData("BBBBBBBBBBB", 10, "BBBBBBBBBBB")]   // too long for that: another version of the same video
     [InlineData("CCCCCCCCCCC", 60, "AAAAAAAAAAA")]   // the page has moved on, and PiPlay has not heard of it yet
     [InlineData(null, 60, "AAAAAAAAAAA")]
-    public void A_player_that_never_takes_the_addresss_name_plays_the_addresss_video(string? shown, int seconds, string plays)
+    public void A_player_that_never_takes_the_name_in_the_address_still_plays_its_video(string? shown, int seconds, string plays)
     {
         var state = YouTubeDomBridge.ParsePlayerState(ReadState)!
             .Settle(shown is null ? null : $"https://www.youtube.com/watch?v={shown}", TimeSpan.FromSeconds(seconds));

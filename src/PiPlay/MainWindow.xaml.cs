@@ -683,6 +683,8 @@ public partial class MainWindow : Window
         return state?.Settle(_sourceAddress, TimeSpan.FromMilliseconds(Environment.TickCount64 - _sourceAddressSince));
     }
 
+    internal long SourceAddressSinceForTests => _sourceAddressSince;
+
     /// <summary>Show the open page's address, unless someone is in the middle of typing another.</summary>
     private void SettleAddressBox()
     {
