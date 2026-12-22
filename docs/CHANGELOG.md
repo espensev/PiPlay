@@ -18,6 +18,8 @@
 - The Popout title ends in an ellipsis when it is too long, and hovering the top bar shows all of it.
 - Save, Done and the other colored buttons have readable labels. The text was near-white on a light color.
 - A main button that cannot be used yet keeps a readable label instead of fading out.
+- In Settings, picking the same accent again after "Reset to theme defaults" shows it. It kept showing the default.
+- In Settings, moving Intensity after choosing a theme keeps the accent of that theme. The app showed the old accent until Done.
 - Text in the address box and in dialog fields starts one theme padding from the edge. It was two.
 - The color picker marks the color in use. A color of your own gets its own swatch, and the hex field sits beside R, G and B.
 

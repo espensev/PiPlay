@@ -1786,15 +1786,16 @@ public partial class MainWindow : Window
         ProfileAccentService.ResolvedAccentColor(_settings, EffectiveAccentColor);
 
     /// <summary>
-    /// Tells Settings which color its accent picker is about to edit. The picker
-    /// always edits whatever is painting the app, so it must say which — otherwise a user editing "the
-    /// app accent" while a colored profile is active would not know they were changing that profile.
+    /// Tells Settings that its accent picker is about to edit a profile's color, or null when it edits
+    /// the app accent. The picker always edits whatever is painting the app — without this, a user
+    /// editing "the app accent" while a colored profile is active would not know they were changing
+    /// that profile.
     /// </summary>
-    internal string AccentEditContext =>
+    internal string? AccentEditContext =>
         ProfileAccentService.AccentOverridingProfile(_settings) is { } profile
             ? $"Editing the color for profile “{profile.Name}” — it is driving the app accent. "
               + "Deselect the profile to edit the default accent instead."
-            : "Editing the app accent.";
+            : null;
 
     internal void LivePreviewAccent(string hex)
     {
@@ -1855,11 +1856,16 @@ public partial class MainWindow : Window
         _lastAppliedAccentIntensityPreview = _previewAccentIntensity;
     }
 
-    private void CancelQueuedAccentPreview()
+    private void DropPendingAccentPreview()
     {
         _accentPreviewTimer.Stop();
         _pendingAccentPreview = null;
         _pendingAccentIntensityPreview = null;
+    }
+
+    private void CancelQueuedAccentPreview()
+    {
+        DropPendingAccentPreview();
         _lastAppliedAccentPreview = null;
         _lastAppliedAccentIntensityPreview = null;
         _previewAccentIntensity = null;   // stop overriding: rendering follows persisted settings again
@@ -1910,6 +1916,11 @@ public partial class MainWindow : Window
 
     private void PreviewTheme(SettingsWindow dialog)
     {
+        // This paints the dialog's own values past the queue. A pick still waiting there would paint
+        // over them, and the next pick is compared with what is showing.
+        DropPendingAccentPreview();
+        _lastAppliedAccentPreview = dialog.AccentColor;
+        _lastAppliedAccentIntensityPreview = dialog.AccentIntensity;
         _previewThemeId = dialog.ThemeId;
         _previewAccentIntensity = dialog.AccentIntensity;
         var previewTheme = new ThemeSettings
