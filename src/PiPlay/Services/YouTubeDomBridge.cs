@@ -163,6 +163,7 @@ public static class YouTubeDomBridge
     // A press on the picture or on one of these plays and pauses. The player's other controls do not.
     const plays = '.ytp-play-button,.ytp-large-play-button,#play-pause-button';
     const others = 'button,a,.ytp-button,.ytp-chrome-top,.ytp-chrome-bottom,.caption-window,' + bar;
+    const live = '.ytp-live-badge';
     let speedAt = -Infinity, menuIsHeld = false;
     const mark = { id, looks: 0, time: false, speed: false, sound: false, play: false };
     const adShowing = () => { const v = {{VideoSelector}}; if (!v) return false; {{AskForAd}} return adShowing; };
@@ -179,7 +180,7 @@ public static class YouTubeDomBridge
       const ad = adShowing();
       if (!ad && (at(event, plays) || at(event, {{PlayerSelector}}) && !at(event, others))) mark.play = true;
       if (event.type !== 'click') {
-        if (at(event, bar) && !ad) mark.time = true;
+        if (at(event, bar + ',' + live) && !ad) mark.time = true;
         return;
       }
       const link = at(event, 'a[href]') && event.target.closest('a[href]');
@@ -192,18 +193,19 @@ public static class YouTubeDomBridge
     const [enter, space, pageUp, end, home, left, up, right, down, J, K, L, M, comma, period] =
       [13, 32, 33, 35, 36, 37, 38, 39, 40, 74, 75, 76, 77, 188, 190];
     const key = event => {
-      if (!event.isTrusted) return;
-      const code = event.keyCode, digit = code >= 48 && code <= 57 || code >= 96 && code <= 105;
+      if (!event.isTrusted || document.hidden) return;   // behind the Popout nobody means this video
+      const code = event.keyCode, digit = !event.shiftKey && (code >= 48 && code <= 57 || code >= 96 && code <= 105);
+      const moves = code >= pageUp && code <= down, presses = code === space || code === enter;
       if (at(event, menu)) { speedAt = performance.now(); return; }
       if (event.ctrlKey || event.altKey || event.metaKey) return;
-      if (at(event, volume)) { mark.sound = true; return; }
+      if (at(event, volume) && (moves || presses)) { mark.sound = true; return; }
       if (at(event, 'input,textarea,select,[contenteditable]')) return;
       const inPlayer = at(event, {{PlayerSelector}}), onBar = at(event, bar);
       if (event.shiftKey && (code === comma || code === period)) speedAt = performance.now();
       else if (code === M || inPlayer && !onBar && (code === up || code === down)) mark.sound = true;
       else if (adShowing()) return;
-      else if (code === K || code === space && !at(event, 'button,a') || (code === space || code === enter) && at(event, plays)) mark.play = true;
-      else if (digit || [J, L, left, right].includes(code) || onBar && code >= pageUp && code <= down || inPlayer && (code === home || code === end)) mark.time = true;
+      else if (code === K || code === space && !at(event, 'button,a') || presses && at(event, plays)) mark.play = true;
+      else if (digit || [J, L, left, right].includes(code) || onBar && moves || inPlayer && (code === home || code === end) || presses && at(event, live)) mark.time = true;
     };
     const speed = () => { if ((menuIsHeld || performance.now() - speedAt < 1000) && !adShowing()) mark.speed = true; };
     const listen = [['pointerdown', press], ['pointerup', press], ['pointercancel', press], ['click', press], ['keydown', key]];
@@ -290,6 +292,8 @@ public static class YouTubeDomBridge
   const v = {VideoSelector};
   if (!v) return false;
   try {{
+    const mark = window.__piplayWait;
+    if (mark) mark.sound = mark.play = false;   // from here on the silence is PiPlay's, and so is ending it
     v.muted = true;
     v.pause();
     return v.muted === true && v.paused === true;

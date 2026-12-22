@@ -22,13 +22,13 @@ public sealed class AppSettings
     /// </summary>
     internal string? OnDisk { get; set; }
 
-    /// <summary>There was no settings.json. A version that turns up is not PiPlay's to replace.</summary>
+    /// <summary>There was no settings.json, and nothing is saved yet. Once a file turns up, nothing will be.</summary>
     internal bool HadNoFile { get; set; }
 
     /// <summary>
-    /// settings.json holds a version that PiPlay has not taken over, so nothing is saved. Either it could not
-    /// be read at the start, and these are defaults that must never replace the user's own. Or somebody has
-    /// put it there since, and <see cref="Services.SettingsService.Save"/> looks each time whether it still is.
+    /// settings.json holds a version that PiPlay has not taken over, so nothing is saved. Without
+    /// <see cref="OnDisk"/> these are defaults that must never replace it. Otherwise somebody has put it there
+    /// since, and <see cref="Services.SettingsService.Save"/> looks each time whether it still is.
     /// </summary>
     internal bool IsStandIn { get; set; }
 

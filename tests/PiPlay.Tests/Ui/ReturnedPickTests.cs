@@ -154,6 +154,7 @@ public class ReturnedPickTests : IDisposable
     [InlineData("the key", "(page.key('m'), page.media.muted = true)")]
     [InlineData("the key, Russian keyboard", "(page.key('ь', { keyCode: 77 }), page.media.muted = true)")]
     [InlineData("the button", "(page.press(['.ytp-mute-button', '.ytp-volume-area', '#movie_player']), page.media.muted = true)")]
+    [InlineData("Enter on the button", "(page.input('keydown', ['.ytp-mute-button', '.ytp-volume-area', 'button', '#movie_player'], { key: 'Enter' }), page.media.muted = true)")]
     [InlineData("the slider", "(page.input('keydown', ['.ytp-volume-panel', '#movie_player'], { key: 'Home' }), page.media.muted = true)")]
     public void A_sound_picked_before_the_page_has_loaded_stays(string with, string press) => StaTestThread.Invoke(() =>
     {
@@ -166,6 +167,20 @@ public class ReturnedPickTests : IDisposable
         StaTestThread.PumpFor(150);
 
         Assert.Equal("true", source.Page.Does("page.media.muted"));
+    });
+
+    [Fact]
+    public void A_key_that_only_passes_the_mute_button_is_no_pick() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB();
+        source.Page.Does("page.media.muted = true");
+        StaTestThread.PumpFor(150);
+
+        source.Page.Does($"page.input('keydown', ['.ytp-mute-button', '.ytp-volume-area', 'button', {InPlayer}], {{ key: 'Tab', keyCode: 9 }})");
+        source.HasLoaded();
+        StaTestThread.PumpFor(150);
+
+        Assert.Equal("[0.4,false]", source.Page.Does("[page.media.volume, page.media.muted]"));
     });
 
     [Fact]
@@ -405,6 +420,30 @@ public class ReturnedPickTests : IDisposable
         source.Expect(200, 1.5);
     });
 
+    [Theory]
+    [InlineData("Play", $"page.press(['.ytp-play-button', '.ytp-button', 'button', {InPlayer}])")]
+    [InlineData("the key K", "page.key('k')")]
+    [InlineData("Skip", $"page.press(['.ytp-skip-ad-button', 'button', {InPlayer}])")]
+    [InlineData("the keyboard's media key", "0")]
+    public void An_ad_that_has_stood_still_since_the_pop_out_is_left_to_whoever_goes_on_with_it(string with, string press) => StaTestThread.Invoke(() =>
+    {
+        _ = with;
+        var source = new Source();
+        source.Page.Does("(page.ad(true), page.videoTime = 60)");   // Auto pops out during it, say
+        source.PopOut();
+        source.BringBack(at: 200, paused: true);
+        StaTestThread.PumpFor(100);
+        Assert.True(source.Page.Paused);
+
+        source.Page.Does($"({press}, page.media.paused = false)");
+        StaTestThread.PumpFor(100);
+        source.AdEnds();
+        StaTestThread.PumpFor(150);
+
+        Assert.False(source.Page.Paused);
+        source.Expect(200, 1.5);
+    });
+
     [Fact]
     public void A_press_on_an_ad_says_nothing_about_the_video() => StaTestThread.Invoke(() =>
     {
@@ -636,6 +675,36 @@ public class ReturnedPickTests : IDisposable
         source.Expect(61, 1.5);
     });
 
+    // --- A pop-out that fails puts back what was there ---
+
+    [Fact]
+    public void A_sound_picked_before_a_pop_out_that_fails_is_heard_again() => StaTestThread.Invoke(() =>
+    {
+        var source = Source.WithAPositionThatWaits();
+        source.Page.Does($"(page.input('keydown', ['.ytp-volume-panel', {InPlayer}], {{ key: 'ArrowUp' }}), page.media.volume = 0.7)");
+
+        source.FailToPopOut();
+        Assert.Equal("[0.7,false]", source.Page.Does("[page.media.volume, page.media.muted]"));
+        Assert.False(source.Page.Paused);
+
+        source.AdEnds();
+        StaTestThread.PumpFor(150);
+        source.Expect(200, 1.5);
+    });
+
+    [Fact]
+    public void A_video_paused_and_played_before_a_pop_out_that_fails_plays_on() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatBuffers();
+        source.Page.Does("(page.key('k'), page.key('k'))");
+
+        source.FailToPopOut();
+
+        Assert.False(source.Page.Paused);
+        Start(source);
+        source.Expect(200, 1.5);
+    });
+
     // --- Presses that move nothing ---
 
     [Theory]
@@ -645,6 +714,8 @@ public class ReturnedPickTests : IDisposable
     [InlineData("Home on the volume", "page.input('keydown', ['.ytp-volume-panel', '#movie_player', '.html5-video-player'], { key: 'Home', keyCode: 36 })")]
     [InlineData("an arrow in the menu", "page.input('keydown', ['.ytp-settings-menu', '.ytp-popup', '#movie_player'], { key: 'ArrowLeft', keyCode: 37 })")]
     [InlineData("a right click on the bar", "page.press(['.ytp-progress-bar-container'], { button: 2 })")]
+    [InlineData("Shift+5", "page.input('keydown', [], { key: '%', keyCode: 53, shiftKey: true })")]
+    [InlineData("a key that reaches the page behind the Popout", "(page.document.hidden = true, page.key('5'), page.document.hidden = false)")]
     public void A_press_that_moves_nothing_leaves_time_and_speed_waiting(string what, string press) => StaTestThread.Invoke(() =>
     {
         _ = what;

@@ -29,7 +29,7 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
     // What was written and not looked at since. From is null if the page did not say.
     private (double? From, double To, long At)? _sentTime;
     private (double? From, double To)? _sentRate;
-    private int _timesTimeWasTakenBack, _timesRateWasTakenBack;
+    private int _timesTimeWasTakenBack, _timesRateWasTakenBack, _looksWithoutPlace;
 
     private (int? Place, double? Rate, long At) _last;
     private YouTubeTarget? _page;
@@ -73,7 +73,8 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
         if (Sound is { } sound && await giveSound(sound.Volume, sound.Muted)) Sound = null;
         if (IsDone) return true;
 
-        var time = _sentTime is null ? _seconds : null;
+        // A stream that tells no place takes none, and the speed need not wait for it.
+        var time = _sentTime is null && state is not { IsLive: true, CurrentTime: null } ? _seconds : null;
         var rate = _sentRate is null && !Same(state.PlaybackRate, _rate) ? _rate : null;
         var pause = _pause && state is { HasPlayed: true, PlaybackRate: not null };   // the video itself plays, no ad
         if (time is null && rate is null && !pause) return false;
@@ -106,7 +107,7 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
     {
         if (state is null) return null;   // no answer, so whatever moves meanwhile shows at the next one
         var own = state.IsOf(videoId) ? state : null;
-        var before = _last;
+        var (before, isFirst) = (_last, _page is null);
         _last = (own?.CurrentTime, own is { IsStarted: true } ? own.PlaybackRate : null, asked);
         if (own is null) return null;
 
@@ -124,8 +125,10 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
         if (_seconds is { } second) FollowTime(second);
         if (_rate is { } speed) FollowRate(speed);
         // YouTube starts a video before it has a picture. One that stands still with a picture does not start
-        // by itself any more, so whoever plays it wants it to play.
-        if (own.PlayPicked || own is { IsStarted: true, Paused: true, PlaybackRate: not null }) _pause = false;
+        // by itself any more, and neither does what has stood still since the pop-out, an ad too. So whoever
+        // plays it wants it to play.
+        var starts = own is not { IsStarted: true, PlaybackRate: not null } && !(isFirst && !own.NewDocument);
+        if (own.PlayPicked || own.Paused && !starts) _pause = false;
         return own;
 
         void FollowTime(int wanted)
@@ -133,10 +136,13 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
             if (own.TimePicked || namesAnotherStart) { PickedAnotherTime(); return; }
             if (own.CurrentTime is not { } at)
             {
-                // A stream that cannot be rewound. If the Popout closed during an ad, nobody could tell.
-                if (own is { IsLive: true, IsStarted: true, PlaybackRate: not null }) (_seconds, _sentTime) = (null, null);
+                // A stream that cannot be rewound. If the Popout closed during an ad, nobody could tell. And as
+                // an ad ends, the player's word can still be about the ad for a moment.
+                if (own is { IsLive: true, IsStarted: true, PlaybackRate: not null } && ++_looksWithoutPlace == 4)
+                    (_seconds, _sentTime) = (null, null);
                 return;
             }
+            _looksWithoutPlace = 0;
             // An ad holds the video where it stands, and playing only moves it on.
             bool IsAt(double place, long since) =>
                 at >= place - Near && at <= place + (Clock() - since) / 1000.0 * Math.Max(2, own.PlaybackRate ?? 0) + Near;
