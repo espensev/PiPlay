@@ -47,9 +47,7 @@ public static class AutoPopoutPolicy
     {
         if (!NeedsPlayerState(autoEnabled, isWatchVideo, currentVideoId, lastHandledVideoId, popoutActive))
             return AutoPopDecision.Skip;
-        // The video before can still play under this one's address. And YouTube calls play() before it has
-        // loaded anything: a stream that is stopped in that moment begins hours back (measured). The next tick
-        // looks again.
-        return state is { Paused: false, HasPlayed: true } && state.IsOf(currentVideoId) ? AutoPopDecision.Pop : AutoPopDecision.Skip;
+        // The video before can still play under this one's address. The next tick looks again.
+        return state is { Paused: false } && state.IsOf(currentVideoId) ? AutoPopDecision.Pop : AutoPopDecision.Skip;
     }
 }
