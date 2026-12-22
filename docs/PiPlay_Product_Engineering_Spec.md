@@ -28,7 +28,7 @@ See [architecture decisions](DECISIONS.md), [theme values](Theme_Preset_Differen
 
 ### 6.1 Auto
 
-Auto defaults off. Only a playing `/watch` video qualifies, once YouTube's player has the video that the address names (§14). Reuse the launch identity on return to prevent immediate re-popout. (`AutoPopoutPolicyTests`.)
+Auto defaults off. Only a playing `/watch` video qualifies, once YouTube's player has the video that the address names (§14) and something has played. Reuse the launch identity on return to prevent immediate re-popout. (`AutoPopoutPolicyTests`.)
 
 ### 6.2 Fade
 

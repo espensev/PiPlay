@@ -49,12 +49,18 @@ public class AutoPopoutPolicyTests
     }
 
     [Fact]
+    public void Decide_waits_until_something_has_played() =>
+        Assert.Equal(AutoPopDecision.Skip, AutoPopoutPolicy.Decide(
+            autoEnabled: true, State(playing: true, A) with { HasPlayed = false }, isWatchVideo: true, currentVideoId: A,
+            lastHandledVideoId: null, popoutActive: false));
+
+    [Fact]
     public void Decide_skips_a_page_without_a_readable_video() =>
         Assert.Equal(AutoPopDecision.Skip, AutoPopoutPolicy.Decide(
             autoEnabled: true, state: null, isWatchVideo: true, currentVideoId: A, lastHandledVideoId: null, popoutActive: false));
 
     private static PlayerState State(bool playing, string? videoId) =>
-        new(CurrentTime: 201, Paused: !playing, Duration: 635, Volume: 1, Muted: false, PlaybackRate: 1) { VideoId = videoId };
+        new(CurrentTime: 201, Paused: !playing, Duration: 635, Volume: 1, Muted: false, PlaybackRate: 1) { VideoId = videoId, HasPlayed = true };
 
     [Theory]
     [InlineData(true,  true,  A,    null, false, true)]

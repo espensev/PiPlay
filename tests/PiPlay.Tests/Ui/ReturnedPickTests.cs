@@ -405,6 +405,18 @@ public class ReturnedPickTests : IDisposable
     });
 
     [Fact]
+    public void A_video_that_somebody_stops_and_plays_just_before_the_pause_plays_on() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB(paused: true);
+
+        source.AfterLook = () => source.Page.Does("(page.key('k'), page.key('k'))");   // it saw the video play
+        StaTestThread.PumpFor(150);
+
+        Assert.False(source.Page.Paused);
+        source.Expect(200, 1.5);
+    });
+
+    [Fact]
     public void An_ad_that_begins_just_before_the_pause_plays_on() => StaTestThread.Invoke(() =>
     {
         var source = ThatLoadsB(paused: true);

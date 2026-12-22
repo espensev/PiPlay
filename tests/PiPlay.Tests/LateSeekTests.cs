@@ -534,7 +534,9 @@ public class LateSeekTests
     {
         var page = new Page(null, null, pause: true) { NewDocument = true, Started = false, Paused = true };
         Assert.False(await page.Look());
-        (page.NewDocument, page.Started, page.Paused, page.Speed) = (false, true, false, null);   // an ad
+        page.NewDocument = false;
+        Assert.False(await page.Look());   // YouTube has not begun yet
+        (page.Started, page.Paused, page.Speed) = (true, false, null);   // an ad
         Assert.False(await page.Look());
         Assert.Equal(0, page.Pauses);
 
