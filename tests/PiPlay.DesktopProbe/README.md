@@ -24,7 +24,7 @@ Runs the real app in the real browser, on a desktop that is never shown. It clic
 | `fail` | Each way the Popout can fail to play: the exact line, what its button does, and **Bring video back** from there, timed. An address outside YouTube, no network, no answer, a page that is stuck, hangs or crashes, a browser that does not start |
 | `hide` | How long the top bar and the Focused buttons stay after the pointer stops, for each hide delay, and after a click on Pin |
 | `shorts` | A Short stops in the Source, carries its position over and plays on after the return |
-| `settings` | Preview, tabs, cards and sliders, Cancel, Reset, Done |
+| `settings` | Preview, tabs, cards and sliders, Cancel, Reset, Done. Then pictures of each theme at an accent intensity of 100, with the Popout's bar |
 | `controls` | Where the keyboard is in every dialog and after it, also after a real reset and a real clearing of the browser data; a press that slides off a button; a color that is only half typed |
 | `profiles` | The profile panel by mouse and keyboard, and each profile's own window |
 | `panel` | The panel's edges: a resting pointer, Enter held down, F6, moving and minimizing the window, switching to the Popout |
@@ -40,7 +40,7 @@ Runs the real app in the real browser, on a desktop that is never shown. It clic
 | `picked` | Another video is picked and popped out or closed at once, a pause before PiPlay's first look, YouTube Music with its player page closed, and a clip |
 | `small` | The Focused view's buttons in the smallest Popout with large text |
 | `locked-retry`, `locked-continue`, `locked-cancel` | PiPlay starts while another program has `settings.json`: the question, each answer to it, a second launch meanwhile, and what is left in the file |
-| `changed` | Another program edits `settings.json` while a pinned Popout lies over the main window: the message comes once and in front, and the edited file stays |
+| `changed` | Another program edits `settings.json` while a pinned Popout lies over the main window: the message comes once and in front, and the edited file stays. Once that file is deleted, PiPlay saves again |
 | `emptied` | Another program empties `settings.json` and still has it open while PiPlay closes. PiPlay then starts again, on the same data: the profiles are there, and it asks nothing |
 
 ## Offline scenarios
@@ -54,15 +54,15 @@ Runs the real app in the real browser, on a desktop that is never shown. It clic
 | `offline-speeds` | The speed menu by mouse and by Enter, its slider by arrow key and dragged for two seconds, Shift+period on a US and a Norwegian keyboard |
 | `offline-loads` | A return that loads a page: nobody picks, it plays on before the page has finished loading, or a time or a speed is picked before that |
 | `offline-pauses` | A paused video comes back and stays paused: also when an ad begins just as PiPlay pauses it, and when somebody opens the full screen meanwhile. M as the page has loaded stays. A page that hangs for seven seconds gets everything afterwards |
-| `offline-ads` | An ad in the main window when a Popout closes: left alone, then the position follows; another video opened meanwhile; popped out again meanwhile |
+| `offline-ads` | An ad in the main window when a Popout closes: left alone, then the position follows; another video opened meanwhile; popped out again meanwhile. One that was popped out during an ad and paused in the Popout is played by hand after the return |
 | `offline-moves` | Another video in the Popout or in the main window, whose player follows late: the old time never goes along |
-| `offline-streams` | Live streams of all three kinds, out and back: at the live picture, ten minutes behind it, and with an ad in either window. During an ad the player tells of the ad, and after it the stream goes on further ahead |
+| `offline-streams` | Live streams of all three kinds, out and back: at the live picture, ten minutes behind it, and with an ad in either window. During an ad the player tells of the ad, for a moment after it too, and then the stream goes on further ahead. And somebody presses LIVE as soon as PiPlay has written the place |
 | `offline-app` | Pages that do not stop their video, start it again, go on giving it another name, or have no player |
 | `offline-popout` | The scenario `popout`, with Space as well |
 
-Most take 20 to 45 seconds; `race`, `position`, `ad` and `picked` up to 120, `begin` and `watch` 200, `view`, `fail` and `hide` two to four minutes, `live`, `live-back` and `offline` up to seven. The exit code is the number of failed checks. Pictures and `log.txt` land in `-Out`.
+Most take 20 to 45 seconds; `race`, `position`, `ad` and `picked` up to 120, `begin` and `watch` 200, `view`, `fail` and `hide` two to four minutes, `live`, `live-back` and `offline` up to eight. The exit code is the number of failed checks. Pictures and `log.txt` land in `-Out`.
 
-A failing check prints the record that led to it: every document, the player's own video, ads, ready state, both clocks, seekable range and speed; every seek, change of speed, play and pause; every real press and key with its target; and what PiPlay still wants to write and has written. Every live run also ends with the ads that were over in it: how long each showed, where the video stood meanwhile and went on, and what PiPlay said then.
+A failing check prints the record that led to it: every document, the player's own video, ads, ready state, both clocks, seekable range and speed; every seek, change of speed, play and pause; every real press and key with its target; and what PiPlay still wants to write and has written. `record.txt` holds that record for the whole of every run. Every live run also ends with the ads that were over in it: how long each showed, where the video stood meanwhile and went on, and what PiPlay said then.
 
 ## Limits
 

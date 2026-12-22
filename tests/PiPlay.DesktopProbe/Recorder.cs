@@ -14,7 +14,7 @@ internal static partial class Program
     const string Recorder = """
         (() => {
           if (window.top !== window || window.__rec) return; const host = window.chrome.webview;
-          const r1 = x => Number.isFinite(x) ? Math.round(x * 10) / 10 : '-'; let last = '', at = -1, place = null, calm = null, ads = null, before = performance.now(), stood = 0, marks = null, looks = 0;
+          const r1 = x => Number.isFinite(x) ? Math.round(x * 10) / 10 : '-'; let last = '', at = -1, place = null, calm = null, ads = null, before = performance.now(), stood = 0, marks = null, looks = 0, active = false;
           const look = () => {
             FOUND
             const id = ask(() => p.getVideoData().video_id), told = ask(() => p.getCurrentTime()), rate = v && ask(() => p.getPlaybackRate()), s = v && v.seekable, ad = !!p && p.matches('.ad-showing,.ad-interrupting');
@@ -33,6 +33,8 @@ internal static partial class Program
             const w = window.__piplayWait || null, id = w && w.id, count = w ? w.looks : 0;
             if (id !== marks) tell(w ? `PiPlay begins to look: look ${count}` : `PiPlay looks no more, after look ${looks}`); else if (count < looks) tell(`PiPlay counts again from ${count}, after look ${looks}`);
             marks = id; looks = count;
+            // What the browser takes for the user's own doing (IsUserInitiated) hangs on this, for five seconds after a press.
+            const pressed = !!navigator.userActivation && navigator.userActivation.isActive; if (pressed !== active) tell(pressed ? 'the page counts as pressed' : 'the page no longer counts as pressed', now); active = pressed;
             // An ad: where the player says that its video stands meanwhile, and where that one goes on.
             const time = performance.now(), passed = time - before; before = time;
             if (now.ad) {
@@ -87,7 +89,7 @@ internal static partial class Program
             if (System.Text.RegularExpressions.Regex.Match(what, @"^an ad is over: it showed for ([\d.]+) s") is { Success: true } ad) s_ads.Add((x[1].GetInt64(), page, double.Parse(ad.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)));
             s_seen.Add(new(x[1].GetInt64(), $"{page} {s_documents.GetValueOrDefault(page)}", what, x[3].GetString()!, x[4].ValueKind == JsonValueKind.Array ? new(x[4][0].GetBoolean(), x[4][1].GetBoolean()) : null));
         };
-        core.ContentLoading += (_, _) => Note($"{page}: ContentLoading"); core.NavigationCompleted += (_, e) => Note($"{page}: the page has loaded{(e.IsSuccess ? "" : ", in vain")}");
+        core.NavigationStarting += (_, e) => Note($"{page}: goes to {e.Uri}{(e.IsUserInitiated ? ", as if somebody had pressed" : "")}"); core.ContentLoading += (_, _) => Note($"{page}: ContentLoading"); core.NavigationCompleted += (_, e) => Note($"{page}: the page has loaded{(e.IsSuccess ? "" : ", in vain")}");
         _ = core.AddScriptToExecuteOnDocumentCreatedAsync(Recorder.Replace("FOUND", Found));
     }
 

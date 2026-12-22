@@ -52,7 +52,19 @@ internal static class Native
     [StructLayout(LayoutKind.Sequential)] struct GTI { public int cb, flags; public IntPtr active, focus, capture, menu, move, caret; public RECT r; }
     [DllImport("user32")] static extern bool GetGUIThreadInfo(uint tid, ref GTI g);
     public static void Button(bool down) { var s = new byte[256]; GetKeyboardState(s); s[1] = down ? (byte)0x80 : (byte)0; SetKeyboardState(s); }
-    public static void Key(byte vk, bool down) { var s = new byte[256]; GetKeyboardState(s); s[vk] = down ? (byte)0x80 : (byte)0; if (vk is 0xA2 or 0xA3) s[0x11] = s[vk]; SetKeyboardState(s); }
+    public static void Key(byte vk, bool down)
+    {
+        var s = new byte[256]; GetKeyboardState(s);
+        foreach (var k in vk is 0xA2 or 0xA3 ? [vk, 0x11] : new int[] { vk }) { s[k] = down ? (byte)0x80 : (byte)0; if (down) s_held.Add(k); else s_held.Remove(k); }
+        SetKeyboardState(s);
+    }
+    static readonly HashSet<int> s_held = [];
+    /// <summary>Lets go of keys that the probe has not pressed. A thread begins with those that somebody holds on the real keyboard just then, and here they never come up.</summary>
+    public static int[] LetGo()
+    {
+        var s = new byte[256]; GetKeyboardState(s); var stray = Enumerable.Range(8, 248).Where(k => (s[k] & 0x80) != 0 && !s_held.Contains(k)).ToArray();
+        foreach (var k in stray) s[k] = 0; if (stray.Length > 0) SetKeyboardState(s); return stray;
+    }
     public static string ClassOf(IntPtr h) { var b = new System.Text.StringBuilder(200); GetClassNameW(h, b, 200); return b.ToString(); }
     /// <summary>The window that has captured the mouse in the input queue of <paramref name="h"/>'s thread.</summary>
     public static IntPtr CaptureSeenBy(IntPtr h) { var g = new GTI { cb = Marshal.SizeOf<GTI>() }; return GetGUIThreadInfo(GetWindowThreadProcessId(h, out _), ref g) ? g.capture : IntPtr.Zero; }

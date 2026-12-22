@@ -79,6 +79,7 @@ internal static partial class Program
                 }
                 await Task.Delay(chance.Next(3) == 0 ? 0 : chance.Next(20, 700));
             }
+            await p.Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);   // the page's own button asks a moment later than the press
             var asked = p.AskedViewForTests; var focused = asked == PopoutPresentation.Focused; var from = Ms;
             var there = await Until(() => Says(asked.ToString()) && p.IsFocusedSurfaceActiveForTests == focused, 20_000); var took = Ms - from; await Task.Delay(1_300);
             var stays = Says(asked.ToString()) && p.IsFocusedSurfaceActiveForTests == focused && !(focused && BarShown) && Line is null; var overlay = await Quick(page, OverlayGone) == "false";

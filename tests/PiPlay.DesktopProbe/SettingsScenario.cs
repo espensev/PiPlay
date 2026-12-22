@@ -68,5 +68,14 @@ internal static partial class Program
         var now = new SettingsService().Load(); Check("and it is stored", now.Theme.ThemeId == "soft-glass", now.Theme.ThemeId); Shot("settings-main-softglass", s_main);
         await Click(Named<Button>("SettingsButton")); await Until(() => Dialog() is not null, 5_000); d = Dialog()!; await Press(Key.Escape);
         Check("Escape closes", await Until(() => Dialog() is null, 3_000)); Check("and keeps the stored look", Look() == shown);
+
+        // The accent at its strongest, for somebody to look at: every bar wears it, and what is on it has to stand out.
+        if (await OpenPopout() is not { } p) return;
+        foreach (var theme in new[] { "SharpDark", "Minimal", "SoftGlass" })
+        {
+            await Click(Named<Button>("SettingsButton")); await Until(() => Dialog() is not null, 5_000); d = Dialog()!; await Click(F<RadioButton>($"Theme{theme}Preset")); strength = F<Slider>("AccentIntensitySlider"); await Drag(strength, ThumbAt(strength), 1); Shot($"settings-100-{theme}", d);
+            await Click(F<Button>("DoneButton")); await Until(() => Dialog() is null, 3_000); Shot($"settings-100-{theme}-main", s_main);
+            p.Activate(); await Task.Delay(200); await ToBar(); Shot($"settings-100-{theme}-popout", (FrameworkElement)p.Content); Check($"{theme}: the Popout's bar at an intensity of 100", BarShown && Settings.Theme.AccentIntensity == 100, $"bar {(BarShown ? "there" : "hidden")}, intensity {Settings.Theme.AccentIntensity}");
+        }
     }
 }

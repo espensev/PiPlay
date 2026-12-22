@@ -64,6 +64,7 @@ internal static partial class Program
         Check("the video is there", await JsUntil(page, "!!document.querySelector('#movie_player video')", 15_000));
         if (!moved) NotTested("it goes on where it was"); else Check("it goes on where it was", await JsUntil(page, "(()=>{const v=document.querySelector('#movie_player video');return !!v&&v.currentTime>=59&&v.currentTime<90})()", 10_000), await Js(page, "document.querySelector('#movie_player video')?.currentTime"));
         Check("the Source is silent", await Js(browser, "(()=>{const v=document.querySelector('#movie_player video');return v.paused&&v.muted})()") == "true");
+        Say($"     the Source's page calls itself hidden: {await Js(browser, "document.hidden")}");
         await Clean(page); await Hover(page, 0.5, 0.05); await Task.Delay(400);
         Say($"     strip height {((FrameworkElement)p.FindName("ChromeStrip")).ActualHeight:0}, title \"{((TextBlock)p.FindName("PopoutTitleText")).Text}\""); Shot("popout-standard-strip", (FrameworkElement)p.FindName("ChromeStrip"));
 
@@ -95,11 +96,6 @@ internal static partial class Program
         Check("click: Standard view", await ClickInPage(page, "togglePresentation"));
         Check("the top bar is back", await JsUntil(page, $"(()=>{{const o={Overlay};return !o||o.hidden}})()", 5_000), $"press went to {s_target}; page {await Js(page, "location.pathname+' '+!!window.__piplayFocusedSurface")}");
         await Task.Delay(500);
-
-        // Pictures of the accent at its strongest: the whole bar wears it, and the buttons have to stand out.
-        await Click(Named<Button>("SettingsButton")); await Until(() => Dialog() is not null, 5_000);
-        if (Dialog() is { } s) { var strength = (Slider)s.FindName("AccentIntensitySlider"); await Drag(strength, ThumbAt(strength), 1); Shot("popout-settings-100", s); await Click((Button)s.FindName("DoneButton")); await Until(() => Dialog() is null, 3_000); }
-        Check("the accent's intensity is 100", Settings.Theme.AccentIntensity == 100, Settings.Theme.AccentIntensity); await ToBar(); await ShowPopout("popout-100"); Shot("popout-100-strip", (FrameworkElement)p.FindName("ChromeStrip")); Shot("main-100", s_main);
         var at = await Js(page, "document.querySelector('#movie_player video').currentTime"); 
         var bring = Named<Button>("PlaceholderBringBackButton"); Native.SetWindowPos(Hwnd(p), IntPtr.Zero, 70, 800, 520, 293, 0x14); await Task.Delay(300);
         await Click(bring); Check("Bring video back closes the Popout", await Until(() => Player is null, 10_000));

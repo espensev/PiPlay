@@ -1,7 +1,6 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media.Imaging;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 using PiPlay;
@@ -38,8 +37,7 @@ internal static partial class Program
         var box = Dialog() is { } d ? $"{d.Title}: {string.Join(" / ", All<TextBlock>(d).Select(t => t.Text))}" : "none";
         Say($"     {name}: bar {(bar.IsVisible ? "there" : "hidden")}, title \"{((TextBlock)p.FindName("PopoutTitleText")).Text}\", line: {line}; box: {box}");
         Say($"     page: {await Quick(page, "location.href+' | '+document.title+' | '+(document.body?document.body.innerText.replace(/\\s+/g,' ').slice(0,160):'')")}");
-        if (Native.Picture(Hwnd(p)) is { } picture) { var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(picture)); using var f = File.Create(Path.Combine(s_out, name + ".png")); png.Save(f); }
-        Shot(name + "-bar", (FrameworkElement)p.Content);
+        WindowShot(name, Hwnd(p)); Shot(name + "-bar", (FrameworkElement)p.Content);
     }
 
     static async Task<PlayerWindow?> OpenPopout()

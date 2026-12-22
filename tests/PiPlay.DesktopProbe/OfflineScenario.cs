@@ -172,9 +172,11 @@ internal static partial class Program
     }
 
     /// <summary>A real Popout, which plays at 200 and at 1.5 times the speed. The main window's video stopped at about 100.</summary>
-    static async Task<bool> PopsOut()
+    /// <param name="first">What happens in the main window just before.</param>
+    static async Task<bool> PopsOut(string? first = null)
     {
-        await Opens(start: 100); await JsUntil(MainPage, "sim.played()", 5_000); await Click(Named<Button>("PopOutButton")); if (!await Until(() => Player is { IsLoaded: true }, 15_000)) { Check("the Popout opens", false, WhyNoPopout()); return false; }
+        await Opens(start: 100); await JsUntil(MainPage, "sim.played()", 5_000); if (first is not null) { await Js(MainPage, first); await Task.Delay(600); }
+        await Click(Named<Button>("PopOutButton")); if (!await Until(() => Player is { IsLoaded: true }, 15_000)) { Check("the Popout opens", false, WhyNoPopout()); return false; }
         var page = PageOf(Player!); await JsUntil(page, "!!window.sim&&sim.played()", 8_000); await Js(page, "sim.seekTo(200);sim.speed(1.5)");
         var read = await Until(() => Player?.ReturnSecondsForTests >= 200, 8_000); Check("PiPlay reads the Popout's position", read, Player?.ReturnSecondsForTests); await Task.Delay(500); return read;
     }
@@ -189,6 +191,12 @@ internal static partial class Program
             Check("the ad is left alone, and plays on", during.GetProperty("ad").GetBoolean() && !during.GetProperty("paused").GetBoolean() && during.GetProperty("clock").GetDouble() is > 1.5 and < 5 && during.GetProperty("speed").GetDouble() == 1 && during.GetProperty("writes").GetArrayLength() == 0, during);
             Check("the button is ready again meanwhile", popOut.IsEnabled && Equals(popOut.ToolTip, "Pop out the current video"), popOut.ToolTip);
             await Js(MainPage, "sim.adEnds(60)"); await Stands("after the ad", 200, 1.5); await Js(MainPage, "sim.seekTo(300)"); s_since = Ms; await Stands("only once: a jump of one's own afterwards", 300, 1.5);
+        }
+        Case("popped out during an ad, paused in the Popout, and played by hand after the return");
+        if (await PopsOut("sim.adStarts()"))
+        {
+            await Js(PageOf(Player!), "sim.pause()"); await Task.Delay(900); await Closed(); await Task.Delay(1500); var stands = await Sim(MainPage); Check("the ad stands still, as PiPlay left it", stands.GetProperty("ad").GetBoolean() && stands.GetProperty("paused").GetBoolean(), stands);
+            await KeyOn(null, "k", "KeyK", 75); await Task.Delay(800); await Js(MainPage, "sim.adEnds(60)"); await Stands("whoever plays the ad wants the video to play", 200, 1.5, 2500);
         }
         Case("another video is opened before the ad is over");
         if (await PopsOut())
@@ -231,25 +239,28 @@ internal static partial class Program
     static async Task Streams()
     {
         const int away = 600; double Behind(JsonElement now) => now.GetProperty("behind").GetDouble();
-        // Who is ten minutes behind the live picture, and when an ad shows. The player tells of the ad then, as if nobody could go back.
-        (string At, int Main, int Popout, string Ad)[] cases = [("at the live picture", 0, 0, ""), ("the main window ten minutes behind", away, 0, ""), ("the Popout ten minutes behind", 0, away, ""),
-            ("the main window ten minutes behind, popped out during an ad", away, 0, "out"), ("the main window's ad ends ten seconds further ahead", away, 0, "back"), ("the Popout closes during an ad", 0, 0, "Popout")];
+        // Who is ten minutes behind the live picture, and what happens: an ad shows, or somebody presses LIVE. The player tells of the ad then, as if nobody could
+        // go back, and here for a moment after it too.
+        (string At, int Main, int Popout, string Then)[] cases = [("at the live picture", 0, 0, ""), ("the main window ten minutes behind", away, 0, ""), ("the Popout ten minutes behind", 0, away, ""),
+            ("the main window ten minutes behind, popped out during an ad", away, 0, "out"), ("the main window's ad ends ten seconds further ahead", away, 0, "back"), ("the Popout closes during an ad", 0, 0, "Popout"),
+            ("LIVE is pressed as soon as PiPlay has written the place", 0, away, "LIVE")];
         foreach (var (what, live, dvr) in new[] { ("old, viewers may go back", "age:8840000", true), ("old, they may not", "age:8840000,dvr:false", false), ("younger than 13 hours", "age:30000", true) })
-            foreach (var (at, there, here, ad) in cases.Where(c => dvr || c.Main + c.Popout == 0))
+            foreach (var (at, there, here, then) in cases.Where(c => dvr || c.Main + c.Popout == 0))
             {
                 var name = $"a stream, {what}; {at}"; Case(name); s_plans["Popout"] = $"{{live:{{{live}}}}}"; await Opens($"{{live:{{{live},open:120}}}}", start: 0); await JsUntil(MainPage, "sim.played()", 5_000);
                 if (there > 0) { await Js(MainPage, $"sim.seekTo(sim.now().at-{there})"); await JsUntil(MainPage, "sim.now().plays", 5_000); }
-                await Task.Delay(1000); if (ad == "out") { await Js(MainPage, "sim.adStarts()"); await Task.Delay(1000); }
+                await Task.Delay(1000); if (then == "out") { await Js(MainPage, "sim.adStarts()"); await Task.Delay(1000); }
                 await Click(Named<Button>("PopOutButton")); if (!await Until(() => Player is { IsLoaded: true }, 12_000)) { Check($"{name}: the Popout opens", false, WhyNoPopout()); Dialog()?.Close(); continue; }
                 var page = PageOf(Player!); var address = Player!.CurrentLiveUrl; await JsUntil(page, "!!window.sim&&sim.now().plays", 8_000); await Task.Delay(1000); var popout = await Sim(page);
                 Check($"{name}: the Popout goes on where the main window was", Math.Abs(Behind(popout) - there) < 8, FormattableString.Invariant($"{Behind(popout):0.0} s behind the live picture instead of {there}; {address}"));
                 if (here > 0) { await Js(page, $"sim.seekTo(sim.now().at-{here})"); await JsUntil(page, "sim.now().plays", 5_000); }
-                await Js(page, "sim.speed(1.5)"); await Task.Delay(1500); if (ad == "Popout") { await Js(page, "sim.adStarts()"); await Task.Delay(1500); }
-                popout = await Sim(page); if (ad == "back") await Js(MainPage, "sim.adStarts()"); await Closed();
-                if (ad is "out" or "back") { await Task.Delay(1000); await Js(MainPage, $"sim.adEnds(60,{(ad == "back" ? 10 : 0)})"); }
-                await Task.Delay(3000); var back = await Sim(MainPage); var writes = back.GetProperty("writes").EnumerateArray().Select(x => x.GetString()!).ToList(); var off = Behind(back) - Behind(popout);
-                Check($"{name}: the main window goes on where the Popout was, at speed 1.5", Math.Abs(off) < (dvr ? 5 : 12) && back.GetProperty("plays").GetBoolean() && back.GetProperty("speed").GetDouble() == 1.5 && writes.Any(w => w.StartsWith("time")) == dvr && !writes.Any(w => w.Contains("AD")),
-                    FormattableString.Invariant($"{Behind(back):0.0} s behind the live picture instead of {Behind(popout):0.0}{(back.GetProperty("plays").GetBoolean() ? "" : ", and stands still")}, at speed {back.GetProperty("speed").GetDouble()}; PiPlay set: {string.Join(", ", writes)}"));
+                await Js(page, "sim.speed(1.5)"); await Task.Delay(1500); if (then == "Popout") { await Js(page, "sim.adStarts()"); await Task.Delay(1500); }
+                popout = await Sim(page); if (then == "back") await Js(MainPage, "sim.adStarts()"); await Closed();
+                if (then is "out" or "back") { await Task.Delay(1000); await Js(MainPage, $"sim.adEnds(60,{(then == "back" ? "10,600" : "0")})"); }
+                if (then == "LIVE") { for (var end = Ms + 5_000; Ms < end && await Js(MainPage, "sim.writes.some(w=>w.startsWith('time'))") != "true";) await Task.Delay(5); await PressOn(".ytp-live-badge", hold: 10); }
+                await Task.Delay(3000); var back = await Sim(MainPage); var writes = back.GetProperty("writes").EnumerateArray().Select(x => x.GetString()!).ToList(); var off = Behind(back) - (then == "LIVE" ? 0 : Behind(popout));
+                Check($"{name}: the main window {(then == "LIVE" ? "stays at the live picture" : "goes on where the Popout was")}, at speed 1.5", Math.Abs(off) < (dvr ? 5 : 12) && back.GetProperty("plays").GetBoolean() && back.GetProperty("speed").GetDouble() == 1.5 && writes.Any(w => w.StartsWith("time")) == dvr && !writes.Any(w => w.Contains("AD")),
+                    FormattableString.Invariant($"{Behind(back):0.0} s behind the live picture instead of {(then == "LIVE" ? 0 : Behind(popout)):0.0}{(back.GetProperty("plays").GetBoolean() ? "" : ", and stands still")}, at speed {back.GetProperty("speed").GetDouble()}; PiPlay set: {string.Join(", ", writes)}"));
             }
         s_plans["Popout"] = "{}";
     }

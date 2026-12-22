@@ -32,7 +32,7 @@ internal static partial class Program
             var outDir = Path.GetFullPath(a[0]); Directory.CreateDirectory(outDir);
             var log = Path.Combine(outDir, "log.txt"); File.Delete(log); File.Delete(Path.Combine(outDir, "record.txt"));
             Environment.SetEnvironmentVariable("PROBE_OUT", outDir); Environment.SetEnvironmentVariable("PROBE_SCENARIO", a.Length > 1 ? a[1] : "profiles");
-            var code = Native.RunOnHiddenDesktop(Environment.ProcessPath!, "", a.Length > 1 && (a[1].StartsWith("live") || a[1] is "offline" or "watch" or "view" or "fail" or "hide") ? 480_000 : 240_000);
+            var code = Native.RunOnHiddenDesktop(Environment.ProcessPath!, "", a.Length > 1 && a[1] == "offline" ? 900_000 : a.Length > 1 && (a[1].StartsWith("live") || a[1] is "watch" or "view" or "fail" or "hide") ? 480_000 : 240_000);
             if (File.Exists(log)) Console.Write(File.ReadAllText(log));
             Console.WriteLine($"exit {code}");
             return code;
@@ -132,6 +132,7 @@ internal static partial class Program
         var extended = key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End ? 1u << 24 : 0;
         var focus = Native.GetFocus(); if (focus == IntPtr.Zero) { Say("     (no Win32 focus for the key " + key + ")"); focus = Hwnd(s_main); }
         if (IsYouTubes(focus, "the key " + key)) return;
+        if (Native.LetGo() is { Length: > 0 } stray) Say($"     held on the real keyboard as this run began, and let go here: {string.Join(", ", stray.Select(KeyInterop.KeyFromVirtualKey))}");
         Native.PostMessageW(focus, 0x100, (IntPtr)vk, (IntPtr)(1u | scan << 16 | extended));
         await Task.Delay(30);
         Native.PostMessageW(focus, 0x101, (IntPtr)vk, unchecked((IntPtr)(int)(1u | scan << 16 | extended | 0xC0000000)));
@@ -150,9 +151,11 @@ internal static partial class Program
     {
         var dpi = VisualTreeHelper.GetDpi(e); var w = (int)(e.ActualWidth * dpi.DpiScaleX); var h = (int)(e.ActualHeight * dpi.DpiScaleY);
         if (w < 1 || h < 1) return;
-        var bmp = new RenderTargetBitmap(w, h, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32); bmp.Render(e);
-        var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(bmp)); using var f = File.Create(Path.Combine(s_out, name + ".png")); png.Save(f);
+        var bmp = new RenderTargetBitmap(w, h, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32); bmp.Render(e); Save(name, bmp);
     }
+    /// <summary>A whole window as Windows draws it, with the page in it.</summary>
+    static void WindowShot(string name, IntPtr window) { if (Native.Picture(window) is { } picture) Save(name, picture); }
+    static void Save(string name, BitmapSource picture) { var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(picture)); using var f = File.Create(Path.Combine(s_out, name + ".png")); png.Save(f); }
 
     static void Seed()
     {
@@ -221,7 +224,7 @@ internal static partial class Program
         Check("arrows move the highlight and open nothing", popup.IsOpen && Settings.ActiveProfileName is null && Player is null, $"row {Row()}, active {Settings.ActiveProfileName ?? "none"}");
         await Press(Key.Home); Check("Home goes to the first row", Row() == "Bunny", Row());
         await Press(Key.End); Check("End goes to the last row", Row() == "No profile", Row());
-        await Press(Key.S); Check("a letter finds a name", Row() == "Sintel", Row());
+        await Press(Key.S); Check("a letter finds a name", Row() == "Sintel", $"{Row()}, modifiers {Keyboard.Modifiers}");
 
         await Click(button);
         await Task.Delay(250);

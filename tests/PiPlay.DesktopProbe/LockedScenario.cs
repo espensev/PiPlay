@@ -5,7 +5,6 @@ using System.Runtime.InteropServices;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
-using System.Windows.Media.Imaging;
 using PiPlay;
 using PiPlay.Services;
 
@@ -33,7 +32,7 @@ internal static partial class Program
                 Check("PiPlay asks about the settings", box != IntPtr.Zero, $"{clock.ElapsedMilliseconds} ms after the start"); if (box == IntPtr.Zero) return;
                 s_asked = true; Thread.Sleep(400);
                 foreach (var part in Native.ChildrenOf(box)) Say($"     {Native.ClassOf(part)} \"{Native.TextOf(part).Replace("\n", " / ")}\"{(part == Native.FocusSeenBy(box) ? "  (has the keyboard)" : "")}");
-                if (Native.Picture(box) is { } picture) { var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(picture)); using var f = File.Create(Path.Combine(s_out, "question.png")); png.Save(f); }
+                WindowShot("question", box);
 
                 var pipe = (string)typeof(App).GetProperty("PipeName", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
                 HandoffOutcome Launch(string? link) => SingleInstancePipeTransport.SendOnceAsync(pipe, HandoffRequest.Create(link), CancellationToken.None).GetAwaiter().GetResult();
