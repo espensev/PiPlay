@@ -183,7 +183,9 @@ Expand the Popout to exactly its monitor, including the taskbar, without a windo
 
 ## 17. Profiles and appearance ownership
 
-- Store name, URL and optional presentation, accent, Popout Pin and placement. Matching profile overrides win. Unset values inherit. When retargeting an open Popout, move it only for a profile's own saved placement.
+- Store name, URL and optional presentation, accent, Popout Pin and placement. Matching profile overrides win. Unset values inherit.
+- A Popout belongs to the profile it was opened for: the matching active profile at launch, the profile opened into it, or the one saved from it. A rename keeps that; **No profile** changes nothing. When the Popout closes or changes hands, a profile with its own window takes its place, otherwise the default window does, and the default Pin follows only when the profile sets none. The Popout's Pin button never changes a profile's Pin. Nothing is stored for a deleted profile. (`ProfileServiceTests`, `PopoutWindowOwnerTests`.)
+- Opening a profile in an open Popout resolves Pin and place as a launch does. The Popout moves only to a profile's own window, or from one back to the default window.
 - Apply the active profile's accent. Navigate Source to its edited address when no Popout is open. Deselect the profile to restore global settings.
 - Give new quick-saved profiles a distinct curated accent. Capture Pin and bounds from an open Popout. Without one, leave both unset on creation and preserve both on overwrite.
 - Validate URLs, tolerate broken values and confirm duplicate names before replacing. Disable **Save as profile** with a reason unless the current page (the Popout's when open) is a savable video, playlist or channel. (`ProfileServiceTests`, `ProfileAccentServiceTests`.)

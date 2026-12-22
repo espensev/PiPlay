@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A profile with its own window now remembers where you leave its Popout. Closing it no longer changes where other videos open.
+- Opening a profile without its own window moves the Popout back from another profile's window to your default one.
 - The Focused overlay shows its controls again. YouTube blocked the way PiPlay added them, so a Focused Popout kept the top bar and offered neither Save as profile nor Settings.
 - Focused overlay controls no longer run off the edge or cover each other in the smallest Popout. Close was cut off there, and Play covered the seek bar.
 - Save, Done and the other colored buttons have readable labels. The text was near-white on a light color.

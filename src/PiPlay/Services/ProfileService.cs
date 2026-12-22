@@ -94,6 +94,25 @@ public static class ProfileService
         return (player.Topmost, player.Placement);
     }
 
+    /// <summary>
+    /// Keep a Popout's pin and place where they came from (spec 17): a profile with its own window
+    /// gets the place, otherwise the default window does. The default pin follows only when the
+    /// profile the Popout was opened for sets none, so a profile's own pin never changes here.
+    /// <paramref name="owner"/> is that profile's name, or null when there was none. An owner that
+    /// no longer exists stores nothing.
+    /// </summary>
+    public static void StorePopoutWindow(
+        AppSettings settings, string? owner, bool topmost, PlacementData? placement)
+    {
+        Profile? profile = null;
+        if (owner is not null && (profile = Find(settings, owner)) is null) return;
+
+        if (profile?.Topmost is null) settings.Player.Topmost = topmost;
+        if (placement is null) return;
+        if (profile?.Bounds is not null) profile.Bounds = placement;
+        else settings.Player.Placement = placement;
+    }
+
     /// <summary>Insert or overwrite a profile by name (case-insensitive), keeping its list position
     /// when overwriting. Returns true if an existing one was replaced.</summary>
     public static bool Save(AppSettings settings, Profile profile)

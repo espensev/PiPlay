@@ -77,6 +77,10 @@ public partial class MainWindow : Window
     private bool _popoutInProgress;
     private bool _returnInProgress;
     private PlayerWindow? _player;
+    // The profile the open Popout was opened for, or null. Its pin and place go back there when the
+    // Popout closes or changes hands (spec 17). Empty once that profile is deleted.
+    private string? _popoutOwner;
+    private bool _deletedOwnerHadOwnWindow;
     private bool _sourcePinSuspendedForPopout;
     private bool _sourceTopmostBeforePopout;
     private bool _sourceNavigationSuspended;
@@ -1148,8 +1152,13 @@ public partial class MainWindow : Window
     private void ProfilesCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         UpdateProfileCommandState();
-        if (_loadingProfiles) return;
-        if (ProfilesCombo.SelectedItem is not Profile profile)
+        if (!_loadingProfiles) OpenProfile(ProfilesCombo.SelectedItem as Profile);
+    }
+
+    /// <summary>Open a profile, or none at all: the active profile, its accent and its page (spec 17).</summary>
+    internal void OpenProfile(Profile? profile)
+    {
+        if (profile is null)
         {
             _pendingProfileTarget = null;
             ProfileAccentService.ClearActiveProfile(_settings);
@@ -1177,14 +1186,12 @@ public partial class MainWindow : Window
 
         if (_player is not null)
         {
-            var (pin, _) = ProfileService.ResolveLaunchOverrides(
-                profile, target.VideoId, _settings.Player, target.PlaylistId);
             var presentation = PopoutPresentationPolicy.ResolveEffectivePresentation(
                 profile.Presentation, _settings.Player.FocusedPresentation);
             PlaceholderNoteText.Visibility = Visibility.Collapsed;
-            // Only the profile's own placement retargets the Popout: without it, the window the user
-            // just placed by hand stays where it is (the global fallback is for fresh launches only).
-            _player.RetargetInPlace(target, pin, profile.Bounds, presentation);
+            var (pin, placement) = HandPopoutTo(profile, target);
+            LastPopoutMoveForTests = placement;
+            _player.RetargetInPlace(target, pin, placement, presentation);
             return;
         }
 
@@ -1235,6 +1242,7 @@ public partial class MainWindow : Window
             bool? profileTopmost;
             PlacementData? profileBounds;
 
+            var fromPopout = _player is not null;
             if (_player is not null)
             {
                 candidateUrl = _player.CurrentLiveUrl;
@@ -1249,8 +1257,7 @@ public partial class MainWindow : Window
                 }
                 suggestedTitle = PlayerWindow.CleanStageTitle(_player.CurrentDocumentTitle);
                 profileTopmost = _player.Topmost;
-                profileBounds = PlacementMath.ForNextLaunch(WindowPlacementService.TryCapture(_player))
-                    ?? _settings.Player.Placement;
+                profileBounds = CaptureOpenPopoutPlace() ?? _settings.Player.Placement;
             }
             else
             {
@@ -1295,6 +1302,11 @@ public partial class MainWindow : Window
                 }
             }
 
+            if (fromPopout)
+            {
+                StoreOpenPlayerWindow();
+                existing = ProfileService.Find(_settings, name);
+            }
             var defaultAccent = ProfileAccentService.PickDistinctProfileAccent(_settings, EffectiveAccentColor);
             var saved = ProfileService.CreateQuickSaveProfile(
                 existing, name, normalizedUrl, profileTopmost, defaultAccent, profileBounds);
@@ -1311,6 +1323,7 @@ public partial class MainWindow : Window
                     "PiPlay couldn't write settings.json to disk. Check folder permissions and try again.");
                 return;
             }
+            if (fromPopout) _popoutOwner = saved.Name;
             LoadProfilesIntoCombo();
             Log.Info("Profile saved.");
         }
@@ -1324,9 +1337,7 @@ public partial class MainWindow : Window
     {
         if (ProfilesCombo.SelectedItem is not Profile original) return;
 
-        var capturableBounds = _player is not null
-            ? PlacementMath.ForNextLaunch(WindowPlacementService.TryCapture(_player))
-            : null;
+        var capturableBounds = CaptureOpenPopoutPlace();
 
         var edited = Prompt.EditProfile(
             this, original.Name, original.Url, original.AccentColor,
@@ -1350,6 +1361,7 @@ public partial class MainWindow : Window
             Bounds = edited.Value.Bounds,
         };
 
+        var wasOwner = IsPopoutOwner(original.Name);
         var outcome = ProfileService.Update(_settings, original.Name, updated);
         if (outcome == ProfileUpdateOutcome.NameConflict)
         {
@@ -1361,6 +1373,8 @@ public partial class MainWindow : Window
                 ApplyResolvedAccent();
                 return;
             }
+            // The profile being replaced is gone, even though its name lives on.
+            if (!wasOwner) ForgetPopoutOwner(updated.Name);
             outcome = ProfileService.Update(_settings, original.Name, updated, overwrite: true);
         }
 
@@ -1371,6 +1385,7 @@ public partial class MainWindow : Window
         }
 
         ProfileAccentService.RenameActiveProfileIfMatches(_settings, original.Name, updated.Name);
+        if (wasOwner) _popoutOwner = updated.Name;
 
         _settingsService.Save(_settings);
         LoadProfilesIntoCombo();
@@ -1407,6 +1422,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        ForgetPopoutOwner(profile.Name);
         ProfileService.Remove(_settings, profile.Name);
         ProfileAccentService.ClearActiveProfileIfMatches(_settings, profile.Name);
         _settingsService.Save(_settings);
@@ -1867,6 +1883,17 @@ public partial class MainWindow : Window
         if (player is not null) player.StageTitleChanged += SetPlaceholderTitle;
     }
 
+    /// <summary>Take ownership of a new Popout and hear what it asks and reports.</summary>
+    private void HostPlayer(PlayerWindow player)
+    {
+        SetPlayer(player);
+        player.PlayerClosed += Player_OnClosed;
+        player.SettingsRequested += Player_SettingsRequested;
+        player.SaveProfileRequested += Player_SaveProfileRequested;
+    }
+
+    internal void HostPlayerForTests(PlayerWindow player) => HostPlayer(player);
+
     private void SetPlaceholderTitle(string? title) =>
         PlaceholderTitleText.Text = string.IsNullOrEmpty(title) ? "Playing in Video Popout" : title;
 
@@ -2172,8 +2199,7 @@ public partial class MainWindow : Window
 
             // The target's StartSeconds was normalized before URL construction: ordinary videos
             // keep the live/fallback timestamp, while a playlist-only first item starts at zero.
-            var (popoutTopmost, popoutPlacement) = ProfileService.ResolveLaunchOverrides(
-                ProfilesCombo.SelectedItem as Profile, target.VideoId, _settings.Player, target.PlaylistId);
+            var (popoutTopmost, popoutPlacement) = ResolveLaunchWindow(target.VideoId, target.PlaylistId);
             var player = new PlayerWindow(env, popoutUrl, popoutTopmost,
                 popoutPlacement, PlayerWindow.DefaultWidth, PlayerWindow.DefaultHeight,
                 ResolvedAccentColor,
@@ -2182,10 +2208,7 @@ public partial class MainWindow : Window
                 EffectiveStripAutoHide, EffectiveDwmCornerMode, EffectivePopoutCornerRadiusDip,
                 nudgePlayOnInitialPause: _sourceWasPlayingAtPopout || _popoutLaunchedWithoutVideo,
                 presentation: presentation);
-            SetPlayer(player);
-            player.PlayerClosed += Player_OnClosed;
-            player.SettingsRequested += Player_SettingsRequested;
-            player.SaveProfileRequested += Player_SaveProfileRequested;
+            HostPlayer(player);
             SuspendSourcePinForPopout();
             player.Show();
 
@@ -2387,6 +2410,65 @@ public partial class MainWindow : Window
         PlaceholderBringBackButton.IsEnabled = playerCanActivate;
     }
 
+    // --- Where the Popout's pin and place come from, and go back to (spec 17) ---
+
+    /// <summary>Pin and place for a new Popout, remembering which profile they came from.</summary>
+    internal (bool Topmost, PlacementData? Placement) ResolveLaunchWindow(string? videoId, string? playlistId)
+    {
+        var active = ActiveProfile;
+        _popoutOwner = ProfileService.MatchesTarget(active, videoId, playlistId) ? active!.Name : null;
+        return ProfileService.ResolveLaunchOverrides(active, videoId, _settings.Player, playlistId);
+    }
+
+    /// <summary>
+    /// Another profile takes the open Popout over. The previous owner gets its window back first, then
+    /// pin and place resolve as for a fresh launch. The place is null when the Popout should not move:
+    /// it moves to a profile's own window, or back to the default one when it was in another's. Moving
+    /// it between two profiles without their own would only undo what the user did by hand, Expand
+    /// included.
+    /// </summary>
+    private (bool Topmost, PlacementData? Placement) HandPopoutTo(Profile profile, YouTubeTarget target)
+    {
+        var sameOwner = IsPopoutOwner(profile.Name);
+        var leavesOwnWindow = _popoutOwner is { Length: 0 }
+            ? _deletedOwnerHadOwnWindow
+            : _popoutOwner is not null && ProfileService.Find(_settings, _popoutOwner)?.Bounds is not null;
+        StoreOpenPlayerWindow();
+
+        _popoutOwner = profile.Name;
+        var (topmost, placement) = ProfileService.ResolveLaunchOverrides(
+            profile, target.VideoId, _settings.Player, target.PlaylistId);
+        var moves = !sameOwner && (profile.Bounds is not null || leavesOwnWindow);
+        return (topmost, moves ? placement : null);
+    }
+
+    private void StoreOpenPlayerWindow()
+    {
+        if (_player is null) return;
+        ProfileService.StorePopoutWindow(_settings, _popoutOwner, _player.Topmost, CaptureOpenPopoutPlace());
+    }
+
+    private PlacementData? CaptureOpenPopoutPlace() =>
+        _player is null ? null
+        : CapturePopoutPlaceForTests is { } capture ? capture()
+        : PlacementMath.ForNextLaunch(WindowPlacementService.TryCapture(_player));
+
+    // Reading a place needs a window handle and moving one shows the window, so the WPF lane stands in
+    // for both.
+    internal Func<PlacementData?>? CapturePopoutPlaceForTests { get; set; }
+    internal PlacementData? LastPopoutMoveForTests { get; private set; }
+
+    private bool IsPopoutOwner(string name) =>
+        string.Equals(_popoutOwner, name, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Call before the profile goes away, so a later one with its name inherits nothing.</summary>
+    private void ForgetPopoutOwner(string name)
+    {
+        if (!IsPopoutOwner(name)) return;
+        _deletedOwnerHadOwnWindow = ProfileService.Find(_settings, name)?.Bounds is not null;
+        _popoutOwner = string.Empty;
+    }
+
     /// <summary>Target-scoped profile override for the independent Popout presentation field.</summary>
     private string? ResolveActiveProfilePresentation(string? targetVideoId, string? targetPlaylistId = null)
     {
@@ -2509,11 +2591,8 @@ public partial class MainWindow : Window
             // Persist Popout Player window state. The Fade toggle is session-only by design:
             // nothing persists it, so a session-only FadeToggle click never strands future
             // launches with a permanently pinned top bar.
-            _settings.Player.Topmost = state.Topmost;
-            if (state.Placement is not null)
-            {
-                _settings.Player.Placement = state.Placement;
-            }
+            ProfileService.StorePopoutWindow(_settings, _popoutOwner, state.Topmost, state.Placement);
+            _popoutOwner = null;
 
             // Placement/settings must survive even if source scripting fails.
             _settingsService.Save(_settings);
