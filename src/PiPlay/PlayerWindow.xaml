@@ -137,6 +137,14 @@
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceHover}" />
               </Trigger>
+              <MultiTrigger>
+                <MultiTrigger.Conditions>
+                  <Condition Property="IsChecked" Value="False" />
+                  <Condition Property="IsMouseOver" Value="True" />
+                </MultiTrigger.Conditions>
+                <!-- The accent itself, lightened where that hover fill asks for it. -->
+                <Setter TargetName="icon" Property="Foreground" Value="{DynamicResource AccentShellMark}" />
+              </MultiTrigger>
               <Trigger Property="IsKeyboardFocused" Value="True">
                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
               </Trigger>
@@ -178,6 +186,9 @@
             MouseLeftButtonDown="ChromeStrip_MouseLeftButtonDown"
             MouseLeave="ChromeStrip_MouseLeave"
             SizeChanged="ChromeStrip_SizeChanged">
+      <Border.Resources>
+        <SolidColorBrush x:Key="SurfaceHover" Color="{DynamicResource AccentShellHoverColor}" />
+      </Border.Resources>
       <!-- The accent washes the bar above intensity 50, but not the line below it, which touches the video.
            The gradient ends before the buttons at every width, so they all stand on the same color. -->
       <Border.Background>

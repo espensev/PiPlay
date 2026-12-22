@@ -1,7 +1,9 @@
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using PiPlay.Controls;
 using PiPlay.Models;
 using PiPlay.Services;
@@ -36,6 +38,22 @@ public class AccentReachTests : IDisposable
 
     private static Color Resource(FrameworkElement at, string key) => Of((Brush)at.FindResource(key));
 
+    // The window's content, laid out without ever showing the window.
+    private static FrameworkElement Lay(Window w, double width, double height)
+    {
+        var content = (FrameworkElement)w.Content;
+        content.Measure(new Size(width, height));
+        content.Arrange(new Rect(0, 0, width, height));
+        content.UpdateLayout();
+        return content;
+    }
+
+    // Only WPF's own mouse can say that it is over something.
+    private static void Hover(UIElement over) => over.SetValue((DependencyPropertyKey)typeof(UIElement)
+        .GetField("IsMouseOverPropertyKey", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!, true);
+
+    private static T Part<T>(Control of, string name) => Assert.IsType<T>(of.Template.FindName(name, of));
+
     private static Color[] Stops(Brush? brush) =>
         [.. Assert.IsType<LinearGradientBrush>(brush).GradientStops.OrderBy(s => s.Offset).Select(s => s.Color)];
 
@@ -68,10 +86,10 @@ public class AccentReachTests : IDisposable
                 }
                 Assert.Equal(s.ShellRaised, Of(Named<TextBox>(main, "UrlBox").Background));
 
-                // The colored bars of the profiles need the theme's hover color under them.
-                var own = ThemeColors.ParseColor(ThemeCatalog.PresetFor(themeId).Palette.SurfaceHover);
-                Assert.Equal(own, Resource(Named<Button>(main, "ProfilesButton"), "SurfaceHover"));
-                Assert.Equal(own, Resource(Named<ProfilePanel>(main, "ProfilePanel"), "SurfaceHover"));
+                // The panel of the profiles stands on its own and keeps the theme's colors under theirs.
+                var (panel, own) = (Named<ProfilePanel>(main, "ProfilePanel"), ThemeCatalog.PresetFor(themeId).Palette);
+                Assert.Equal(ThemeColors.ParseColor(own.SurfaceRaised), Resource(panel, "SurfaceRaised"));
+                Assert.Equal(ThemeColors.ParseColor(own.SurfaceHover), Resource(panel, "SurfaceHover"));
             }
         });
 
@@ -97,7 +115,61 @@ public class AccentReachTests : IDisposable
                 Assert.Equal(s.Letterbox, Of(player.Background));
                 var video = Named<FrameworkElement>(player, "Player");
                 Assert.Equal(1.0, video.Opacity);
-                Assert.Equal([strip, video], ((Panel)video.Parent).Children.Cast<FrameworkElement>());
+                Assert.All(((Panel)video.Parent).Children.Cast<FrameworkElement>().Where(e => e != video),
+                    e => Assert.NotEqual(Grid.GetRow(video), Grid.GetRow(e)));
+            }
+        });
+
+    [Theory]
+    [InlineData("sharp-dark")]
+    [InlineData("minimal")]
+    [InlineData("soft-glass")]
+    public void A_hovered_button_takes_the_accent_with_all_that_is_on_it(string themeId) => StaTestThread.Invoke(() =>
+    {
+        Use(themeId, 50);
+        var (main, player) = (Source(), Popout());
+        var (profiles, eye) = (Named<Button>(main, "ProfilesButton"), Named<ToggleButton>(player, "FadeToggle"));
+        eye.IsChecked = false;   // marked with the accent, and still is when hovered
+        Control[] hovered =
+        [
+            profiles, Named<Button>(main, "SaveProfileButton"), Named<ToggleButton>(main, "PinToggle"),
+            eye, Named<Button>(player, "SettingsButton"), Named<ToggleButton>(player, "PinToggle"),
+        ];
+        Lay(main, 1180, 760);
+        Lay(player, 960, 540);
+        foreach (var button in hovered) Hover(button);
+
+        foreach (var intensity in new[] { 50, 100, 75, 0 })
+        {
+            var s = Use(themeId, intensity);
+            Assert.All(hovered, b => Assert.Equal(s.ShellHover, Of(Part<Border>(b, "bd").Background)));
+            Assert.Equal(s.ShellMark, Of(Named<Rectangle>(main, "ProfilesButtonRail").Fill));
+            Assert.Equal(s.ShellText, Of(Named<TextBlock>(main, "ProfilesButtonText").Foreground));
+            Assert.Equal(s.ShellMark, Of(Part<LineIcon>(eye, "icon").Foreground));
+            // While its panel is open.
+            profiles.Tag = "Open";
+            Assert.Equal(s.ShellMark, Of(Part<Border>(profiles, "bd").BorderBrush));
+            profiles.Tag = null;
+        }
+    });
+
+    // The bar is lighter there than at its end. AccentIntensityTests asks for the contrast of the button's fill at this place.
+    [Theory]
+    [InlineData("sharp-dark")]
+    [InlineData("minimal")]
+    [InlineData("soft-glass")]
+    public void The_main_button_stands_where_the_wash_of_the_title_bar_has_nearly_ended(string themeId) =>
+        StaTestThread.Invoke(() =>
+        {
+            Use(themeId, 100);
+            var main = Source();
+            var end = ((LinearGradientBrush)Named<Border>(main, "MainBarBackdrop").Background).GradientStops.Max(s => s.Offset);
+            for (var width = main.MinWidth; width <= 1400; width += 20)
+            {
+                main.ApplySourceToolbarLayout(width);
+                var start = Named<Button>(main, "PopOutButton").TranslatePoint(new Point(), Lay(main, width, 480)).X;
+                Assert.True(start / width / end >= Theme.AccentIntensityTests.MainButtonStart,
+                    $"At {width} the button starts at {start / width / end:0.000} of the gradient.");
             }
         });
 
@@ -107,10 +179,7 @@ public class AccentReachTests : IDisposable
         foreach (var width in new[] { 320.0, 380, 400, 440, 460, 960 })
         {
             var player = Popout();
-            var content = (FrameworkElement)player.Content;
-            content.Measure(new Size(width, 180));
-            content.Arrange(new Rect(0, 0, width, 180));
-            content.UpdateLayout();
+            Lay(player, width, 180);
             var strip = Named<Border>(player, "ChromeStrip");
             var end = ((LinearGradientBrush)strip.Background).GradientStops.Max(s => s.Offset) * strip.ActualWidth;
             var first = UiInput.Descendants<ButtonBase>(strip).Where(b => b.Visibility == Visibility.Visible)

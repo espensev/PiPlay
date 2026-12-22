@@ -343,7 +343,9 @@ public static class ThemeColors
         // The washes at 100. Some loud accents are past the limit at 50 already; they get no louder.
         var tint = Wash(at50.ShellTint, accent, surfaceBase, ShellTintContrastCeiling,
             Math.Max(ShellTintSpreadLimit, Spread(at50.ShellTint)));
-        var surface = Wash(surfaceBase, accent, surfaceBase, ShellBaseContrastCeiling, SurfaceSpreadLimit);
+        // The main button begins before the title bar's gradient has ended. With 3.25:1 on its end the fill has 3:1 there.
+        var room = Math.Min(ContrastRatio(accent, surfaceBase), ContrastRatio(at50.Pressed, surfaceBase)) / 3.25;
+        var surface = Wash(surfaceBase, accent, surfaceBase, Math.Min(ShellBaseContrastCeiling, room), SurfaceSpreadLimit);
         var hover = Wash(at50.ShellHover, accent, surfaceBase, ShellHoverContrastCeiling, ShellTintSpreadLimit);
         var edge = Wash(at50.ShellEdge, accent, surface, ShellEdgeContrastCeiling, ShellEdgeSpreadLimit);
         var frame = Wash(at50.BackgroundWash, accent, ParseColor(preset.Palette.AppBackground),
@@ -357,18 +359,27 @@ public static class ThemeColors
         static Color At(double step, Color from, Color to) => Mix(from, to, step / 50.0);
 
         // What is drawn on the washes gets only as light as it has to be at 100, and goes ahead of them.
-        Color Mark(Color mark, Color wash, double ratio) => At(1.5 * step, mark, EnsureContrast(mark, wash, ratio));
+        static Func<int, Color> Mark(Color mark, Color wash, double ratio)
+        {
+            var end = EnsureContrast(mark, wash, ratio);
+            return s => At(1.5 * s, mark, end);
+        }
         var glyph = Mark(at50.ChromeGlyph, hover, 3.0);
         var border = Mark(at50.Border, hover, 3.0);
         var accentText = Mark(at50.AccentText, tint, 4.5);
-        var shellText = Mark(at50.ShellText, tint, 4.5);
+        var shellText = Mark(at50.ShellText, hover, 4.5);
 
         // It can lag behind all the same: the first light that pure red takes on hardly counts. Its wash then waits
-        // at an earlier step.
-        Color Waiting(Color from, Color to, params (Color Mark, double Ratio)[] on)
+        // at an earlier step, and catches up by two at a time.
+        Color Waiting(Color from, Color to, params (Func<int, Color> Mark, double Ratio)[] on)
         {
-            var at = step;
-            while (at > 0 && on.Any(o => ContrastRatio(o.Mark, At(at, from, to)) < o.Ratio)) at--;
+            var at = 0;
+            for (var s = 1; s <= step; s++)
+            {
+                var next = Math.Min(at + 2, s);
+                while (next > at && on.Any(o => ContrastRatio(o.Mark(s), At(next, from, to)) < o.Ratio)) next--;
+                at = next;
+            }
             return At(at, from, to);
         }
 
@@ -377,16 +388,16 @@ public static class ThemeColors
             ShellTint = Waiting(at50.ShellTint, tint, (glyph, 3.0), (accentText, 4.5), (shellText, 4.5)),
             ShellBase = At(step, surfaceBase, surface),
             ShellRaised = At(step, at50.ShellRaised, field),
-            ShellHover = Waiting(at50.ShellHover, hover, (glyph, 3.0), (border, 3.0)),
+            ShellHover = Waiting(at50.ShellHover, hover, (glyph, 3.0), (border, 3.0), (shellText, 4.5)),
             ShellEdge = At(step, at50.ShellEdge, edge),
             BackgroundWash = At(step, at50.BackgroundWash, frame),
             PopoutHudTint = At(step, hud, hudTint),
             PopoutHudBackground = At(step, hud, hudEnd),
-            ChromeGlyph = glyph,
-            ShellMark = glyph,
-            Border = border,
-            AccentText = accentText,
-            ShellText = shellText,
+            ChromeGlyph = glyph(step),
+            ShellMark = glyph(step),
+            Border = border(step),
+            AccentText = accentText(step),
+            ShellText = shellText(step),
         };
     }
 }

@@ -166,10 +166,6 @@
                     WindowChrome.IsHitTestVisibleInChrome="True">
           <Button x:Name="ProfilesButton" Style="{StaticResource ProfilesButtonStyle}" Width="204"
                   Click="ProfilesButton_Click" KeyDown="ProfilesButton_KeyDown">
-            <!-- It has a fill of its own, and the rail on it needs the theme's hover color (as does the panel). -->
-            <Button.Resources>
-              <SolidColorBrush x:Key="SurfaceHover" Color="{DynamicResource SurfaceHoverColor}" />
-            </Button.Resources>
             <Grid>
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -178,7 +174,7 @@
               </Grid.ColumnDefinitions>
               <!-- A rectangle, not a Border, for the reason given at the Popout's rail (PlayerWindow.xaml). -->
               <Rectangle x:Name="ProfilesButtonRail" Width="4" Height="16" Margin="0,0,8,0"
-                         Fill="{DynamicResource AccentPrimary}"
+                         Fill="{DynamicResource AccentShellMark}"
                          Tag="{DynamicResource RadiusScrollbarThumb}" RadiusY="2"
                          RadiusX="{Binding Tag.TopLeft, RelativeSource={RelativeSource Self}}" />
               <TextBlock x:Name="ProfilesButtonText" Grid.Column="1" TextTrimming="CharacterEllipsis"

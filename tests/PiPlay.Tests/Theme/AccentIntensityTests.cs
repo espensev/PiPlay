@@ -174,7 +174,7 @@ public class AccentIntensityTests
         (string Name, Func<DerivedAccentSet, Color> Of, int At75, int At100)[] least =
         [
             ("start of the title bar", s => s.ShellTint, 12, 24),
-            ("its far end, the notice, the card, the head of Settings", s => s.ShellBase, 15, 30),
+            ("its far end, the notice, the card, the head of Settings", s => s.ShellBase, 14, 27),
             ("frame around the browser", s => s.BackgroundWash, 13, 26),
             ("lines", s => s.ShellEdge, 27, 54),
             ("start of the Popout's bar", s => s.PopoutHudTint, 22, 44),
@@ -189,6 +189,9 @@ public class AccentIntensityTests
             }
         None(failures);
     }
+
+    /// <summary>How far the gradient of the title bar has come where the main button starts. AccentReachTests measures it.</summary>
+    internal const double MainButtonStart = 0.855;
 
     [Theory]
     [InlineData("sharp-dark")]
@@ -216,7 +219,7 @@ public class AccentIntensityTests
 
                 // The title bar from its start to its end, the notice, the card and the head of Settings.
                 Need(4.5, "text", text, s.ShellTint, s.ShellBase, s.ShellRaised, s.ShellHover);
-                Need(4.5, "channel tag", s.ShellText, s.ShellTint, s.ShellBase);
+                Need(4.5, "channel tag, placeholder of Profiles", s.ShellText, s.ShellTint, s.ShellBase, s.ShellRaised, s.ShellHover);
                 Need(4.5, "secondary text", secondary, s.ShellBase, s.ShellRaised);   // also a disabled Pop out video
                 Need(4.5, "accent text", s.AccentText, s.ShellTint, s.ShellBase);
                 Need(4.5, "note on the card", amber, s.ShellBase);
@@ -225,12 +228,13 @@ public class AccentIntensityTests
                 Need(3.0, "Pin and Auto, on", s.Primary, s.ShellRaised);
                 Need(3.0, "Pin and Auto, on and hovered", s.OnAccentHover, s.Hover);
                 Need(3.0, "underline of a tab", s.Primary, s.ShellBase);
-                Need(3.0, "main button and its states", s.ShellBase, s.Primary, s.Hover, s.Pressed);
-                Need(3.0, "edge of the open Profiles button", s.ShellMark, s.ShellTint, s.ShellBase, s.ShellRaised);
-                Need(3.0, "profile rail", s.Primary, s.ShellRaised, themeHover);
+                Need(3.0, "main button and its states", ThemeColors.Mix(s.ShellTint, s.ShellBase, MainButtonStart),
+                    s.Primary, s.Hover, s.Pressed);
+                Need(3.0, "rail and edge of Profiles", s.ShellMark, s.ShellTint, s.ShellBase, s.ShellRaised, s.ShellHover);
+                Need(3.0, "rail in its panel", s.Primary, themeHover);
                 Need(3.0, "focus mark", s.Border, s.ShellTint, s.ShellBase, s.ShellRaised, s.ShellHover, themeHover);
 
-                // The Popout's bar. Its buttons stand on the end of the gradient.
+                // The Popout's bar. Its buttons stand on the end of the gradient and are hovered like those above.
                 Need(4.5, "text on the Popout's bar", text, s.PopoutHudTint, s.PopoutHudBackground);
                 Need(4.5, "title of the Popout", secondary, s.PopoutHudTint, s.PopoutHudBackground);
                 Need(3.0, "rail of the Popout", s.Primary, s.PopoutHudTint);
