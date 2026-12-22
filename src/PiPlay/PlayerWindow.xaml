@@ -161,8 +161,8 @@
   <!-- Active-profile identity edge (docs/Theme_Preset_Differences.md): a 1px alpha-scaled accent line around
        the player; fully transparent at accent intensity 0. -->
   <Border x:Name="PopoutEdgeBorder" BorderBrush="{DynamicResource PopoutAccentEdge}"
-          BorderThickness="1">
-  <Grid>
+          BorderThickness="1" UseLayoutRounding="True">
+  <Grid UseLayoutRounding="False">
     <Grid.RowDefinitions>
       <!-- Auto, not a fixed 44: strip auto-hide collapses the strip element, and the row must
            give the height back so the video actually fills the window (spec 7.2). -->
@@ -171,13 +171,21 @@
     </Grid.RowDefinitions>
 
     <!-- Chrome strip: obsidian hover HUD + drag handle + the window buttons, in the order the Focused
-         overlay shows them. A narrow strip drops buttons so the title stays readable (code-behind). -->
-    <Border x:Name="ChromeStrip" Grid.Row="0" Height="38" Background="{DynamicResource PopoutHudBackground}"
-            BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1"
+         overlay shows them. A narrow strip drops buttons so the title stays readable (code-behind).
+         The strip and its buttons (30) are the same in every theme: density is for the Source and Settings. -->
+    <Border x:Name="ChromeStrip" Grid.Row="0" Height="38" UseLayoutRounding="True"
+            BorderBrush="{DynamicResource AccentShellEdge}" BorderThickness="0,0,0,1"
             MouseLeftButtonDown="ChromeStrip_MouseLeftButtonDown"
             MouseLeave="ChromeStrip_MouseLeave"
             SizeChanged="ChromeStrip_SizeChanged">
-      <Grid>
+      <!-- The end lies before the buttons at every width, so they all stand on the same color. -->
+      <Border.Background>
+        <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+          <GradientStop Color="{DynamicResource PopoutHudTintColor}" Offset="0" />
+          <GradientStop Color="{DynamicResource PopoutHudBackgroundColor}" Offset="0.50" />
+        </LinearGradientBrush>
+      </Border.Background>
+      <Grid UseLayoutRounding="False">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />
           <ColumnDefinition Width="Auto" />

@@ -341,7 +341,8 @@ public class XamlInvariantTests
         var stops = gradient.Elements(XamlTestFiles.Pres + "GradientStop").ToList();
 
         Assert.Equal("{DynamicResource AccentShellTintColor}", stops[0].Attribute("Color")?.Value);
-        Assert.Equal("{DynamicResource SurfaceBaseColor}", stops[1].Attribute("Color")?.Value);
+        // The far end: SurfaceBase up to intensity 50, washed above it.
+        Assert.Equal("{DynamicResource AccentShellBaseColor}", stops[1].Attribute("Color")?.Value);
         // docs/Theme_Preset_Differences.md: the wash sweeps to 0.80 so it reads as one
         // gradient into the washed background instead of dying mid-bar.
         Assert.Equal("0.80", stops[1].Attribute("Offset")?.Value);
@@ -821,6 +822,13 @@ public class XamlInvariantTests
         Assert.Equal(Hex(set.Letterbox), t["AccentLetterboxColor"]);
         Assert.Equal(Hex(set.BackgroundWash), t["AppBackgroundWashColor"]);
         Assert.Equal(Hex(set.PopoutEdge), t["PopoutAccentEdgeColor"]);
+        Assert.Equal(Hex(set.ShellBase), t["AccentShellBaseColor"]);
+        Assert.Equal(Hex(set.ShellRaised), t["AccentShellRaisedColor"]);
+        Assert.Equal(Hex(set.ShellHover), t["AccentShellHoverColor"]);
+        Assert.Equal(Hex(set.ShellEdge), t["AccentShellEdgeColor"]);
+        Assert.Equal(Hex(set.ShellText), t["AccentShellTextColor"]);
+        Assert.Equal(Hex(set.PopoutHudTint), t["PopoutHudTintColor"]);
+        Assert.Equal(Hex(set.PopoutHudBackground), t["PopoutHudBackgroundColor"]);
     }
 
     [Fact]

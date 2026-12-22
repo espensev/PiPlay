@@ -16,7 +16,7 @@
   <Window.Resources>
     <!-- Text tabs: the accent underline marks the selection, a frame around the words marks focus. -->
     <Style x:Key="SettingsTab" TargetType="RadioButton">
-      <Setter Property="Height" Value="36" />
+      <Setter Property="Height" Value="{DynamicResource DensityControlHeight}" />
       <Setter Property="Margin" Value="0,0,22,0" />
       <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
       <Setter Property="FontFamily" Value="Segoe UI" />
@@ -162,9 +162,9 @@
         <RowDefinition Height="Auto" />
       </Grid.RowDefinitions>
 
-      <Border Grid.Row="0" Background="{DynamicResource SurfaceBase}"
-              BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1">
-        <StackPanel>
+      <Border Grid.Row="0" Background="{DynamicResource AccentShellBase}"
+              BorderBrush="{DynamicResource AccentShellEdge}" BorderThickness="0,0,0,1" UseLayoutRounding="True">
+        <StackPanel UseLayoutRounding="False">
           <!-- Title bar (drag to move; close button) -->
           <Grid Background="Transparent" Height="42" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
             <TextBlock Text="Settings" Margin="16,0" VerticalAlignment="Center"
@@ -233,7 +233,7 @@
                                       AutomationProperties.Name="Accent color picker" />
 
           <!-- How far the accent reaches into the chrome: 0 paints only the primary action, 50 is the
-               default, above 50 the title-bar wash deepens. -->
+               default, above 50 it spreads over the title bar, the window frame, the card and this header. -->
           <Grid Margin="0,8,0,0">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="74" />
@@ -244,7 +244,7 @@
             <Slider x:Name="AccentIntensitySlider" Grid.Column="1" Minimum="0" Maximum="100"
                     SmallChange="1" LargeChange="10" IsMoveToPointEnabled="True"
                     VerticalAlignment="Center" ValueChanged="AccentIntensitySlider_ValueChanged"
-                    ToolTip="0 keeps the accent on primary actions only; 50 is the default; 100 gives the strongest title-bar tint"
+                    ToolTip="0 keeps the accent on primary actions only; 50 is the default; above it the accent spreads over the whole window"
                     AutomationProperties.Name="Accent intensity" />
             <TextBlock x:Name="AccentIntensityValueText" Grid.Column="2" Style="{StaticResource RowValue}" />
           </Grid>
@@ -417,6 +417,7 @@
         <TextBlock x:Name="ResetDescriptionText" TextWrapping="Wrap" FontSize="12"
                    Foreground="{DynamicResource TextSecondary}" Margin="0,10,0,8" />
         <Button x:Name="ResetAppStateButton" Style="{StaticResource DarkButton}"
+                MinHeight="{DynamicResource DensityControlHeight}"
                 HorizontalAlignment="Left" Click="ResetAppStateButton_Click" />
 
         <Border Height="1" Background="{DynamicResource BorderSubtle}" Margin="0,18" />
@@ -424,6 +425,7 @@
         <TextBlock x:Name="ClearDescriptionText" TextWrapping="Wrap" FontSize="12"
                    Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,8" />
         <Button x:Name="ClearBrowserDataButton" Style="{StaticResource DarkButton}"
+                MinHeight="{DynamicResource DensityControlHeight}"
                 HorizontalAlignment="Left" Click="ClearBrowserDataButton_Click" />
         </StackPanel>
       </StackPanel>
@@ -431,8 +433,9 @@
 
       <!-- Outside SettingsScroll so it stays reachable at any scroll position. -->
       <Border Grid.Row="2" Background="{DynamicResource SurfaceBase}"
-              BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="20,12">
-        <DockPanel LastChildFill="False">
+              BorderBrush="{DynamicResource AccentShellEdge}" BorderThickness="0,1,0,0" Padding="20,12"
+              UseLayoutRounding="True">
+        <DockPanel LastChildFill="False" UseLayoutRounding="False">
           <Button x:Name="ResetPresetDefaultsButton" DockPanel.Dock="Left" Style="{StaticResource QuietButton}"
                   Margin="-6,0,0,0" Content="Reset to theme defaults" Click="ResetPresetDefaultsButton_Click"
                   ToolTip="Resets accent, intensity, corners, hide delay, top-bar auto-hide and opacity to the selected theme's defaults"

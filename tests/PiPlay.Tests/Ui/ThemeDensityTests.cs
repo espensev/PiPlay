@@ -1,0 +1,182 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using PiPlay.Models;
+using PiPlay.Services;
+using PiPlay.Theme;
+
+namespace PiPlay.Tests.Ui;
+
+/// <summary>
+/// The Source and Settings follow the density of the theme. The Popout has one size in every theme and takes the rest
+/// of the theme (docs/Theme_Preset_Differences.md).
+/// </summary>
+[Trait(TestCategories.Key, TestCategories.Wpf)]
+public class ThemeDensityTests : IDisposable
+{
+    private static ThemePreset Use(string themeId)
+    {
+        ThemeResourceApplier.Apply(Application.Current.Resources, new ThemeSettings { ThemeId = themeId });
+        return ThemeCatalog.PresetFor(themeId);
+    }
+
+    private static T Named<T>(Window w, string name) where T : FrameworkElement => (T)w.FindName(name);
+
+    private static Color Of(Brush? brush) => Assert.IsType<SolidColorBrush>(brush).Color;
+
+    // The window's content, laid out without ever showing the window.
+    private static FrameworkElement Lay(Window w, double width, double height)
+    {
+        var content = (FrameworkElement)w.Content;
+        content.Measure(new Size(width, height));
+        content.Arrange(new Rect(0, 0, width, height));
+        content.UpdateLayout();
+        return content;
+    }
+
+    private static PlayerWindow Popout()
+    {
+        var player = new PlayerWindow(null!, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", false, null, 960, 540);
+        player.SetStageTitle("BEST OF 1990s UK GARAGE: two hours of old school classics, remastered and mixed");
+        return player;
+    }
+
+    [Theory]
+    [InlineData("sharp-dark", 6)]
+    [InlineData("minimal", 6)]
+    [InlineData("soft-glass", 10)]
+    public void The_Popout_keeps_its_size_in_every_theme_and_wears_the_rest_of_it(string themeId, double corner) =>
+        StaTestThread.Invoke(() =>
+        {
+            var preset = Use(themeId);
+            var player = Popout();
+            Assert.Equal((320.0, 180.0), (player.MinWidth, player.MinHeight));
+
+            foreach (var width in new[] { player.MinWidth, 960 })
+            {
+                Lay(player, width, player.MinHeight);
+                var strip = Named<Border>(player, "ChromeStrip");
+                Assert.Equal(38, strip.ActualHeight);
+                var buttons = UiInput.Descendants<ButtonBase>(strip).Where(b => b.Visibility == Visibility.Visible).ToList();
+                Assert.Equal(width == 960 ? 7 : 4, buttons.Count);
+                foreach (var button in buttons)
+                {
+                    Assert.Equal((30.0, 30.0), (button.ActualWidth, button.ActualHeight));
+                    var plate = UiInput.Descendants<Border>(button).First();
+                    Assert.Equal(new CornerRadius(preset.Radii.IconButton), plate.CornerRadius);
+                    Assert.Equal(new CornerRadius(corner), plate.CornerRadius);
+                }
+                // All of them are inside the window and the title still has room.
+                Assert.True(buttons.Max(b => b.TranslatePoint(new Point(30, 0), strip).X) <= width - 12);
+                Assert.True(Named<TextBlock>(player, "PopoutTitleText").ActualWidth >= 80);
+            }
+
+            var hover = ThemeColors.ParseColor(preset.Palette.SurfaceHover);
+            Assert.Equal(hover, Of((Brush)Named<Button>(player, "SettingsButton").FindResource("SurfaceHover")));
+            Assert.Equal(ThemeColors.ParseColor(preset.Palette.TextSecondary),
+                Of(Named<TextBlock>(player, "PopoutTitleText").Foreground));
+            Assert.Equal(ThemeColors.DeriveAccentSet(preset.DefaultAccentColor, preset, 50).PopoutEdge,
+                Of(Named<Border>(player, "PopoutEdgeBorder").BorderBrush));
+        });
+
+    [Theory]
+    [InlineData("sharp-dark", 30, 30)]
+    [InlineData("minimal", 34, 32)]
+    [InlineData("soft-glass", 38, 36)]
+    public void The_controls_of_the_Source_follow_the_theme_at_its_smallest_size(string themeId, double control, double icon) =>
+        StaTestThread.Invoke(() =>
+        {
+            Use(themeId);
+            var main = new MainWindow(new AppSettings());
+            Assert.Equal((760.0, 480.0), (main.MinWidth, main.MinHeight));
+            main.ShowSourceNotice(MainWindow.ProfileDidNotPopOut);
+            foreach (var width in new[] { main.MinWidth, 1180 })
+            {
+                main.ApplySourceToolbarLayout(width);
+                var content = Lay(main, width, main.MinHeight);
+                foreach (var name in new[] { "UrlBox", "PopOutButton", "SourceNoticeCloseButton" })
+                    Assert.Equal((name, control), (name, Named<Control>(main, name).ActualHeight));
+                foreach (var name in new[] { "ProfilesButton", "PinToggle", "AutoToggle", "SettingsButton", "CloseButton" })
+                    Assert.Equal((name, icon), (name, Named<Control>(main, name).ActualHeight));
+                // The title bar keeps its height: Windows drags the window by it.
+                Assert.Equal(52, Named<Grid>(main, "TitleBar").ActualHeight);
+                var close = Named<Button>(main, "CloseButton");
+                Assert.Equal(width - 12, close.TranslatePoint(new Point(close.ActualWidth, 0), content).X, 1.0);
+            }
+        });
+
+    [Theory]
+    [InlineData("sharp-dark", 30)]
+    [InlineData("minimal", 34)]
+    [InlineData("soft-glass", 38)]
+    public void The_buttons_that_wait_for_a_problem_follow_the_theme(string themeId, double control) => StaTestThread.Invoke(() =>
+    {
+        Use(themeId);
+        var main = new MainWindow(new AppSettings());
+        var panel = Named<FrameworkElement>(main, "RuntimeErrorPanel");
+        panel.Visibility = Visibility.Visible;
+        Lay(main, 760, 480);
+        var buttons = UiInput.Descendants<Button>(panel).ToList();
+        Assert.Equal(2, buttons.Count);
+        Assert.All(buttons, b => Assert.Equal(control, b.ActualHeight));
+    });
+
+    [Theory]
+    [InlineData("sharp-dark", 30)]
+    [InlineData("minimal", 34)]
+    [InlineData("soft-glass", 38)]
+    public void The_controls_of_Settings_follow_the_theme(string themeId, double control) => StaTestThread.Invoke(() =>
+    {
+        Use(themeId);
+        var dialog = new SettingsWindow(isBrowserReady: true, themeId: themeId);
+        foreach (var tab in new[] { "AppearanceSectionTab", "StageSectionTab", "PrivacySectionTab" })
+            Named<RadioButton>(dialog, tab).IsChecked = true;   // the last one stays open
+        Lay(dialog, 540, 720);
+        foreach (var name in new[]
+                 {
+                     "AppearanceSectionTab", "StageSectionTab", "PrivacySectionTab", "ResetAppStateButton",
+                     "ClearBrowserDataButton", "ResetPresetDefaultsButton", "DoneButton", "CancelButton",
+                 })
+            Assert.Equal((name, control), (name, Named<Control>(dialog, name).ActualHeight));
+    });
+
+    // A line of 1 DIP is one and a half pixels at 150 %. It is drawn as whole pixels only when the element that draws
+    // it is measured in whole pixels. The windows themselves may not be: that clips their text.
+    [Theory]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(1.75)]
+    [InlineData(2.5)]
+    public void The_lines_of_the_windows_are_sharp_at_every_display_scale(double scale) => StaTestThread.Invoke(() =>
+    {
+        Use("sharp-dark");
+        var main = new MainWindow(new AppSettings());
+        main.ShowSourceNotice(MainWindow.ProfileDidNotPopOut);
+        AssertSharp("title bar and notice", main, 760, 480, new Point(3, 3), 107, colors: 5);
+        AssertSharp("Popout", Popout(), 320, 180, new Point(8, 3), 57, colors: 3);
+        AssertSharp("head of Settings", new SettingsWindow(isBrowserReady: true), 540, 720, new Point(8, 3), 97, colors: 3);
+        AssertSharp("foot of Settings", new SettingsWindow(isBrowserReady: true), 540, 720, new Point(8, 620), 97, colors: 3);
+
+        void AssertSharp(string what, Window w, double width, double height, Point from, double length, int colors)
+        {
+            var content = (FrameworkElement)w.Content;
+            w.Content = null;
+            var host = new Border { Child = content, Background = Brushes.Black };
+            VisualTreeHelper.SetRootDpi(host, new DpiScale(scale, scale));
+            host.Measure(new Size(width, height));
+            host.Arrange(new Rect(0, 0, width, height));
+            host.UpdateLayout();
+            var picture = new RenderTargetBitmap((int)(width * scale), (int)(height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            picture.Render(host);
+            var pixels = new int[(int)(length * scale)];
+            picture.CopyPixels(new Int32Rect((int)(from.X * scale), (int)(from.Y * scale), 1, pixels.Length), pixels, 4, 0);
+            var seen = 1 + Enumerable.Range(1, pixels.Length - 1).Count(i => pixels[i] != pixels[i - 1]);
+            Assert.True(seen == colors, $"{what}: {seen} colors along a line where {colors} are drawn.");
+        }
+    });
+
+    public void Dispose() => StaTestThread.Invoke(() =>
+        ThemeResourceApplier.Apply(Application.Current.Resources, new ThemeSettings()));
+}
