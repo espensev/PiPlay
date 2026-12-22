@@ -309,7 +309,7 @@ public class PopoutViewTests
 
         // Once the video goes back to the main window that is over, and nothing starts it again.
         p.Browser.MoveTo(First);
-        p.Press();
+        p.EndsIn(Focused);
         Looks(true);
         p.Browser.HoldsAnswers = true;
         var state = p.Window.CaptureReturnStateNowAsync();
@@ -374,7 +374,7 @@ public class PopoutViewTests
             ("loaded", () => { if (b.IsLoading && !b.IsWaitingForPage) b.Finish(); }),
             ("nothing came", () => { if (b.IsWaitingForPage) b.Finish(succeeded: false); }),
             ("an error page", () => { if (b.IsWaitingForPage) { b.ShowContent(errorPage: true); b.Finish(succeeded: false); } }),
-            ("the page crashes", () => { if (!b.IsWaitingForPage) b.Fail(CoreWebView2ProcessFailedKind.RenderProcessExited); }),
+            ("the page crashes", () => { b.CrashesInSilence = chance.Next(2) == 0; if (!b.IsWaitingForPage) b.Fail(CoreWebView2ProcessFailedKind.RenderProcessExited); }),
             ("the page hangs", () => b.Hang()),
             ("to another video", () => { if (!b.IsLoading) b.MoveTo(chance.Next(2) == 0 ? First : Second); }),
             ("to a channel", () => { if (!b.IsLoading) b.MoveTo(Channel); }),
@@ -662,6 +662,12 @@ public class PopoutViewTests
             p.Browser.IsBusy = false;
             p.After(1_000);
             p.EndsIn(Standard, DoesNotWork);
+
+            p.Browser.Hang();
+            p.After(10_000);
+            p.Browser.IsBusy = false;
+            p.Browser.Settle();
+            p.EndsIn(Standard);   // the time of that line went on behind the other one
         }
         finally { PlayerFirstSurfaceBridge.AnswerDeadline = deadline; }
     });

@@ -110,8 +110,8 @@ public partial class PlayerWindow : Window
     // Runs only while something can still change by itself: a page that does not answer, a Focused view
     // that has to open or has to stay, a line that goes away.
     private readonly DispatcherTimer _watchTimer;
-    private Notice? _trouble;                        // the video does not play; goes before _viewNotice
-    private Notice? _pageHangs;                      // that trouble, when it is a page that does not respond
+    private Notice? _pageHangs;                      // the first of these three that there is gets shown
+    private Notice? _trouble;
     private Notice? _viewNotice;
     private Notice? _shownNotice;
 
@@ -840,10 +840,9 @@ public partial class PlayerWindow : Window
     /// <summary>What was wrong with one page is no news on the next. What passes by itself may stay that long.</summary>
     private void ForgetPageBefore()
     {
+        _pageHangs = null;
         if (_trouble is { Passing: false }) _trouble = null;
     }
-
-    private bool IsPageHanging => _pageHangs is not null && ReferenceEquals(_trouble, _pageHangs);
 
     /// <summary>
     /// WebView2 says that a page does not respond, and nothing when it does again. So a question waits there:
@@ -851,13 +850,12 @@ public partial class PlayerWindow : Window
     /// </summary>
     private async Task TellPageHangsAsync()
     {
-        if (IsPageHanging || LiveCore is not { } core) return;
-        var hang = _pageHangs = PageHangs();
-        Tell(hang);
+        if (_pageHangs is not null || LiveCore is not { } core) return;
+        _pageHangs = PageHangs();
+        ShowView();
         try { await core.ExecuteScriptAsync("0"); }
         catch { /* the page is gone, and that is told in its own words */ }
-        if (!ReferenceEquals(_trouble, hang)) return;
-        _trouble = null;
+        _pageHangs = null;
         ShowView();
     }
 
@@ -888,7 +886,11 @@ public partial class PlayerWindow : Window
 
     private void ShowNotice()
     {
-        var next = _trouble ?? _viewNotice;
+        // Here, because the time of one that waits behind another goes on.
+        bool IsOver(Notice? notice) => notice is { Passing: true } && Clock() - notice.Since >= PassingNoticeMs;
+        if (IsOver(_trouble)) _trouble = null;
+        if (IsOver(_viewNotice)) _viewNotice = null;
+        var next = _pageHangs ?? _trouble ?? _viewNotice;
         if (ReferenceEquals(next, _shownNotice)) return;
         _shownNotice = next;
         // A button that goes must hand the keyboard on, or it is left on something invisible.
@@ -927,9 +929,6 @@ public partial class PlayerWindow : Window
             _unfinishedSince = null;
             if (_profilePlaylist is null) TryViewOnLoadedPage();
         }
-        bool Over(Notice? notice) => notice is { Passing: true } && now - notice.Since >= PassingNoticeMs;
-        if (Over(_trouble)) _trouble = null;
-        if (Over(_viewNotice)) _viewNotice = null;
         _view.Settle(now);
         ShowView();
         if (_view.IsWanted && !_view.IsPageLoading) _ = CheckFocusedAsync();
@@ -1152,7 +1151,7 @@ public partial class PlayerWindow : Window
     {
         // Without a page there is nothing to know. One that hangs says nothing, and until an overdue one
         // comes the browser holds every question back. To wait for an answer would only hold up the video.
-        if (_page != LoadedPage.There || IsPageOverdue || IsPageHanging) return;
+        if (_page != LoadedPage.There || IsPageOverdue || _pageHangs is not null) return;
         try
         {
             if (Player.CoreWebView2 is not { } core) return;
@@ -1637,6 +1636,7 @@ public partial class PlayerWindow : Window
             _navCompleted = false;
             _activeNavigationId = null;   // one that still ran has ended with the page
             _waitingForPageSince = _unfinishedSince = null;
+            _pageHangs = null;
             _syncTimer.Stop();
             LeavePage();
             // One automatic reload only: a renderer that crashes again on reload must not loop

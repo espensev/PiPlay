@@ -292,6 +292,15 @@ public class PopoutTroubleTests
     });
 
     [Fact]
+    public void A_link_that_does_not_open_is_told_before_what_was_wrong_with_the_view() => Run(p =>
+    {
+        p.Press();
+        p.EndsIn(Standard, "The Focused view does not work right now.");
+        p.Browser.Start("mailto:someone@example.com", pressed: true);
+        p.EndsIn(Standard, "PiPlay cannot open this link.");
+    }, page: browser => browser.TakesFocused = false);
+
+    [Fact]
     public void A_page_that_crashes_is_loaded_again_once_and_after_that_by_the_user() => Run(p =>
     {
         const string again = "The page stopped working. PiPlay loaded it again.";
@@ -353,9 +362,12 @@ public class PopoutTroubleTests
         ComesBackAtOnce(p, byLine: true);
     });
 
-    [Fact]
-    public void A_page_that_hangs_until_it_crashes_is_told_as_a_crash() => Run(p =>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_page_that_hangs_until_it_crashes_is_told_as_a_crash(bool inSilence) => Run(p =>
     {
+        p.Browser.CrashesInSilence = inSilence;
         p.Browser.Hang();
         p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessExited);
         p.Browser.IsBusy = false;
@@ -364,6 +376,8 @@ public class PopoutTroubleTests
         Tells(p, "The page does not respond.", "Bring video back");
         p.Browser.IsBusy = false;
         p.Browser.Load();
+        p.EndsIn(Standard, "The page stopped working. PiPlay loaded it again.");   // that is still so, for its ten seconds
+        p.After(10_000);
         p.EndsIn(Standard);
     });
 
@@ -412,14 +426,26 @@ public class PopoutTroubleTests
         Automation.AddAutomationEventHandler(AutomationElementIdentifiers.LiveRegionChangedEvent, window, TreeScope.Subtree, listen);
         try
         {
+            // Windows may hand one announcement over more than once, so this counts whether more came.
+            int WhenQuiet()
+            {
+                for (var before = -1; ;)
+                {
+                    if (before == Volatile.Read(ref times)) return before;
+                    before = Volatile.Read(ref times);
+                    StaTestThread.Invoke(() => StaTestThread.PumpFor(400));
+                }
+            }
             StaTestThread.Invoke(() => { p.Browser.Start(Second); p.After(15_000); });
             Assert.Equal(IsSlow, await heard.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+            var slow = WhenQuiet();
             StaTestThread.Invoke(() => p.After(5_000));
-            StaTestThread.Invoke(() => StaTestThread.PumpFor(300));
-            Assert.Equal(1, Volatile.Read(ref times));   // it still is so, and that is no news
-            StaTestThread.Invoke(() => { p.Browser.Hang(); p.Browser.Hang(); });   // nor is a report that WebView2 repeats
-            StaTestThread.Invoke(() => StaTestThread.PumpFor(300));
-            Assert.Equal(2, Volatile.Read(ref times));
+            Assert.Equal(slow, WhenQuiet());   // it still is so, and that is no news
+            StaTestThread.Invoke(p.Browser.Hang);
+            var hangs = WhenQuiet();
+            Assert.True(hangs > slow);
+            StaTestThread.Invoke(p.Browser.Hang);   // WebView2 may repeat its report
+            Assert.Equal(hangs, WhenQuiet());
         }
         finally
         {

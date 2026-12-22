@@ -62,6 +62,8 @@ internal sealed class StandInBrowser : StandInPage
     public bool RefusesScripts { get; set; }
     /// <summary>The browser's process is gone.</summary>
     public bool IsDead { get; set; }
+    /// <summary>What waits for a page that crashes gets no answer at all, instead of an error.</summary>
+    public bool CrashesInSilence { get; set; }
 
     // --- What is in the page now ---
 
@@ -192,7 +194,8 @@ internal sealed class StandInBrowser : StandInPage
         if (kind == CoreWebView2ProcessFailedKind.RenderProcessExited)
         {
             _page = new Page();
-            while (_toRun.TryDequeue(out var lost)) _answers.Enqueue(() => Call(lost.WhenDone, unchecked((int)0x80004005), "null"));
+            while (_toRun.TryDequeue(out var lost))
+                if (!CrashesInSilence) _answers.Enqueue(() => Call(lost.WhenDone, unchecked((int)0x80004005), "null"));
         }
         Raise("ProcessFailed", "ICoreWebView2ProcessFailedEventArgs", (member, _) => member == "get_ProcessFailedKind"
             ? Enum.ToObject(typeof(CoreWebView2).Assembly.GetType("Microsoft.Web.WebView2.Core.Raw.COREWEBVIEW2_PROCESS_FAILED_KIND", throwOnError: true)!, (int)kind)
