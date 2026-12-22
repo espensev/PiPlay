@@ -103,8 +103,11 @@ internal static partial class Program
         await Js(page, "location.href='https://example.com/elsewhere'");
         Check("an address outside YouTube goes to the browser, and the video plays on", await Until(() => s_sentAway.Count > 0, 3_000) && await JsUntil(page, IsPlaying, 3_000) && Line is null, $"{SentAway()}; {Told()}");
         ExternalLinks.Start = _ => throw new InvalidOperationException("no program for it");
-        await Js(page, "location.href='https://example.com/by-itself'"); await Task.Delay(1_200);
-        Check("one that Windows cannot open is not worth a line when nobody pressed it", Line is null, Told());
+        // Nobody presses: the page goes by itself, six seconds after the last script of the probe. Chromium remembers a press for five.
+        string Went(string to) => s_seen.LastOrDefault(x => x.What.Contains(to))?.What ?? "nowhere"; Task<string> Rights() => Js(page, "JSON.stringify([navigator.userActivation.isActive,navigator.userActivation.hasBeenActive])");
+        var rights = await Rights(); await Js(page, "setTimeout(()=>{window.rights=[navigator.userActivation.isActive,navigator.userActivation.hasBeenActive];location.href='https://example.com/by-itself'},6000)"); await Until(() => Went("by-itself") != "nowhere", 8_000); await Task.Delay(1_200);
+        Check("one that Windows cannot open is not worth a line when nobody pressed it", Line is null, $"{Told()}; {Went("by-itself")}; pressed now and ever: {rights} before, {await Js(page, "JSON.stringify(window.rights)")} then");
+        await Js(page, "location.href='https://example.com/by-script'"); await Task.Delay(1_200); Say($"     from a script that the app runs: {Went("by-script")}; {Told()}"); await Until(() => Line is null, 12_000);
         await Js(page, "(()=>{const a=document.createElement('a');a.id='probe-link';a.href='https://example.com/pressed';a.textContent='link';a.style.cssText='position:fixed;left:35%;top:45%;width:30%;height:25%;background:#fff;z-index:2147483647';document.body.appendChild(a)})()");
         await ClickInPage(page, "#probe-link"); Check("a pressed one is", await Tells("PiPlay cannot open this link.", null, 3_000), Told()); await Js(page, "document.getElementById('probe-link').remove()");
         ExternalLinks.Start = url => s_sentAway.Add(url);

@@ -54,9 +54,9 @@ Runs the real app in the real browser, on a desktop that is never shown. It clic
 | `offline-speeds` | The speed menu by mouse and by Enter, its slider by arrow key and dragged for two seconds, Shift+period on a US and a Norwegian keyboard |
 | `offline-loads` | A return that loads a page: nobody picks, it plays on before the page has finished loading, or a time or a speed is picked before that |
 | `offline-pauses` | A paused video comes back and stays paused: also when an ad begins just as PiPlay pauses it, and when somebody opens the full screen meanwhile. M as the page has loaded stays. A page that hangs for seven seconds gets everything afterwards |
-| `offline-ads` | An ad in the main window when a Popout closes: left alone, then the position follows; another video opened meanwhile; popped out again meanwhile. One that was popped out during an ad and paused in the Popout is played by hand after the return |
+| `offline-ads` | An ad in the main window when a Popout closes: left alone, then the position follows; another video opened meanwhile; popped out again meanwhile. One that was popped out during an ad and paused in the Popout is played by hand after the return, by button, key or Skip. And the sound comes back when a pop-out fails after somebody has changed the volume |
 | `offline-moves` | Another video in the Popout or in the main window, whose player follows late: the old time never goes along |
-| `offline-streams` | Live streams of all three kinds, out and back: at the live picture, ten minutes behind it, and with an ad in either window. During an ad the player tells of the ad, for a moment after it too, and then the stream goes on further ahead. And somebody presses LIVE as soon as PiPlay has written the place |
+| `offline-streams` | Live streams of all three kinds, out and back: at the live picture, ten minutes behind it, and with an ad in either window. During an ad the player tells of the ad, for a moment after it too, and then the stream goes on further ahead. And somebody presses LIVE as soon as PiPlay has written the place, or just as an ad ends |
 | `offline-app` | Pages that do not stop their video, start it again, go on giving it another name, or have no player |
 | `offline-popout` | The scenario `popout`, with Space as well |
 

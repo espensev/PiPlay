@@ -43,7 +43,8 @@ internal static partial class Program
           #movie_player { position: absolute; left: 0; top: 0; width: 640px; height: 400px; background: #223; color: #fff } video { width: 640px; height: 250px; display: block }
           .ytp-progress-bar-container { position: absolute; left: 0; top: 260px; width: 600px; height: 20px; background: #456 } .ytp-progress-bar { height: 20px }
           #cover { position: absolute; left: 0; top: 250px; width: 640px; height: 36px }
-          .ytp-next-button { position: absolute; left: 0; top: 290px } .ytp-fullscreen-button { position: absolute; left: 60px; top: 290px } .ytp-live-badge { position: absolute; left: 440px; top: 290px } .ytp-volume-panel { position: absolute; left: 0; top: 330px; width: 80px; height: 20px; background: #654 }
+          .ytp-next-button { position: absolute; left: 0; top: 290px } .ytp-fullscreen-button { position: absolute; left: 60px; top: 290px } .ytp-live-badge { position: absolute; left: 440px; top: 290px }
+          .ytp-play-button { position: absolute; left: 500px; top: 290px } .ytp-skip-ad-button { position: absolute; left: 560px; top: 290px } .ytp-volume-panel { position: absolute; left: 0; top: 330px; width: 80px; height: 20px; background: #654 }
           .ytp-settings-menu { position: absolute; left: 120px; top: 285px; width: 300px; background: #333 } .ytp-menuitem { height: 22px } .ytp-speedslider { width: 260px }
           #related { position: absolute; left: 700px; top: 80px } #transcript, #chapter { position: absolute; left: 0; top: 420px; width: 200px; height: 20px } #chapter { left: 300px } #more { height: 3000px }
         </style>
@@ -52,7 +53,7 @@ internal static partial class Program
           <video class="html5-main-video"></video>
           <div class="ytp-progress-bar-container"><div class="ytp-progress-bar" role="slider" tabindex="0"></div></div>
           <div id="cover" hidden></div>
-          <button class="ytp-next-button">Next</button><button class="ytp-fullscreen-button">Full</button><button class="ytp-live-badge" hidden>LIVE</button>
+          <button class="ytp-next-button">Next</button><button class="ytp-fullscreen-button">Full</button><button class="ytp-live-badge" hidden>LIVE</button><button class="ytp-play-button">Play</button><button class="ytp-skip-ad-button" hidden>Skip</button>
           <div class="ytp-volume-panel" role="slider" tabindex="0">volume</div>
           <div class="ytp-popup ytp-settings-menu">
             <div class="ytp-menuitem" role="menuitemradio" tabindex="0" data-speed="1">Normal</div><div class="ytp-menuitem" role="menuitemradio" tabindex="0" data-speed="2">2</div>
@@ -74,13 +75,13 @@ internal static partial class Program
         const el = () => T.get.call(V), played = () => V.played.length > 0, play = () => proto.play.call(V).catch(() => { }), pause = () => proto.pause.call(V);
 
         // --- PiPlay. The page itself uses the setters above, so whoever comes here is PiPlay. A test can act right after its look or its write.
-        const sim = window.sim = { round: ROUND, writes: [], adPauses: 0, onLook: null, onWrite: null, buffer: plan.buffer, deaf: plan.deaf, name: plan.name };
+        const sim = window.sim = { round: ROUND, writes: [], adPauses: 0, onLook: null, onWrite: null, buffer: plan.buffer, deaf: plan.deaf, stubborn: plan.stubborn, name: plan.name };
         const then = when => { const act = sim[when]; if (act) { sim[when] = null; Promise.resolve().then(act); } };
         const writes = (what, x, set) => { sim.writes.push(`${what} ${x}${ad ? ' DURING AN AD' : ''}`); set.call(V, x); if (window.__rec) window.__rec(`PiPlay sets the ${what} to ${x}`); then('onWrite'); };
         Object.defineProperty(V, 'currentTime', { get: el, set(x) { writes('time', x, T.set); } });
         Object.defineProperty(V, 'playbackRate', { get: () => R.get.call(V), set(x) { writes('speed', x, R.set); } });
         V.closest = s => { then('onLook'); return Element.prototype.closest.call(V, s); };   // only PiPlay asks the video for its player
-        V.pause = () => { if (ad) sim.adPauses++; silenced ||= performance.now(); if (performance.now() - silenced >= plan.stubborn) pause(); };
+        V.pause = () => { if (ad) sim.adPauses++; silenced ||= performance.now(); if (performance.now() - silenced >= sim.stubborn) pause(); };
 
         P.getVideoData = () => ({ video_id: sim.name || video, isLive: !!live, title: 'OFFLINE' }); P.getCurrentTime = () => told() + offset; P.getDuration = () => length + offset; P.getPlaybackRate = () => R.get.call(V);
         P.seekTo = s => seekTo(live ? Math.min(head(), s) - offset : s); P.seekToLiveHead = () => { if (live) seekTo(head() - offset); };
@@ -129,17 +130,18 @@ internal static partial class Program
           d.setUint32(24, rate, true); d.setUint32(28, rate, true); d.setUint16(32, 1, true); d.setUint16(34, 8, true); s(36, 'data'); d.setUint32(40, m, true);
           return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
         }
-        const mark = on => { for (const c of ['ad-showing', 'ad-interrupting']) P.classList.toggle(c, on); };
+        const mark = on => { for (const c of ['ad-showing', 'ad-interrupting']) P.classList.toggle(c, on); $('.ytp-skip-ad-button').hidden = !on; };
         sim.adStarts = () => { const on = !V.paused || !V.src; own = V.src ? told() : own; mark(ad = true); V.src = wav(60); if (on) play(); };
         sim.adEnds = (buffer, ahead = 0, lingers = 0) => { own += ahead; adsWord = performance.now() + lingers; if (buffer) sim.buffer = buffer; const on = !V.paused; V.removeAttribute('src'); V.load(); mark(ad = false); opens(on); };
 
         // --- Presses and keys, as YouTube's page and player take them
+        const plays = () => { if (V.paused) play(); else pause(); };
         const speed = r => { r = Math.min(2, Math.max(.25, Math.round(r * 100) / 100)); if (!ad) R.set.call(V, r); };
         function hot(e) {
           const c = e.keyCode, by = s => { if (!ad) seekTo(Math.max(0, told() + s)); return true; };
           if (c === 74) return by(-10); if (c === 76) return by(10);
           if (c === 37 || c === 39) { if (!e.ctrlKey) by(c === 37 ? -5 : 5); return true; }
-          if (c === 32 || c === 75) { if (V.paused) play(); else pause(); return true; }
+          if (c === 32 || c === 75) { plays(); return true; }
           if (c === 77) { V.muted = !V.muted; return true; } if (c === 70) return true;   // full screen, which this page only pretends
           if ((c === 190 || c === 188) && e.shiftKey) { speed(R.get.call(V) + (c === 190 ? .25 : -.25)); return true; }
           const n = c >= 48 && c <= 57 ? c - 48 : c >= 96 && c <= 105 ? c - 96 : null; if (n !== null && !e.shiftKey && !e.ctrlKey && !e.altKey) { if (!ad) seekTo(n * length / 10); return true; }
@@ -162,6 +164,7 @@ internal static partial class Program
         });
         P.addEventListener('contextmenu', e => e.preventDefault());   // YouTube has a menu of its own
         $('.ytp-next-button').addEventListener('click', () => opensAnother('OFFLINE0009', 0));
+        $('.ytp-play-button').addEventListener('click', plays); $('.ytp-skip-ad-button').addEventListener('click', () => { sim.adEnds(60); play(); });   // a skipped ad gives way to a video that plays
         $('.ytp-live-badge').hidden = !live; $('.ytp-live-badge').addEventListener('click', () => { if (!ad) P.seekToLiveHead(); });
         $('#transcript').addEventListener('click', () => { if (!ad) seekTo(900); });
         $('#chapter').href = `/watch?v=${video}&t=754s`;
