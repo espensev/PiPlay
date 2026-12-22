@@ -3,67 +3,177 @@ using PiPlay.Models;
 namespace PiPlay.Services;
 
 /// <summary>
-/// The position and speed of a returned video that its page could not take yet (spec 14): an ad was
-/// showing, when nothing may write either (docs/YouTube_Compliance.md), or the video had not started.
-/// They are set once, as soon as the video itself plays, unless someone has moved on by then.
+/// The position and speed that a returned video still has to get (spec 14). Its page may not take them yet:
+/// an ad is showing, when nothing may write either (docs/YouTube_Compliance.md), YouTube is still starting
+/// the video, or its player still holds the one before. So PiPlay looks a few times a second and writes
+/// once the page can take them. What someone does in the page meanwhile comes first, and the wait ends
+/// after <see cref="Patience"/>.
+/// <para>
+/// Time and speed go the same way, each on its own. The look after a write tells what came of it: the value
+/// is there, the page has the one from before again, which is YouTube's doing, or it has a third one, which
+/// is somebody's own.
+/// </para>
 /// </summary>
-internal sealed class LateSeek(string videoId, int? seconds, double? playbackRate)
+/// <param name="pause">The video was paused in the Popout, and this page starts it by itself.</param>
+internal sealed class LateSeek(string videoId, int? seconds, double? playbackRate, bool pause = false)
 {
+    internal static readonly TimeSpan Patience = TimeSpan.FromMinutes(10);   // longer than any ad seen
+    private const int Tries = 3;
     private const int Near = 2;   // seconds; the page tells whole ones
 
+    // What is still owed.
     private int? _seconds = seconds;
-    private (int? Place, long At) _last;
+    private double? _rate = playbackRate;
+    private bool _pause = pause;
+
+    // What was written and not looked at since. From is null if the page did not say.
+    private (double? From, double To, long At)? _sentTime;
+    private (double? From, double To)? _sentRate;
+    private int _timesTimeWasTakenBack, _timesRateWasTakenBack;
+
+    private (int? Place, double? Rate, long At) _last;
     private YouTubeTarget? _page;
+    private long? _began;
+    private int? _missedTime;
+    private double? _missedRate;
+    private bool _saidWhy;
+
+    /// <summary>Marks what this wait put into the page. Another document does not have it.</summary>
+    internal string Id { get; } = Guid.NewGuid().ToString("N");
 
     internal Func<long> Clock { private get; init; } = () => Environment.TickCount64;
 
-    /// <summary>One look at the page.</summary>
-    /// <param name="retime">Sets time and speed; answers whether the page could take them.</param>
-    /// <returns>Whether there is nothing left to do.</returns>
-    internal async Task<bool> TryFinishAsync(
-        string? address, Func<Task<PlayerState?>> read, Func<int?, double?, Task<bool>> retime)
-    {
-        if (!YouTubeUrlHelper.TryParse(address, out var page) || page.VideoId != videoId) return true;
-        if (Follow(await read()) is not { } state) return false;
+    /// <summary>What the video did not get, once PiPlay stops trying.</summary>
+    internal (int? Seconds, double? Rate)? Missed =>
+        (_missedTime, _missedRate) is (null, null) ? null : (_missedTime, _missedRate);
 
-        // After a reload YouTube itself starts the video at the right second.
-        var there = state.CurrentTime is { } now && _seconds is { } wanted && Math.Abs(now - wanted) <= Near;
-        return await retime(there ? null : _seconds, playbackRate);
+    /// <summary>One look at the page, and a write if the page can take it.</summary>
+    /// <param name="retime">Sets time and speed, unless the page is no longer the one that was looked at.</param>
+    /// <returns>Whether there is nothing left to do.</returns>
+    internal async Task<bool> TryFinishAsync(string? address, Func<Task<PlayerState?>> read,
+        Func<PlayerState, int?, double?, Task<RetimeResult>> retime, Func<Task>? pausePage = null)
+    {
+        var asked = Clock();
+        _began ??= asked;
+        if (!YouTubeUrlHelper.TryParse(address, out var page) || page.VideoId != videoId) return true;
+        if (asked - _began >= Patience.TotalMilliseconds)
+        {
+            Log.Warn("Returned video: the page could not take its position or speed in time.");
+            (_missedTime, _missedRate) = (_seconds ?? _missedTime, _rate ?? _missedRate);
+            return true;
+        }
+        // A player that does not name its video may still hold the one before (see PlayerState.Settle).
+        if (Follow(await read(), asked) is not { VideoId: not null } state) return false;
+
+        if (_pause && state is { HasPlayed: true, PlaybackRate: not null })   // the video itself, not an ad
+        {
+            _pause = false;   // once: who plays it after this wants it to play
+            if (!state.Paused && pausePage is not null) await pausePage();
+        }
+        if (_seconds is null && _rate is null && !_pause) return true;
+
+        var time = _sentTime is null ? _seconds : null;
+        var rate = _sentRate is null && !Same(state.PlaybackRate, _rate) ? _rate : null;
+        if (time is null && rate is null) return false;
+
+        asked = Clock();
+        var result = await retime(state, time, rate);
+        if (result.Refused is { } why)
+        {
+            if (!_saidWhy) Log.Info($"Returned video: its position or speed waits ({why}).");
+            _saidWhy = true;
+            return false;
+        }
+        if (result.Error is { } error) Log.Warn($"Returned video: the page did not take its position or speed ({error}).");
+        if (time is { } second) _sentTime = (result.From ?? state.CurrentTime, result.Aim ?? second, asked);
+        if (rate is { } speed) _sentRate = (result.FromRate ?? state.PlaybackRate, speed);
+        return false;   // only the next look tells whether they stayed
     }
 
     /// <summary>What a new Popout should take over: the page itself has not got there yet.</summary>
-    internal PlayerState? Correct(PlayerState? state) => Follow(state) is not { } own ? state
-        : own with { CurrentTime = _seconds ?? own.CurrentTime, PlaybackRate = playbackRate ?? own.PlaybackRate };
+    internal PlayerState? Correct(PlayerState? state) => Follow(state, Clock()) is not { } own ? state
+        : own with { CurrentTime = _seconds ?? own.CurrentTime, PlaybackRate = _rate ?? own.PlaybackRate };
 
-    /// <summary>
-    /// An ad holds the video where it stands, and playing only moves it on. Any other jump is somebody's
-    /// own choice, and then the position that waits is out of date. A page that shows no place in between
-    /// is loading anew. That moves the video too, but it is a choice only if the address names another start.
-    /// </summary>
+    /// <summary>Takes in what a look at the page tells. Every look of this wait has to come through here.</summary>
+    /// <param name="asked">When the page was asked. A busy one answers late, and has played on by then.</param>
     /// <returns>The state, or null when it is not one of this video.</returns>
-    private PlayerState? Follow(PlayerState? state)
+    private PlayerState? Follow(PlayerState? state, long asked)
     {
         var own = state is not null && state.IsOf(videoId) ? state : null;
-        var look = (Place: own?.CurrentTime, At: Clock());
-        if (look.Place - _last.Place is { } moved)
-        {
-            var playedOn = 2 * (look.At - _last.At) / 1000;   // at twice the speed, should the page answer late
-            if (moved < -Near || moved > playedOn + Near) SomeonePicked();
-        }
-        _last = look;
+        var before = _last;
+        _last = (own?.CurrentTime, own is { IsStarted: true } ? own.PlaybackRate : null, asked);
+        if (own is null) return null;
 
-        if (own is not null && YouTubeUrlHelper.TryParse(own.DocumentUrl, out var page))
+        // A page that loads anew moves the video too. That is a choice only if its address names another start.
+        if (own.NewDocument) (before, _sentTime, _sentRate) = (default, null, null);
+        var namesAnotherStart = false;
+        if (YouTubeUrlHelper.TryParse(own.DocumentUrl, out var page))
         {
-            if (_page is not null && _page.StartSeconds != page.StartSeconds) SomeonePicked();
+            namesAnotherStart = _page is not null && _page.StartSeconds != page.StartSeconds;
             _page = page;
         }
+
+        if (_seconds is { } second) FollowTime(second);
+        if (_rate is { } speed) FollowRate(speed);
+        if (own.PlayPicked) _pause = false;
         return own;
+
+        void FollowTime(int wanted)
+        {
+            if (own.TimePicked || namesAnotherStart) { PickedAnotherTime(); return; }
+            if (own.CurrentTime is not { } at) return;
+            // An ad holds the video where it stands, and playing only moves it on.
+            bool IsAt(double place, long since) =>
+                at >= place - Near && at <= place + (Clock() - since) / 1000.0 * Math.Max(2, own.PlaybackRate ?? 0) + Near;
+
+            if (_sentTime is { } sent)
+            {
+                _sentTime = null;
+                if (IsAt(sent.To, sent.At)) _seconds = null;
+                else if (sent.From is { } from && !IsAt(from, sent.At)) PickedAnotherTime();
+                else if (++_timesTimeWasTakenBack == Tries)
+                {
+                    Log.Warn($"Returned video: its position was not set (the page went back to {at} s).");
+                    (_missedTime, _seconds) = (wanted, null);
+                }
+            }
+            else if (before.Place is { } last && !IsAt(last, before.At)) PickedAnotherTime();
+            else if (Math.Abs(at - wanted) <= Near) _seconds = null;   // YouTube has started it there itself
+        }
+
+        void FollowRate(double wanted)
+        {
+            if (own.SpeedPicked) { PickedAnotherSpeed(); return; }
+            if (own.PlaybackRate is not { } now) return;   // an ad
+
+            if (_sentRate is { } sent)
+            {
+                _sentRate = null;
+                if (Same(now, wanted)) _rate = null;
+                else if (sent.From is { } from && !Same(now, from)) PickedAnotherSpeed();
+                else if (++_timesRateWasTakenBack == Tries)
+                {
+                    Log.Warn($"Returned video: its speed was not set (the page went back to {now}).");
+                    (_missedRate, _rate) = (wanted, null);
+                }
+            }
+            // YouTube sets a speed of its own as it starts a video, and none after that.
+            else if (own.IsStarted && before.Rate is { } last && !Same(now, last)) PickedAnotherSpeed();
+            else if (own.IsStarted && Same(now, wanted)) _rate = null;
+        }
     }
 
-    private void SomeonePicked()
+    private static bool Same(double? a, double? b) => a is { } x && b is { } y && Math.Abs(x - y) < 0.01;
+
+    private void PickedAnotherTime()
     {
-        if (_seconds is null) return;
         Log.Info("Returned video: another time was picked; the position no longer waits.");
-        _seconds = null;
+        (_seconds, _sentTime) = (null, null);
+    }
+
+    private void PickedAnotherSpeed()
+    {
+        Log.Info("Returned video: another speed was picked; the one from the Popout is dropped.");
+        (_rate, _sentRate) = (null, null);
     }
 }

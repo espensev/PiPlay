@@ -28,6 +28,9 @@ internal class StandIn : DispatchProxy
     protected override object? Invoke(MethodInfo? method, object?[]? arguments)
     {
         var result = _answer(method!.Name, arguments ?? []);
+        // An out parameter, such as the token of an event, must not stay null.
+        foreach (var p in method.GetParameters())
+            if (p.IsOut && p.ParameterType.GetElementType() is { IsValueType: true } type) arguments![p.Position] ??= Activator.CreateInstance(type);
         return result is null && method.ReturnType.IsValueType && method.ReturnType != typeof(void)
             ? Activator.CreateInstance(method.ReturnType) : result;
     }
