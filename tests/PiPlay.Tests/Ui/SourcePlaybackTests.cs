@@ -81,8 +81,18 @@ public class SourcePlaybackTests : IDisposable
         public void StartsLoading(string video)
         {
             _browser.NavigationStarting(Opened!);
-            PageIsNow(Opened!, $"page.load('{Opened}', '{video}', {StartIn(Opened!)})");
-            _browser.ContentLoading();
+            PageIsNow(Opened!);
+            Begins(video, StartIn(Opened!));
+        }
+
+        /// <summary>The page loads itself anew, before the last of it had loaded.</summary>
+        public void StartsLoadingAgain(string video, int at) => Begins(video, $"{at}");
+
+        private void Begins(string video, string at)
+        {
+            Page.Does($"(page.load('{Opened}', '{video}', {at}), page.hasVideo = false)");
+            _browser.ContentLoading();   // the document is still empty
+            Page.Does("page.hasVideo = true");
         }
 
         /// <summary>Everything on the page has loaded, which can be seconds after its video began to play.</summary>
@@ -197,6 +207,38 @@ public class SourcePlaybackTests : IDisposable
         Assert.False(source.Page.Paused);
         source.Expect(200, 1.5);
         Assert.Equal("false", source.Page.Does("page.media.muted"));
+    });
+
+    [Fact]
+    public void A_page_that_does_not_take_the_sound_at_once_gets_it_later() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.PopOut();
+        source.Page.Does("page.hasVideo = false");
+
+        source.BringBack(at: 200);
+        Assert.Equal("true", source.Page.Does("page.media.muted"));
+        source.Page.Does("page.hasVideo = true");
+        StaTestThread.PumpFor(150);
+
+        Assert.Equal("[0.4,false]", source.Page.Does("[page.media.volume, page.media.muted]"));
+        source.Expect(200, 1.5);
+        Assert.Equal("true", source.Page.Does("page.window.__piplayWait === undefined"));
+    });
+
+    [Fact]
+    public void A_wait_that_is_over_writes_nothing_more() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source { LoadsSlowly = true };
+        source.PopOut();
+        source.Page.Does("(page.ad(true), page.videoTime = 60)");
+        source.BringBack(at: 200);
+        source.AdEnds();
+
+        source.AfterLook = () => source.Window.NavigateTo($"{Watch(A)}&t=300s");   // and the page before is still there
+        StaTestThread.PumpFor(150);
+
+        Assert.Empty(source.Page.Writes);
     });
 
     [Fact]
@@ -681,6 +723,17 @@ public class SourcePlaybackTests : IDisposable
     });
 
     [Fact]
+    public void A_live_stream_pops_out_at_its_moment_during_an_ad_too() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.Page.Does($"(page.goesLive({StreamToElement}, 46800), page.ad(true))");
+
+        source.PopOut();
+
+        Assert.Equal($"{Watch(A)}&t={StreamToElement + 46800}s", source.Popout!.CurrentUrlForTests);
+    });
+
+    [Fact]
     public void A_live_stream_that_YouTube_takes_back_is_set_again() => StaTestThread.Invoke(() =>
     {
         var source = new Source();
@@ -709,6 +762,38 @@ public class SourcePlaybackTests : IDisposable
 
         Assert.Empty(source.Page.Writes);
         Assert.False(source.Page.Paused);
+    });
+
+    [Fact]
+    public void A_live_stream_that_an_ad_moves_on_still_goes_to_the_Popouts_moment() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.Page.Does($"page.goesLive({StreamToElement}, 46800)");
+        source.PopOut();
+        source.Page.Does("page.ad(true)");
+        source.BringBack(at: StreamToElement + 46200, rate: 1);   // ten minutes behind
+        Assert.Empty(source.Page.Writes);
+
+        source.Page.Does("(page.ad(false), page.values.currentTime = 46810)");   // by the length of the ad (seen once)
+        StaTestThread.PumpFor(150);
+
+        source.Expect(46200, 1);
+    });
+
+    [Fact]
+    public void A_live_stream_that_cannot_be_rewound_takes_no_place_either() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.Page.Does($"page.goesLive({StreamToElement}, 46800, false)");
+        source.PopOut();
+
+        // The Popout closed during an ad. Then nobody can tell that the stream cannot be rewound, and it has a place.
+        source.BringBack(at: StreamToElement + 46800 + 120);
+        StaTestThread.PumpFor(200);
+
+        Assert.Equal([$"{A} playbackRate=1.5"], source.Page.Writes);
+        Assert.False(source.Page.Paused);
+        Assert.Equal("true", source.Page.Does("page.window.__piplayWait === undefined"));   // and PiPlay has finished
     });
 
     // --- A speed can wait without a time ---

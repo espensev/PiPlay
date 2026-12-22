@@ -47,8 +47,7 @@ internal sealed class StandInPage
     public void SourceChanged() => Raise("SourceChanged", (_, _) => null);
 
     /// <summary>A new document begins. It comes after the address has changed.</summary>
-    public void ContentLoading(bool isErrorPage = false) => Raise("ContentLoading",
-        (member, _) => member switch { "get_IsErrorPage" => isErrorPage ? 1 : 0, "get_NavigationId" => _navigation, _ => null });
+    public void ContentLoading() => Raise("ContentLoading", (member, _) => member == "get_NavigationId" ? _navigation : null);
 
     public void NavigationCompleted(bool succeeded = true) => Raise("NavigationCompleted",
         (member, _) => member switch { "get_IsSuccess" => succeeded ? 1 : 0, "get_NavigationId" => _navigation, _ => null });
