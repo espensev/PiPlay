@@ -33,7 +33,8 @@ Runs the real app in the real browser, on a desktop that is never shown. It clic
 | `start` | With Auto on, PiPlay pops the last video out as it starts (review L-66) |
 | `position` | A video never gets the time of the one before it: a recommendation, **Next** and a Short in the Popout, a quick return, a quick press and Auto. A live stream has other clocks and counts by its distance to the live picture. The first pause in the Popout holds |
 | `watch` | What YouTube does by itself after a video has begun to play: no change of speed, sound or pause may come, because PiPlay takes one for somebody's pick. And ContentLoading comes before the first frame |
-| `live` | A stream goes out and comes back at the live picture: for almost three minutes, for some seconds from a page that has been open for a while, and by Auto, three times. The clocks of a stream differ by its kind: `live` takes one older than 13 hours in which viewers may go back, `live-locked` one in which they may not, `live-young` a younger one |
+| `live` | A stream goes out for some seconds and comes back at the live picture: from a page that has been open for a while, from one that has just begun, and by Auto, three times. The clocks of a stream differ by its kind: `live` takes one older than 13 hours in which viewers may go back, `live-locked` one in which they may not, `live-young` a younger one |
+| `live-long` | The Popout has a stream for almost three minutes, on two streams and from a page two minutes behind the live picture. The main window goes on where the Popout was, although its page has stood still and does not know how far the live picture has gone |
 | `live-back` | No checks, but numbers: what a time in the address does to a stream, and six ways to bring one back, side by side. Also `live-back-locked` and `live-back-young` |
 | `live-begin` | No checks, but a table: where YouTube begins a stream at its plain address, at the live picture or hours before it. In the main window with and without the recorder and with Auto, and in bare browsers without PiPlay, new and used |
 | `live-far` | No checks, but numbers: how does a page that has stood paused and hidden for almost three minutes, as PiPlay leaves it, get to the live picture of now? By itself, by the player in two ways, and by the element |
@@ -62,7 +63,7 @@ Runs the real app in the real browser, on a desktop that is never shown. It clic
 | `offline-app` | Pages that do not stop their video, start it again, go on giving it another name, or have no player |
 | `offline-popout` | The scenario `popout`, with Space as well |
 
-Most take 20 to 45 seconds; `race`, `position`, `ad` and `picked` up to 120, `begin` and `watch` 200, `view`, `fail` and `hide` two to four minutes, `live-begin` and `live-far` three to four, `live`, `live-back` and `offline` up to eight. The exit code is the number of failed checks. Pictures and `log.txt` land in `-Out`.
+Most take 20 to 45 seconds; `race`, `position`, `ad` and `picked` up to 120, `begin` and `watch` 200, `view`, `fail` and `hide` two to four minutes, `live-begin` and `live-far` three to four, `live`, `live-back` and `offline` up to eight, `live-long` ten to fourteen. The exit code is the number of failed checks. Pictures and `log.txt` land in `-Out`.
 
 A failing check prints the record that led to it: every document, the player's own video, ads, ready state, both clocks, seekable range and speed; every seek, change of speed, play and pause; every real press and key with its target; and what PiPlay still wants to write and has written. `record.txt` holds that record for the whole of every run. Every live run also ends with the ads that were over in it: how long each showed, where the video stood meanwhile and went on, and what PiPlay said then.
 
