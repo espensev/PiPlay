@@ -904,6 +904,26 @@ public class WpfRuntimeTests : IDisposable
     });
 
     [Fact]
+    public void A_message_opens_above_a_pinned_Popout_that_may_cover_its_owner() => StaTestThread.Invoke(() =>
+    {
+        var popout = new Window
+        {
+            Topmost = true, AllowsTransparency = true, WindowStyle = WindowStyle.None, Opacity = 0,
+            ShowActivated = false, ShowInTaskbar = false,
+        };
+        try
+        {
+            Assert.False(Prompt.BuildShell(owner: null, "Not saved", out _).Topmost);
+            popout.Show();
+            Assert.True(Prompt.BuildShell(owner: null, "Not saved", out _).Topmost);
+        }
+        finally
+        {
+            popout.Close();
+        }
+    });
+
+    [Fact]
     public void PlayerWindow_accent_only_update_preserves_behavior_settings() => StaTestThread.Invoke(() =>
     {
         var w = new PlayerWindow(

@@ -35,6 +35,9 @@ public partial class App : Application
     private readonly HandoffRequestLedger _handoffLedger = new();
     private readonly DispatcherFaultPolicy _dispatcherFaults = new();
     private bool _shuttingDown;
+    // The address to open once the window is there: this launch's own, or that of a second launch
+    // that arrived while the question about the settings was still open.
+    private string? _launchUrl;
 
     private static int GetCurrentSessionId()
     {
@@ -98,6 +101,7 @@ public partial class App : Application
         base.OnStartup(e);
 
         DispatcherUnhandledException += OnDispatcherUnhandledException;
+        _launchUrl = launchUrl;
         StartPipeServer();
 
         // Load once, then use the same sanitized object both for the resources parsed by the first
@@ -105,7 +109,13 @@ public partial class App : Application
         AppSettings? bootSettings = null;
         try
         {
-            bootSettings = new SettingsService().Load();
+            bootSettings = new SettingsService().LoadForStart(AskAboutUnreadableSettings);
+            if (bootSettings is null)
+            {
+                Log.Info("Not started: the settings could not be read.");
+                Shutdown(0);
+                return;
+            }
             ThemeResourceApplier.Apply(Resources, bootSettings.Theme);
         }
         catch (Exception ex)
@@ -117,9 +127,21 @@ public partial class App : Application
         MainWindow = main;
         main.Show();
 
-        if (!string.IsNullOrEmpty(launchUrl))
-            main.NavigateTo(launchUrl);
+        if (!string.IsNullOrEmpty(_launchUrl))
+            main.NavigateTo(_launchUrl);
     }
+
+    // A native box, like the other messages before the main window: the app would close with a window
+    // of its own, and the theme is in the file that cannot be read.
+    private static MessageBoxResult AskAboutUnreadableSettings() => MessageBox.Show(
+        "PiPlay can't read your settings. Another program may be using the file:\n" +
+        $"{AppPaths.SettingsFile}\n\n" +
+        "Close that program and try again, or continue without your profiles and settings.\n\n" +
+        "If you continue, the file stays as it is, and nothing you change is saved until you restart PiPlay.",
+        "PiPlay",
+        MessageBoxButton.CancelTryContinue,
+        MessageBoxImage.Warning,
+        MessageBoxResult.TryAgain);
 
     protected override void OnExit(ExitEventArgs e)
     {
@@ -241,6 +263,14 @@ public partial class App : Application
     private void OnSecondInstance(string? url)
     {
         if (MainWindow is MainWindow main)
+        {
             main.ActivateFromSecondInstance(url);
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(url)) _launchUrl = url;
+        // Only the question about the settings can be open now, perhaps behind another window.
+        using var self = Process.GetCurrentProcess();
+        WindowPlacementService.Raise(self.MainWindowHandle);
     }
 }
