@@ -57,6 +57,51 @@ public class PopoutTargetResolverTests
         Assert.Equal("PLabc", target.PlaylistId);
     }
 
+    // --- Which pages have a video to pop out ---
+
+    [Theory]
+    [InlineData("https://www.youtube.com/watch?v=AAAAAAAAAAA")]
+    [InlineData("https://www.youtube.com/watch?v=AAAAAAAAAAA&list=PLabc")]
+    [InlineData("https://m.youtube.com/watch?v=AAAAAAAAAAA")]
+    [InlineData("https://www.youtube.com/shorts/AAAAAAAAAAA")]
+    [InlineData("https://www.youtube.com/live/AAAAAAAAAAA")]
+    [InlineData("https://youtu.be/AAAAAAAAAAA")]
+    [InlineData("https://www.youtube.com/playlist?list=PLabc")]
+    // These play a video their address does not name.
+    [InlineData("https://www.youtube.com/@name/live")]
+    [InlineData("https://www.youtube.com/@name/live/?si=x")]
+    [InlineData("https://www.youtube.com/channel/UCabc/live")]
+    [InlineData("https://WWW.YouTube.com/c/name/Live")]
+    [InlineData("https://www.youtube.com/clip/UgkxAbc")]
+    public void A_page_that_plays_something_can_be_popped_out(string address) =>
+        Assert.True(PopoutTargetResolver.HasVideo(address));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("about:blank")]
+    [InlineData("lofi live")]
+    [InlineData("https://www.youtube.com/")]
+    [InlineData("https://www.youtube.com/?app=desktop")]
+    [InlineData("https://www.youtube.com/watch")]
+    [InlineData("https://www.youtube.com/watch?v=tooshort")]
+    [InlineData("https://www.youtube.com/results?search_query=live")]
+    [InlineData("https://www.youtube.com/@name")]
+    [InlineData("https://www.youtube.com/@name/videos")]
+    [InlineData("https://www.youtube.com/@live")]
+    [InlineData("https://www.youtube.com/channel/UCabc/streams")]
+    [InlineData("https://www.youtube.com/feed/subscriptions")]
+    [InlineData("https://www.youtube.com/feed/live")]
+    [InlineData("https://www.youtube.com/hashtag/live")]
+    [InlineData("https://www.youtube.com/live")]
+    [InlineData("https://www.youtube.com/clip")]
+    [InlineData("https://accounts.google.com/signin/live")]
+    [InlineData("https://example.com/@name/live")]
+    [InlineData("https://example.com/clip/UgkxAbc")]
+    [InlineData("ftp://www.youtube.com/@name/live")]
+    public void A_page_that_plays_nothing_cannot(string? address) =>
+        Assert.False(PopoutTargetResolver.HasVideo(address));
+
     // --- Playlist-only launches start the page's first playable item (spec 13.1 / 22.1) ---
 
     [Fact]

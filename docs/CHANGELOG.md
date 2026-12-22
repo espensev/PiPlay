@@ -18,6 +18,11 @@
 - The Popout title ends in an ellipsis when it is too long, and hovering the top bar shows all of it.
 - Save, Done and the other colored buttons have readable labels. The text was near-white on a light color.
 - A main button that cannot be used yet keeps a readable label instead of fading out.
+- Pop out video is off when the page has no video, and its tooltip says "Open a video first".
+- An empty address box says what it takes: "Search YouTube or paste a link". It stays empty on YouTube's home page.
+- YouTube changing the address of its page no longer overwrites what you are typing in the address box.
+- While the video plays in the Popout, the address box says so and no longer shows the address of the hidden page.
+- Opening or closing a Popout re-fits the header. At some window widths the address box was cut off until the window was resized.
 - In Settings, picking the same accent again after "Reset to theme defaults" shows it. It kept showing the default.
 - In Settings, moving Intensity after choosing a theme keeps the accent of that theme. The app showed the old accent until Done.
 - Text in the address box and in dialog fields starts one theme padding from the edge. It was two.

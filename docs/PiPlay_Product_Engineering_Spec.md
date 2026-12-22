@@ -18,6 +18,8 @@ See [architecture decisions](DECISIONS.md), [theme values](Theme_Preset_Differen
 ## 5. Visual and interaction identity
 
 - Source controls cover navigation, URL/search, the profile button and its panel, the Save as profile star, Pin, Auto, Settings, Pop out video and Show Popout.
+- The address box shows the address of the open page, in-page navigation included. On Home it is empty and says what it takes. An address that arrives while someone types there leaves the text alone. While the video plays in the Popout the box is empty and off, and says so. (`SourceAddressTests`.)
+- Pop out video is on when the address names a video or playlist, and on a channel's `/live` page or a clip, whose canonical link names the video. Elsewhere it is off and its tooltip says why. Auto and profile launches do not go through this rule. (`PopoutTargetResolver`, `PopoutTargetResolverTests`.)
 - The Popout strip offers move, the video title, Save as profile, Settings, view, Fade, Pin, Expand/Restore and Close. The title trims with an ellipsis and hovering the drag area shows all of it. To keep the title at least `200 DIP` wide, Save and Settings go first, then Fade; view, Pin, Expand and Close always stay.
 - Focused view shows the video title and Save as profile, Settings, Standard view, Pin, Expand/Restore and Close. Play, seek, volume, captions and next are YouTube's own controls.
 - Apply the dark theme to popups, menus, dropdowns, item containers and tooltips.
@@ -154,7 +156,7 @@ Failure keeps a safe URL and exposes retry behavior. (`MainWindow.xaml.cs`.)
 
 ### 15.4 Runtime failure
 
-Missing or failed WebView2 exposes install/retry recovery. (`WebViewEnvironmentService`, `RuntimeFailurePolicyTests`.) A WebView2 process failure after startup is routed to the same recovery panel with Retry, and Source commands are disabled until it recovers; only browser- and render-process exits count (the rest recover inside WebView2), and Retry rebuilds the browser after a browser-process exit or reloads after a render-process exit. Retry returns to the page the Source was on when it failed (the live core's address after a render exit, else the address bar — never a fresh core's `Source`, which is `about:blank`); a Popout reloads its page automatically once per window after a render-process exit, then leaves the crash page to the user. (`MainWindow.xaml.cs`, `BrowserFailurePolicy`, `BrowserFailurePolicyTests`, `BrowserRecoveryTests`.)
+Missing or failed WebView2 exposes install/retry recovery. (`WebViewEnvironmentService`, `RuntimeFailurePolicyTests`.) A WebView2 process failure after startup is routed to the same recovery panel with Retry, and Source commands are disabled until it recovers; only browser- and render-process exits count (the rest recover inside WebView2), and Retry rebuilds the browser after a browser-process exit or reloads after a render-process exit. Retry returns to the page the Source was on when it failed (the live core's address after a render exit, else the last address the Source reported — never the address box, nor a fresh core's `Source`, which is `about:blank`); a Popout reloads its page automatically once per window after a render-process exit, then leaves the crash page to the user. (`MainWindow.xaml.cs`, `BrowserFailurePolicy`, `BrowserFailurePolicyTests`, `BrowserRecoveryTests`.)
 
 An unhandled dispatcher exception is logged and recovered from behind at most one message box at a time; a repeat of the same fault signature (exception type plus throw site) within `10 s` of the last dialog is logged only. Out-of-memory, stack-overflow, access-violation, and SEH faults are logged, get one dialog, and are then left to terminate the process rather than marked handled. A fault raised once shutdown has started is logged without a dialog and does not block the exit. (`DispatcherFaultPolicy`, `App`, `RuntimeFailurePolicyTests`.)
 
@@ -213,7 +215,7 @@ No telemetry, analytics, crash upload, or credential collection (`PrivacyService
 ## 20. Accessibility and usability
 
 - Give icon-only controls keyboard focus and accessible names. Name Pin and Pop out video for the next action.
-- While Source commands are available, focus the URL with `Ctrl+L` (Control only, excluding `AltGr+L`) or unmodified `F6`. In `UrlBox`, `Escape` reverts unsubmitted edits and focuses the browser.
+- While Source commands are available, focus the URL with `Ctrl+L` (Control only, excluding `AltGr+L`), `Alt+D` or unmodified `F6`. In `UrlBox`, `Escape` leaves the box and shows the address of the open page again, or nothing on Home.
 - Require 3:1 for toolbar glyphs on the title tint at every intensity. Require 4.5:1 for small accent text and for accent/destructive button labels on their state fills, disabled included.
 
 ## 21. Packaging and release

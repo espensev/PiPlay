@@ -207,7 +207,7 @@
                   AutomationProperties.Name="Show Popout" />
 
           <Button x:Name="PopOutButton" Style="{StaticResource AccentButton}"
-                  Margin="4,6,6,6" Click="PopOutButton_Click" IsEnabled="False"
+                  Margin="4,6,6,6" Click="PopOutButton_Click" IsEnabled="False" ToolTipService.ShowOnDisabled="True"
                   ToolTip="Pop out the current video" AutomationProperties.Name="Pop out video">
             <StackPanel Orientation="Horizontal">
               <TextBlock x:Name="PopOutButtonIcon" Text="&#xE8A7;"

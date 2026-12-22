@@ -25,6 +25,23 @@ public static class PopoutTargetResolver
     }
 
     /// <summary>
+    /// Whether the page at this address has a video to pop out. A channel's live page and a clip play
+    /// one without naming it; <see cref="Resolve"/> finds that one through the canonical link.
+    /// </summary>
+    public static bool HasVideo(string? address)
+    {
+        if (YouTubeUrlHelper.TryParse(address, out var target)) return PopoutLaunchPolicy.IsLaunchableTarget(target);
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp)
+            || !NavigationPolicy.IsYouTubeHost(uri.Host.ToLowerInvariant()))
+            return false;
+
+        // A hashtag or a feed can be called "live" too. Those pages list videos and play none.
+        return uri.AbsolutePath.ToLowerInvariant().Split('/', StringSplitOptions.RemoveEmptyEntries)
+            is [not ("hashtag" or "feed"), .., "live"] or ["clip", _, ..];
+    }
+
+    /// <summary>
     /// Overlay the first playable item read off a playlist browse page onto a playlist-only target
     /// (spec 13.1: a playlist-only launch starts a playable item). Only the item's video id is
     /// adopted — the target keeps its own playlist id, so a page-provided link pointing into another

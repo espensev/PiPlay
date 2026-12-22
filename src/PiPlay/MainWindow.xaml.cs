@@ -31,7 +31,7 @@ internal enum SourceToolbarTier
     Compact = 1,
     /// <summary>Brand title text, channel tag and the pinned hint hidden; the icon remains.</summary>
     Narrow = 2,
-    /// <summary>Whole brand column hidden and the profile button narrows further.</summary>
+    /// <summary>Whole brand column hidden, the profile button narrows further and the stage buttons close up.</summary>
     Tight = 3,
 }
 
@@ -65,6 +65,11 @@ public partial class MainWindow : Window
     // The page Retry returns to after a WebView2 process failure (spec 15.4), or null for the last
     // saved address. Cleared as soon as an initialization consumes it.
     private string? _retrySourceUrl;
+    // The address the Source reported last. The address box is no record of it: people type there, and
+    // it stays empty on Home and while the Popout has the video.
+    private string? _sourceAddress;
+    // What the box holds when nothing in it waits to be sent. Any other text was typed there since.
+    private string _settledBoxText = string.Empty;
     private bool _placementRestored;
     // The profile that already holds the open page, which the star edits instead of saving again.
     private Profile? _savedProfile;
@@ -204,6 +209,7 @@ public partial class MainWindow : Window
         WireProfilePanel();
         RefreshProfiles();
         ApplyChannelTitle();
+        ShowAddressInBox();
         UpdatePopoutActionState();
         ApplySourceToolbarLayout(Width);
     }
@@ -377,9 +383,9 @@ public partial class MainWindow : Window
         var rebuild = BrowserFailurePolicy.RequiresBrowserRebuild(kind);
 
         // Retry returns to the page the Source was on when it failed. After a render-process exit
-        // the core is alive and still reports it; after a browser-process exit the core is dead
-        // and the address bar is the only record of it.
-        _retrySourceUrl = RetryAddress(rebuild ? UrlBox.Text : Browser.CoreWebView2?.Source);
+        // the core is alive and still reports it; after a browser-process exit the core is dead,
+        // and what it reported last is the only record.
+        _retrySourceUrl = RetryAddress(rebuild ? _sourceAddress : Browser.CoreWebView2?.Source);
 
         if (rebuild)
         {
@@ -399,8 +405,7 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// The address Retry can return to, taken from what the browser side has on record. Only a real
-    /// page counts: WebView2 reports "about:blank" for a document that is not one, and an address
-    /// bar can hold something half typed.
+    /// page counts: WebView2 reports "about:blank" for a document that is not one.
     /// </summary>
     internal static string? RetryAddress(string? candidate) =>
         candidate is not null && Uri.TryCreate(candidate, UriKind.Absolute, out var uri)
@@ -654,12 +659,29 @@ public partial class MainWindow : Window
         ShowSourceAddress(Browser.CoreWebView2.Source);
     }
 
-    // YouTube moves between pages without loading one, so the star follows the address.
+    // YouTube moves between pages without loading one, so the box, Pop out video and the star follow
+    // the address. It also does so by itself, which must not overwrite what someone is typing.
     private void ShowSourceAddress(string url)
     {
-        // Display the real URL for usability; we never *log* the query (see Log.RedactUrl).
-        UrlBox.Text = url;
+        _sourceAddress = url;
+        if (!UrlBox.IsKeyboardFocused || UrlBox.Text == _settledBoxText) ShowAddressInBox();
+        UpdatePopoutActionState();
         UpdateSourceCommandAvailability();
+    }
+
+    /// <summary>
+    /// What the address box holds while nobody types in it: the open page, for usability (we never
+    /// *log* the query, see Log.RedactUrl). Home and a document that is no page leave it empty, so the
+    /// hint shows what it takes. While the video plays in the Popout the hint says that instead.
+    /// </summary>
+    private void ShowAddressInBox()
+    {
+        var page = _sourceNavigationSuspended ? null : RetryAddress(_sourceAddress);
+        _settledBoxText = page is null || ProfilePage.KindOf(page) == ProfilePageKind.Home ? string.Empty : page;
+        UrlBox.Text = _settledBoxText;
+        TextBoxHint.SetText(UrlBox, _sourceNavigationSuspended
+            ? "Playing in the Popout"
+            : "Search YouTube or paste a link");
     }
 
     internal void SourceAddressChangedForTests(string url)
@@ -709,12 +731,13 @@ public partial class MainWindow : Window
     {
         if (e.Key == Key.Escape)
         {
-            UrlBox.Text = Browser.CoreWebView2?.Source ?? _settings.LastUrl ?? string.Empty;
+            ShowAddressInBox();
             Keyboard.ClearFocus();
             e.Handled = true;
             return;
         }
         if (e.Key != Key.Enter) return;
+        _settledBoxText = UrlBox.Text;   // sent: the page it opens may show its own address
         NavigateInternal(UrlBox.Text);
         e.Handled = true;
     }
@@ -822,6 +845,12 @@ public partial class MainWindow : Window
         // grows with it, so the header keeps its steps.
         var star = TryFindResource("DensityIconButtonSize") is double size ? size : 30;
         SourceProfileGroup.Margin = new Thickness(2, 0, Math.Max(2, star - 28), 0);
+        // An open Popout adds a button. At 760 the 36 DIP buttons of Soft Glass have room for it only
+        // without gaps.
+        var tight = tier >= SourceToolbarTier.Tight;
+        PinToggle.Margin = AutoToggle.Margin = tight ? new Thickness(0) : new Thickness(4, 0, 4, 0);
+        ShowPopoutButton.Margin = tight ? new Thickness(0) : new Thickness(2, 0, 2, 0);
+        PopOutButton.Margin = tight ? new Thickness(2, 6, 2, 6) : new Thickness(4, 6, 6, 6);
         PopOutButtonText.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         PopOutButtonIcon.Margin = compact ? new Thickness(0) : new Thickness(0, 0, 8, 0);
         if (compact)
@@ -2543,14 +2572,21 @@ public partial class MainWindow : Window
     internal void ApplyPopoutActionState(bool hasPlayer)
         => ApplyPopoutActionState(hasPlayer ? PopoutActionState.Open : PopoutActionState.Ready);
 
+    // A core rebuilt after a crash shows no page yet, whatever the last one reported.
+    private bool SourcePageHasVideo =>
+        PopoutTargetResolver.HasVideo(TryGetSourceCore()?.Source ?? _sourceAddress);
+
     private void ApplyPopoutActionState(PopoutActionState state)
     {
+        var hasVideo = state == PopoutActionState.Ready && SourcePageHasVideo;
         var label = state switch
         {
             PopoutActionState.Open => "Bring video back",
             PopoutActionState.Returning => "Returning video...",
             _ => "Pop out video",
         };
+        // The label and the Show Popout button take header width, and no resize follows.
+        var refit = PopOutButtonText.Text != label;
         PopOutButtonIcon.Text = state == PopoutActionState.Ready ? GlyphPopOut : GlyphBringBack;
         PopOutButtonText.Text = label;
         System.Windows.Automation.AutomationProperties.SetName(PopOutButton, label);
@@ -2558,13 +2594,13 @@ public partial class MainWindow : Window
         {
             PopoutActionState.Open => "Return playback to the Source Window",
             PopoutActionState.Returning => "Returning playback to the Source Window",
-            _ => "Pop out the current video",
+            _ => hasVideo ? "Pop out the current video" : "Open a video first",
         };
         PopOutButton.IsEnabled = state switch
         {
             PopoutActionState.Open => !_popoutInProgress && IsSourceWindowCurrent,
             PopoutActionState.Returning => false,
-            _ => CanStartVideoPopout,
+            _ => CanStartVideoPopout && hasVideo,
         };
 
         var playerCanActivate = state == PopoutActionState.Open && !_popoutInProgress &&
@@ -2575,6 +2611,7 @@ public partial class MainWindow : Window
         ShowPopoutButton.IsEnabled = playerCanActivate;
         PlaceholderShowPopoutButton.IsEnabled = playerCanActivate;
         PlaceholderBringBackButton.IsEnabled = playerCanActivate;
+        if (refit) RefreshToolbarTier();
     }
 
     // --- Where the Popout's pin and place come from, and go back to (spec 17) ---
@@ -2651,7 +2688,13 @@ public partial class MainWindow : Window
         // near-black letterbox panel.
         Browser.Visibility = visible ? Visibility.Hidden : Visibility.Visible;
         SourcePlaceholder.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        _sourceNavigationSuspended = visible;
+        // A launch that failed before the card came up takes it down again. That changes nothing here,
+        // and must not wipe what is being typed.
+        if (_sourceNavigationSuspended != visible)
+        {
+            _sourceNavigationSuspended = visible;
+            ShowAddressInBox();
+        }
         UpdateSourceCommandAvailability();
 
         // Optional non-blocking note (Q-6), e.g. the mix/radio fallback reason. Cleared with the

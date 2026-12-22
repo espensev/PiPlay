@@ -1135,6 +1135,7 @@ public class WpfRuntimeTests : IDisposable
         var icon = (TextBlock)w.FindName("PopOutButtonIcon")!;
         var label = (TextBlock)w.FindName("PopOutButtonText")!;
         var show = (Button)w.FindName("ShowPopoutButton")!;
+        w.SourceAddressChangedForTests("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
 
         w.ApplyPopoutActionState(hasPlayer: true);
         Assert.Equal("Bring video back", label.Text);
@@ -1390,6 +1391,55 @@ public class WpfRuntimeTests : IDisposable
         AssertHeaderFits(w, toolbar, at, label + " unpinned again");
     });
 
+    public static IEnumerable<object[]> HeaderPopoutSwitches() =>
+        from themeId in new[] { "sharp-dark", "minimal", "soft-glass" }
+        from channel in new[] { PiPlayChannel.Default, PiPlayChannel.Stable }
+        select new object[] { themeId, channel };
+
+    /// <summary>
+    /// The same gap once more: an open Popout adds the Show Popout button and a longer label, and no
+    /// resize follows. Checked where it is tightest: at the narrowest width of each tier and at the
+    /// smallest window. When the Popout closes, the header must be back on the tier it had.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(HeaderPopoutSwitches))]
+    public void Source_header_re_picks_its_tier_when_the_Popout_opens_and_closes_at_an_unchanged_width(
+        string themeId, PiPlayChannel channel) => StaTestThread.Invoke(() =>
+    {
+        var settings = new AppSettings();
+        settings.Theme.ThemeId = themeId;
+        ThemeResourceApplier.Apply(Application.Current.Resources, settings.Theme);
+        var w = new MainWindow(settings);
+        w.ApplyChannelTitleForTests(channel);
+        var toolbar = (Grid)w.FindName("SourceToolbar")!;
+
+        var edges = new Dictionary<SourceToolbarTier, double>();
+        for (var width = 760; width <= 1700 && !edges.ContainsKey(SourceToolbarTier.Full); width++)
+        {
+            w.ApplySourceToolbarLayout(width);
+            edges.TryAdd(w.ToolbarTierForTests, width);
+        }
+
+        foreach (var (tier, at) in edges)
+        {
+            w.ApplySourceToolbarLayout(at);
+            LayOutHeader(toolbar, at);
+            // Deliver the SizeChanged that layout queued now, as an open window had it long before.
+            w.Dispatcher.Invoke(static () => { }, DispatcherPriority.Background);
+            Assert.Equal(tier, w.ToolbarTierForTests);
+
+            w.ApplyPopoutActionState(hasPlayer: true);
+            w.Dispatcher.Invoke(static () => { }, DispatcherPriority.Background);
+            LayOutHeader(toolbar, at);
+            AssertHeaderFits(w, toolbar, at, $"{themeId}/{channel}/{tier} @{at} popped out");
+
+            w.ApplyPopoutActionState(hasPlayer: false);
+            w.Dispatcher.Invoke(static () => { }, DispatcherPriority.Background);
+            LayOutHeader(toolbar, at);
+            Assert.Equal(tier, w.ToolbarTierForTests);
+        }
+    });
+
     // The test window is never shown, so play the layout pass an open window runs: the whole header
     // is re-measured and arranged at the same width.
     private static void LayOutHeader(Grid toolbar, double atWidth)
@@ -1418,6 +1468,10 @@ public class WpfRuntimeTests : IDisposable
             $"{label}: the URL box ends {urlRight:0} DIP in but the profile group starts at {profilesLeft:0}, "
             + "so the address box is cut off or covered.");
         Assert.True(url.ActualWidth >= 140, $"{label}: URL box is {url.ActualWidth:0} DIP, below the 140 DIP floor.");
+        // The box keeps its size in a column that is too narrow for it, and WPF cuts off the rest.
+        var room = toolbar.ColumnDefinitions[Grid.GetColumn(url)].ActualWidth;
+        Assert.True(LayoutInformation.GetLayoutClip(url) is null,
+            $"{label}: the URL box is cut off at its right end, with {room:0.0} DIP for its column.");
 
         var close = (Button)w.FindName("CloseButton")!;
         var closeRight = close.TransformToAncestor(toolbar).Transform(new Point(close.ActualWidth, 0)).X;

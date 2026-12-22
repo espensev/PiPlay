@@ -110,37 +110,53 @@ public class BrowserRecoveryTests : IDisposable
         Assert.Equal(expected, MainWindow.RetryAddress(coreSource));
     }
 
+    // The core is dead after a browser-process exit and cannot say which page the Source was on. The
+    // address box cannot either: it is empty on Home and while the Popout has the video, and it holds
+    // whatever is being typed.
+    [Theory]
+    [InlineData("https://www.youtube.com/watch?v=dQw4w9WgXcQ", null, false)]
+    [InlineData("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "lofi play", false)]
+    [InlineData("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://www.youtube.com/@typed", false)]
+    [InlineData("https://www.youtube.com/watch?v=dQw4w9WgXcQ", null, true)]
+    [InlineData("https://www.youtube.com/", null, false)]
+    [InlineData("https://www.youtube.com/", "lofi play", false)]
+    public void Browser_process_exit_returns_to_the_page_the_Source_was_on(string page, string? typed, bool poppedOut) =>
+        StaTestThread.Invoke(() =>
+        {
+            var window = new MainWindow();
+            try
+            {
+                window.SourceAddressChangedForTests(page);
+                window.SetLastUrlForTests("https://www.youtube.com/@last-session");
+                if (typed is not null) ((TextBox)window.FindName("UrlBox")!).Text = typed;
+                if (poppedOut)
+                {
+                    window.AttachPlayerForTests(NewPlayer());
+                    window.ShowSourcePlaceholder(true);
+                }
+
+                window.HandleBrowserProcessFailedForTests(CoreWebView2ProcessFailedKind.BrowserProcessExited);
+
+                Assert.Equal(page, window.RetrySourceUrlForTests);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+
     [Fact]
-    public void Browser_process_exit_offers_the_page_in_the_address_bar_for_retry() => StaTestThread.Invoke(() =>
+    public void Browser_process_exit_without_a_real_page_has_none_to_return_to() => StaTestThread.Invoke(() =>
     {
-        // The core is dead after a browser-process exit, so the address bar is the only record of
-        // the page the Source was on. Retry must return there, not to the previous session's page.
         var window = new MainWindow();
         try
         {
-            const string page = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
-            ((TextBox)window.FindName("UrlBox")!).Text = page;
-
+            ((TextBox)window.FindName("UrlBox")!).Text = "https://www.youtube.com/@typed";   // never opened
             window.HandleBrowserProcessFailedForTests(CoreWebView2ProcessFailedKind.BrowserProcessExited);
+            Assert.Null(window.RetrySourceUrlForTests);
 
-            Assert.Equal(page, window.RetrySourceUrlForTests);
-        }
-        finally
-        {
-            window.Close();
-        }
-    });
-
-    [Fact]
-    public void Browser_process_exit_ignores_a_half_typed_address_for_retry() => StaTestThread.Invoke(() =>
-    {
-        var window = new MainWindow();
-        try
-        {
-            ((TextBox)window.FindName("UrlBox")!).Text = "lofi play";   // typed, never navigated to
-
+            window.SourceAddressChangedForTests("about:blank");
             window.HandleBrowserProcessFailedForTests(CoreWebView2ProcessFailedKind.BrowserProcessExited);
-
             Assert.Null(window.RetrySourceUrlForTests);
         }
         finally
