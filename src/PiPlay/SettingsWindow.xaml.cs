@@ -274,9 +274,9 @@ public partial class SettingsWindow : Window
 
     /// <summary>
     /// Writes a theme's adjustments into the appearance controls. A null override means "follow the
-    /// preset", so later manual changes register as overrides again. The seeding guards wrap the programmatic control updates so they cannot
-    /// re-create overrides or re-fire the preview events; the explicit preview invoke still shows
-    /// the preset's translucency before close.
+    /// preset", so later manual changes register as overrides again. The seeding guards wrap the
+    /// programmatic control updates so they cannot re-create overrides or re-fire the preview events;
+    /// the explicit preview invoke still shows the theme's translucency before close.
     /// </summary>
     private void ApplyToControls(ThemeAdjustments adjustments)
     {
