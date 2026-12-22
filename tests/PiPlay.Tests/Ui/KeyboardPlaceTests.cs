@@ -42,7 +42,8 @@ public class KeyboardPlaceTests : IDisposable
     [Fact]
     public void A_control_that_was_switched_off_gets_the_keyboard_back() => StaTestThread.Invoke(() =>
     {
-        var (window, _, second) = TwoButtons();
+        var (window, first, second) = TwoButtons();
+        first.Focus();
         second.Focus();
 
         Switch(second, on: false);
@@ -314,6 +315,13 @@ public class KeyboardPlaceTests : IDisposable
         LiveWindow.During(() =>
         {
             popout.HandleFocusedActionForTests("saveProfile");
+            popout.HandleFocusedActionForTests("saveProfile");
+            LiveWindow.Settle();
+        }, edit => Assert.Equal("Edit profile", edit.Title));
+
+        // A later click asks again.
+        LiveWindow.During(() =>
+        {
             popout.HandleFocusedActionForTests("saveProfile");
             LiveWindow.Settle();
         }, edit => Assert.Equal("Edit profile", edit.Title));
