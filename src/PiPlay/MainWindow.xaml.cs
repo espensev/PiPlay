@@ -492,7 +492,8 @@ public partial class MainWindow : Window
         if (_pendingReturnReplay is not { VideoId: { } video } state || ReferenceEquals(_awaitedReturn, state))
         {
             // A reload replaces the document and its listeners. Keep the same outstanding choices.
-            if (_lateSeek is { } waiting && waiting.Matches(core.Source)) _ = LookAsync(core, waiting);
+            if (_lateSeek is { } waiting && waiting.Matches(core.Source))
+                _ = YouTubeDomBridge.ListenOnReloadAsync(core, waiting.Id);
             return;
         }
         if (!IsCurrentSourceReturnReplayTarget(core, state)) return;
@@ -694,8 +695,9 @@ public partial class MainWindow : Window
         (string, PlayerState)? after = late is null ? null : (late.Id, current);
         if (!await YouTubeDomBridge.ApplySoundAsync(core, state.Volume, state.Muted, after) && late is not null)
             late.Sound = (state.Volume, state.Muted);
-        if (!IsPendingReturnReplayCurrent(state) || !IsCurrentSourceReturnReplayTarget(core, state)) return;
-        if (state.Paused != true) await YouTubeDomBridge.PlayAsync(core, unlessPlayed: true, after: after);
+        if (state.Paused == true || !IsPendingReturnReplayCurrent(state) || !IsCurrentSourceReturnReplayTarget(core, state)) return;
+        if (late?.Sound is null && await YouTubeDomBridge.PlayAsync(core, unlessPlayed: true, after: after)) return;
+        if (late is not null) WaitForPlay(core, late);
     }
 
     // --- The position and speed of a returned video (spec 14) ---
@@ -737,12 +739,14 @@ public partial class MainWindow : Window
             Id = id,
             Sound = sound,
         };
-        if (play == true)
-            late.Resume = seen => IsPopoutLaunchCurrent(core) && ReferenceEquals(_lateSeek, late)
-                ? YouTubeDomBridge.PlayAsync(core, after: (id, seen)) : Task.CompletedTask;
+        if (play == true) WaitForPlay(core, late);
         BeginLateSeek(late);
         await LookAsync(core, late);
     }
+
+    private void WaitForPlay(CoreWebView2 core, LateSeek late) =>
+        late.Resume = seen => IsPopoutLaunchCurrent(core) && ReferenceEquals(_lateSeek, late)
+            ? YouTubeDomBridge.PlayAsync(core, late.OpensPage, (late.Id, seen)) : Task.FromResult(true);
 
     private void BeginLateSeek(LateSeek late)
     {

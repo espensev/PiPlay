@@ -52,7 +52,7 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
     internal (double? Volume, bool? Muted)? Sound { get; set; }
 
     /// <summary>Resume the same page once, after restoring sound and trying the position.</summary>
-    internal Func<PlayerState, Task>? Resume { get; set; }
+    internal Func<PlayerState, Task<bool>>? Resume { get; set; }
 
     internal Func<long> Clock { private get; init; } = () => Environment.TickCount64;
 
@@ -84,11 +84,7 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
         if (IsDone) return true;
 
         await RetimeAsync(state, retime);
-        if (Sound is null && Resume is { } play)
-        {
-            Resume = null;
-            await play(state);
-        }
+        if (Sound is null && Resume is { } play && await play(state)) Resume = null;
         return IsDone;   // only the next look tells whether time and speed stayed
     }
 
@@ -169,6 +165,7 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
             // An ad holds the video where it stands, and playing only moves it on.
             bool IsAt(double place, long since, int near = Near) =>
                 at >= place - near && at <= place + (Clock() - since) / 1000.0 * Math.Max(2, own.PlaybackRate ?? 0) + Near;
+            bool StillAt(double previous, long since) => standing ? at == Math.Floor(previous) : IsAt(previous, since);
 
             if (_sentTime is { } sent)
             {
@@ -178,14 +175,14 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
                 var backWhereItStood = standing && sent.From is { } old && at == Math.Floor(old) && at != Math.Floor(sent.To);
                 var landed = !backWhereItStood && IsAt(sent.To, sent.At, own.IsLive ? Piece : Near);
                 if (landed && !isStep) _seconds = null;
-                else if (!landed && sent.From is { } from && !IsAt(from, sent.At)) PickedAnotherTime();
+                else if (!landed && sent.From is { } from && !StillAt(from, sent.At)) PickedAnotherTime();
                 else if (++_timesTimeFellShort == Tries)
                 {
                     Log.Warn($"Returned video: its position was not set (the page is at {at} s).");
                     (_missedTime, _seconds) = (wanted, null);
                 }
             }
-            else if (before.Place is { } last && !IsAt(last, before.At)) PickedAnotherTime();
+            else if (before.Place is { } last && !StillAt(last, before.At)) PickedAnotherTime();
             else if (OpensPage && wanted == 0 && own.PlayedFromStart)
                 _seconds = null;   // the video began there before the first look
             else if (own is { IsStarted: true, PlaybackRate: not null } && Math.Abs(at - wanted) <= tolerance)

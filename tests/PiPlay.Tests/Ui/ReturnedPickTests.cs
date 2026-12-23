@@ -241,22 +241,48 @@ public class ReturnedPickTests : IDisposable
         source.Expect(200, 1.5);
     });
 
-    [Fact]
-    public void A_page_that_does_not_take_the_sound_when_it_has_loaded_gets_it_later() => StaTestThread.Invoke(() =>
+    [Theory]
+    [InlineData(false, "0", false)]
+    [InlineData(true, "0", false)]
+    [InlineData(true, "page.key('k')", true)]
+    [InlineData(true, "page.media.played.length = 1", true)]
+    public void A_page_that_does_not_take_sound_and_play_when_it_loads_gets_them_later_unless_superseded(
+        bool unplayed, string meanwhile, bool paused) => StaTestThread.Invoke(() =>
     {
         var source = ThatLoadsB();
         source.Page.Does("page.media.muted = true");
+        if (unplayed) source.Page.Does("(page.media.paused = true, page.media.played.length = 0)");
         StaTestThread.PumpFor(150);
 
         source.AfterLook = () => source.Page.Does("page.hasVideo = false");
         source.HasLoaded();
         Assert.Equal("true", source.Page.Does("page.media.muted"));
-        source.Page.Does("page.hasVideo = true");
+        source.Page.Does($"(page.hasVideo = true, {meanwhile})");
         StaTestThread.PumpFor(150);
 
         Assert.Equal("[0.4,false]", source.Page.Does("[page.media.volume, page.media.muted]"));
+        Assert.Equal(paused, source.Page.Paused);
         Assert.Equal("true", source.Page.Does("page.window.__piplayWait === undefined"));
     });
+
+    [Theory]
+    [InlineData("0", false)]
+    [InlineData("page.key('k')", true)]
+    public void A_video_that_disappears_after_retiming_gets_play_unless_someone_picked(string meanwhile, bool paused) =>
+        StaTestThread.Invoke(() =>
+        {
+            var source = new Source();
+            source.PopOut();
+            source.AfterWrite = () => source.Page.Does("page.hasVideo = false");
+            source.BringBack(at: 200);
+            Assert.True(source.Page.Paused);
+            source.Page.Does($"(page.hasVideo = true, {meanwhile})");
+            WaitForReturn(source);
+
+            Assert.Equal(paused, source.Page.Paused);
+            source.Expect(200, 1.5);
+            Assert.Equal([$"{A} currentTime=200", $"{A} playbackRate=1.5"], source.Page.Writes);
+        });
 
     [Fact]
     public void A_video_that_somebody_keeps_from_starting_is_not_started() => StaTestThread.Invoke(() =>
@@ -341,6 +367,25 @@ public class ReturnedPickTests : IDisposable
             source.Expect(at, speed);
             Assert.Single(source.Page.Writes);
         });
+
+    [Fact]
+    public void A_reload_during_a_look_listens_before_the_next_tick() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB(at: 0, startsAt: 340);
+        source.Buffers(start: 340);
+        source.AfterLook = () =>
+        {
+            source.StartsLoadingAgain(B, at: 90);
+            source.Page.Does("page.pickSpeed(2)");
+        };
+        StaTestThread.PumpFor(100);
+        Assert.Null(source.AfterLook);
+        source.HasLoaded();
+        WaitForReturn(source);
+
+        source.Expect(0, 2);
+        Assert.Equal([$"{B} currentTime=0"], source.Page.Writes);
+    });
 
     [Fact]
     public void A_page_that_loads_itself_again_is_no_jump_whoever_looks_first() => StaTestThread.Invoke(() =>
@@ -671,6 +716,27 @@ public class ReturnedPickTests : IDisposable
     });
 
     // --- A jump that no press explains: a line of the transcript, a media key, a key for chapters ---
+
+    [Theory]
+    [InlineData(true, 61)]
+    [InlineData(false, 61)]
+    [InlineData(true, 59)]
+    [InlineData(false, 59)]
+    public void A_one_second_jump_while_paused_replaces_only_the_time(bool afterLook, int at) =>
+        StaTestThread.Invoke(() =>
+        {
+            var source = new Source(at: 60);
+            source.PopOut();
+            void Jump() => source.Page.Does($"page.values.currentTime = {at}");
+            if (afterLook) source.AfterLook = Jump; else source.AfterWrite = Jump;
+
+            source.BringBack(at: 200, paused: true);
+            WaitForReturn(source);
+
+            Assert.True(source.Page.Paused);
+            source.Expect(at, 1.5);
+            Assert.Equal(afterLook ? [$"{A} playbackRate=1.5"] : [$"{A} currentTime=200", $"{A} playbackRate=1.5"], source.Page.Writes);
+        });
 
     [Fact]
     public void A_jump_between_the_look_and_the_write_stays() => StaTestThread.Invoke(() =>
