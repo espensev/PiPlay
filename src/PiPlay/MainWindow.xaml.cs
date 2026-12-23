@@ -488,8 +488,14 @@ public partial class MainWindow : Window
     private void Core_ContentLoading(object? sender, CoreWebView2ContentLoadingEventArgs e)
     {
         _musicPlayer = _musicAliasAtLaunch = null;
-        if (_pendingReturnReplay is not { VideoId: { } video } state || ReferenceEquals(_awaitedReturn, state)
-            || TryGetSourceCore() is not { } core || !IsCurrentSourceReturnReplayTarget(core, state)) return;
+        if (TryGetSourceCore() is not { } core) return;
+        if (_pendingReturnReplay is not { VideoId: { } video } state || ReferenceEquals(_awaitedReturn, state))
+        {
+            // A reload replaces the document and its listeners. Keep the same outstanding choices.
+            if (_lateSeek is { } waiting && waiting.Matches(core.Source)) _ = LookAsync(core, waiting);
+            return;
+        }
+        if (!IsCurrentSourceReturnReplayTarget(core, state)) return;
         _awaitedReturn = state;
         // YouTube starts the video at the second that the address names. A zero is not named (BuildWatchUrl).
         var isNamed = YouTubeUrlHelper.TryParse(core.Source, out var page) && page.StartSeconds is not null;
@@ -713,25 +719,29 @@ public partial class MainWindow : Window
     }
 
     /// <param name="play">Null leaves it as it is.</param>
-    /// <param name="sound">What the page has not taken yet.</param>
+    /// <param name="sound">Volume and mute before Source suppression or as set in the Popout.</param>
     private async Task RestoreSourceAsync(CoreWebView2 core, string? videoId, int? seconds, double? playbackRate, bool? play,
-        (double? Volume, bool? Muted)? sound)
+        (double? Volume, bool? Muted) sound)
     {
-        ForgetLateSeek();
-        if (videoId is not null)
+        if (videoId is null)
         {
-            var late = new LateSeek(videoId, seconds, playbackRate, pause: play == false)
-            {
-                Id = _listening ?? Guid.NewGuid().ToString("N"),
-                Sound = sound,
-            };
-            BeginLateSeek(late);
-            await LookAsync(core, late);   // before it plays, so that nobody hears the wrong place
+            ForgetLateSeek();
+            await YouTubeDomBridge.ApplySoundAsync(core, sound.Volume, sound.Muted);
+            if (play == true && IsSourceWindowCurrent) await YouTubeDomBridge.PlayAsync(core);
+            return;
         }
 
-        if (!IsSourceWindowCurrent || (videoId is not null
-            && YouTubeUrlHelper.TryParse(core.Source, out var page) && page.VideoId is { } open && open != videoId)) return;
-        if (play == true) await YouTubeDomBridge.PlayAsync(core);
+        var id = _listening ?? Guid.NewGuid().ToString("N");
+        var late = new LateSeek(videoId, seconds, playbackRate, pause: play == false)
+        {
+            Id = id,
+            Sound = sound,
+        };
+        if (play == true)
+            late.Resume = seen => IsPopoutLaunchCurrent(core) && ReferenceEquals(_lateSeek, late)
+                ? YouTubeDomBridge.PlayAsync(core, after: (id, seen)) : Task.CompletedTask;
+        BeginLateSeek(late);
+        await LookAsync(core, late);
     }
 
     private void BeginLateSeek(LateSeek late)
@@ -3229,13 +3239,6 @@ public partial class MainWindow : Window
         var (volume, muted, rate) = ReturnPolicy.ResolveReturnSettings(
             state.Volume, state.Muted, state.PlaybackRate,
             _sourceVolumeAtPopout, _sourceMutedAtPopout, _sourcePlaybackRateAtPopout);
-        var isHeard = true;
-        if (action != ReturnAction.Navigate && core is not null)
-        {
-            isHeard = await YouTubeDomBridge.ApplySoundAsync(core, volume, muted);
-            if (!IsSourceWindowCurrent) return;
-        }
-
         switch (action)
         {
             case ReturnAction.Navigate:
@@ -3259,7 +3262,7 @@ public partial class MainWindow : Window
                 };
                 LastRestoreForTests = (state.LastKnownSeconds, play);
                 if (core is not null)
-                    await RestoreSourceAsync(core, returnedSourceVideoId, state.LastKnownSeconds, rate, play, isHeard ? null : (volume, muted));
+                    await RestoreSourceAsync(core, returnedSourceVideoId, state.LastKnownSeconds, rate, play, (volume, muted));
                 break;
         }
     }

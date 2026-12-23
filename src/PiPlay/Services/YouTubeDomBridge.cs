@@ -191,8 +191,8 @@ public static class YouTubeDomBridge
     const press = event => {
       if (!event.isTrusted) return;
       // The menu's slider sets the speed for as long as it is held, wherever the pointer is by then.
-      if (event.type === 'pointerdown') menuIsHeld = at(event, menu);
-      if (menuIsHeld || at(event, menu)) speedAt = performance.now();
+      if (event.type === 'pointerdown') menuIsHeld = at(event, menu) && !adShowing();
+      if ((menuIsHeld || at(event, menu)) && !adShowing()) speedAt = performance.now();
       if (event.type !== 'pointerdown') menuIsHeld = false;
       if (event.button !== 0 || event.type === 'pointercancel' || at(event, menu)) return;
       if (at(event, volume)) { mark.sound = true; return; }
@@ -216,19 +216,21 @@ public static class YouTubeDomBridge
       if (!event.isTrusted || document.hidden) return;   // behind the Popout nobody means this video
       const code = event.keyCode, digit = !event.shiftKey && (code >= 48 && code <= 57 || code >= 96 && code <= 105);
       const moves = code >= pageUp && code <= down, presses = code === space || code === enter;
-      if (at(event, menu)) { speedAt = performance.now(); return; }
+      if (at(event, menu)) { if (!adShowing()) speedAt = performance.now(); return; }
       if (event.ctrlKey || event.altKey || event.metaKey) return;
       if (at(event, volume) && (moves || presses)) { mark.sound = true; return; }
       if (at(event, 'input,textarea,select,[contenteditable]')) return;
       const inPlayer = at(event, {{PlayerSelector}}), onBar = at(event, bar);
-      if (event.shiftKey && (code === comma || code === period)) speedAt = performance.now();
+      if (event.shiftKey && (code === comma || code === period) && !adShowing()) speedAt = performance.now();
       else if (code === M || inPlayer && !onBar && (code === up || code === down)) mark.sound = true;
       else if (adShowing()) return;
       else if (presses && at(event, live)) mark.time = mark.play = true;   // YouTube's button plays too
       else if (code === K || code === space && !at(event, 'button,a') || presses && at(event, plays)) mark.play = true;
       else if (digit || [J, L, left, right].includes(code) || onBar && moves || inPlayer && (code === home || code === end)) mark.time = true;
     };
-    const speed = () => { if ((menuIsHeld || performance.now() - speedAt < 1000) && !adShowing()) mark.speed = true; };
+    const speed = event => {
+      if ((menuIsHeld || performance.now() - speedAt < 1000) && event.target === {{VideoSelector}} && !adShowing()) mark.speed = true;
+    };
     const listen = [['pointerdown', press], ['pointerup', press], ['pointercancel', press], ['click', press], ['keydown', key]];
     for (const [type, listener] of listen) window.addEventListener(type, listener, true);
     document.addEventListener('ratechange', speed, true);

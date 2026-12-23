@@ -464,6 +464,27 @@ public class SourcePlaybackTests : IDisposable
         Assert.Empty(source.Page.Writes);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_unrelated_stream_never_gets_the_sound_or_play_on_a_return(bool afterLook) => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.PopOut();
+        void Switch() => source.Page.Does($"(page.setVideo('{B}', 12), page.goesLive(0, 12), page.media.volume = 0.7, page.media.muted = true, page.media.paused = true)");
+        if (afterLook) source.AfterLook = Switch; else Switch();
+
+        source.BringBack(at: 200);
+        Assert.Equal("[0.7,true,true]", source.Page.Does("[page.media.volume, page.media.muted, page.media.paused]"));
+        source.Expect(12, 1);
+        Assert.Empty(source.Page.Writes);
+
+        source.Page.Does($"(page.stream = null, page.setVideo('{A}', 60), page.media.muted = true, page.media.paused = true)");
+        StaTestThread.PumpFor(150);
+        Assert.Equal("[0.4,false,false]", source.Page.Does("[page.media.volume, page.media.muted, page.media.paused]"));
+        source.Expect(200, 1.5);
+    });
+
     [Fact]
     public void The_video_before_which_the_player_still_holds_gets_neither_and_the_next_one_does() => StaTestThread.Invoke(() =>
     {
