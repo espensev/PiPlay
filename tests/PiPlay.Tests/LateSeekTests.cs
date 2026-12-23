@@ -420,6 +420,25 @@ public class LateSeekTests
     }
 
     [Theory]
+    [InlineData(1000, 8705, 2)]   // YouTube reset the position
+    [InlineData(1295, 8705, 2)]   // the first second of the piece at the old end
+    [InlineData(1300, 8705, 2)]   // the old end itself
+    [InlineData(1301, 1301, 1)]   // a paused stream cannot have played on
+    public async Task A_paused_stream_keeps_a_pick_one_second_past_the_old_end(int at, int expected, int writes)
+    {
+        var page = new Page(seconds: 8705, rate: 1.5, pause: true)
+            { Live = true, At = 1000, Paused = true, KnownEnd = 1300 };
+        Assert.False(await page.Look());
+        Assert.Equal((1300, 1.5), (page.At, page.Speed));
+        page.At = at;
+        await page.Finish();
+        Assert.Equal((expected, 1.5), (page.At, page.Speed));
+        Assert.Equal(writes, page.Asked.Count);
+        Assert.True(page.Paused);
+        Assert.Null(page.Late.Missed);
+    }
+
+    [Theory]
     [InlineData(1000)]   // YouTube took it back
     [InlineData(1296)]   // it reached the piece at the old end
     [InlineData(1301)]   // it played on

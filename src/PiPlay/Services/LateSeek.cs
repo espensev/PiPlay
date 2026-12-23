@@ -164,7 +164,8 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
             var tolerance = standing ? 0 : Near;
             // An ad holds the video where it stands, and playing only moves it on.
             bool IsAt(double place, long since, int near = Near) =>
-                at >= place - near && at <= place + (Clock() - since) / 1000.0 * Math.Max(2, own.PlaybackRate ?? 0) + Near;
+                at >= place - near && at <= (standing ? Math.Floor(place)
+                    : place + (Clock() - since) / 1000.0 * Math.Max(2, own.PlaybackRate ?? 0) + Near);
             bool StillAt(double previous, long since) => standing ? at == Math.Floor(previous) : IsAt(previous, since);
 
             if (_sentTime is { } sent)
