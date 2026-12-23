@@ -54,10 +54,11 @@
 
     <!-- Tag "Open" marks the button while its panel is showing. -->
     <Style x:Key="ProfilesButtonStyle" TargetType="Button">
+      <Setter Property="controls:PressLook.IsHeld" Value="{Binding IsPressed, RelativeSource={RelativeSource Self}}" />
       <Setter Property="Height" Value="{DynamicResource DensityIconButtonSize}" />
       <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
       <Setter Property="Background" Value="{DynamicResource SurfaceRaised}" />
-      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentShellOutline}" />
       <Setter Property="FontSize" Value="13" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -77,10 +78,12 @@
                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource TextPrimary}" />
               </Trigger>
               <Trigger Property="Tag" Value="Open">
-                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentPrimary}" />
+                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentShellMark}" />
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
-                <Setter Property="Opacity" Value="0.4" />
+                <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceRaised}" />
+                <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
+                <Setter Property="Cursor" Value="Arrow" />
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -90,8 +93,26 @@
   </Window.Resources>
 
   <Grid>
+    <Grid.Resources>
+      <!-- Fields and buttons stand on the title bar, the notice below it and the card, which the accent lightens
+           above intensity 50. There the theme's own hover fill would vanish into them. So would their own fill, on
+           its way from lighter to darker than they are, but for a line around it. -->
+      <SolidColorBrush x:Key="SurfaceRaised" Color="{DynamicResource AccentShellRaisedColor}" />
+      <SolidColorBrush x:Key="SurfaceHover" Color="{DynamicResource AccentShellHoverColor}" />
+      <Style x:Key="DarkButton" TargetType="Button" BasedOn="{StaticResource DarkButton}">
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentShellOutline}" />
+      </Style>
+      <Style x:Key="PinToggle" TargetType="ToggleButton" BasedOn="{StaticResource PinToggle}">
+        <Style.Triggers>
+          <Trigger Property="IsChecked" Value="True">
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentShellOutline}" />
+          </Trigger>
+        </Style.Triggers>
+      </Style>
+    </Grid.Resources>
     <Grid.RowDefinitions>
       <RowDefinition Height="52" />
+      <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
 
@@ -99,15 +120,15 @@
     <Grid x:Name="TitleBar" Grid.Row="0">
       <!-- Background-only opacity: Active opacity reaches the Studio Deck backdrop without
            fading its text/buttons or the WebView2 browsing surface. -->
-      <Border x:Name="MainBarBackdrop" BorderBrush="{DynamicResource BorderSubtle}"
+      <controls:SharpBorder x:Name="MainBarBackdrop" BorderBrush="{DynamicResource AccentShellEdge}"
               BorderThickness="0,0,0,1" IsHitTestVisible="False">
         <Border.Background>
           <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
             <GradientStop Color="{DynamicResource AccentShellTintColor}" Offset="0" />
-            <GradientStop Color="{DynamicResource SurfaceBaseColor}" Offset="0.80" />
+            <GradientStop Color="{DynamicResource AccentShellBaseColor}" Offset="0.80" />
           </LinearGradientBrush>
         </Border.Background>
-      </Border>
+      </controls:SharpBorder>
 
       <Grid x:Name="SourceToolbar" SizeChanged="SourceToolbar_SizeChanged">
         <Grid.ColumnDefinitions>
@@ -128,7 +149,7 @@
           <!-- Non-default channels show a small tag next to the brand (never a long header title);
                it is hit-testable so its tooltip (the full channel title) can pop over the caption area. -->
           <TextBlock x:Name="ChannelTag" FontSize="11" Margin="6,0,0,0" Visibility="Collapsed"
-                     Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"
+                     Foreground="{DynamicResource AccentShellText}" VerticalAlignment="Center"
                      WindowChrome.IsHitTestVisibleInChrome="True" />
           <TextBlock x:Name="PinnedHint" Text="• Pinned" FontSize="12" Margin="8,0,0,0"
                      Foreground="{DynamicResource AccentText}" VerticalAlignment="Center"
@@ -148,6 +169,7 @@
 
         <TextBox x:Name="UrlBox" Grid.Column="2" Style="{StaticResource DarkTextBox}"
                  MinWidth="140" Margin="6,6" VerticalAlignment="Center"
+                 BorderBrush="{DynamicResource AccentShellOutline}"
                  FontFamily="Cascadia Mono, Consolas, Segoe UI" FontSize="12.5"
                  WindowChrome.IsHitTestVisibleInChrome="True"
                  KeyDown="UrlBox_KeyDown"
@@ -167,7 +189,7 @@
               </Grid.ColumnDefinitions>
               <!-- A rectangle, not a Border, for the reason given at the Popout's rail (PlayerWindow.xaml). -->
               <Rectangle x:Name="ProfilesButtonRail" Width="4" Height="16" Margin="0,0,8,0"
-                         Fill="{DynamicResource AccentPrimary}"
+                         Fill="{DynamicResource AccentShellMark}"
                          Tag="{DynamicResource RadiusScrollbarThumb}" RadiusY="2"
                          RadiusX="{Binding Tag.TopLeft, RelativeSource={RelativeSource Self}}" />
               <TextBlock x:Name="ProfilesButtonText" Grid.Column="1" TextTrimming="CharacterEllipsis"
@@ -183,6 +205,10 @@
           <Popup x:Name="ProfilesPopup" PlacementTarget="{Binding ElementName=ProfilesButton}" Placement="Bottom"
                  VerticalOffset="2" StaysOpen="False" AllowsTransparency="True"
                  Opened="ProfilesPopup_Opened" Closed="ProfilesPopup_Closed">
+            <Popup.Resources>
+              <SolidColorBrush x:Key="SurfaceRaised" Color="{DynamicResource SurfaceRaisedColor}" />
+              <SolidColorBrush x:Key="SurfaceHover" Color="{DynamicResource SurfaceHoverColor}" />
+            </Popup.Resources>
             <controls:ProfilePanel x:Name="ProfilePanel" />
           </Popup>
         </StackPanel>
@@ -210,6 +236,7 @@
                   AutomationProperties.Name="Show Popout" />
 
           <Button x:Name="PopOutButton" Style="{StaticResource AccentButton}"
+                  MinHeight="{DynamicResource DensityControlHeight}"
                   Margin="4,6,6,6" Click="PopOutButton_Click" IsEnabled="False" ToolTipService.ShowOnDisabled="True"
                   ToolTip="Pop out the current video" AutomationProperties.Name="Pop out video">
             <StackPanel Orientation="Horizontal">
@@ -233,8 +260,9 @@
         <!-- Caption buttons opt out of the draggable caption area and keep the outer 12 DIP resize band clear. -->
         <StackPanel Grid.Column="5" Orientation="Horizontal" Margin="0,0,12,0" VerticalAlignment="Center"
                     WindowChrome.IsHitTestVisibleInChrome="True">
-          <Border Width="1" Height="16" Background="{DynamicResource BorderSubtle}" Margin="2,0,6,0"
-                  VerticalAlignment="Center" IsHitTestVisible="False" />
+          <!-- Text color thinned out, so it shows on any tint of the bar. -->
+          <Border x:Name="CaptionDivider" Width="1" Height="16" Background="{DynamicResource TextPrimary}" Opacity="0.3"
+                  Margin="2,0,6,0" VerticalAlignment="Center" IsHitTestVisible="False" />
           <Button x:Name="SettingsButton" Style="{StaticResource IconButton}" Click="SettingsButton_Click"
                   Content="&#xE713;" ToolTip="Settings" AutomationProperties.Name="Settings" />
           <Button x:Name="MinimizeButton" Style="{StaticResource IconButton}" Click="MinimizeButton_Click"
@@ -248,9 +276,25 @@
       </Grid>
     </Grid>
 
+    <!-- One line about something PiPlay did not do (spec 13.1). It has its own row, because nothing can be
+         drawn over the browser. -->
+    <controls:SharpBorder x:Name="SourceNotice" Grid.Row="1" Visibility="Collapsed"
+            Background="{DynamicResource AccentShellBase}"
+            BorderBrush="{DynamicResource AccentShellEdge}" BorderThickness="0,0,0,1">
+      <DockPanel Margin="14,0,20,0">
+        <!-- A word, not an X: it lies under the window's own. -->
+        <Button x:Name="SourceNoticeCloseButton" DockPanel.Dock="Right" Style="{StaticResource DarkButton}"
+                Height="{DynamicResource DensityControlHeight}" Margin="12,3,0,3" FontSize="12"
+                Click="SourceNoticeCloseButton_Click" Content="Dismiss" />
+        <TextBlock x:Name="SourceNoticeText" FontSize="12" Margin="0,8" VerticalAlignment="Center"
+                   TextWrapping="Wrap" Foreground="{DynamicResource TextPrimary}"
+                   AutomationProperties.LiveSetting="Polite" />
+      </DockPanel>
+    </controls:SharpBorder>
+
     <!-- Content: browser + overlays. SourceLetterbox blends into AppBackgroundWash behind the
          12 DIP resize band while SourcePlaceholder keeps the derived near-black room tint. -->
-    <Grid x:Name="SourceLetterbox" Grid.Row="1" Background="{DynamicResource AppBackgroundWash}">
+    <Grid x:Name="SourceLetterbox" Grid.Row="2" Background="{DynamicResource AppBackgroundWash}">
       <!-- Resize inset band (spec 16.3): the WebView2 child HWND swallows
            WM_NCHITTEST, so the top-level window must own the edge pixels for the resize subclass
            to see them. Left/right/bottom margin == BorderlessResizeHitTestPolicy.ResizeBorderDip
@@ -273,9 +317,9 @@
       <!-- The card in the hidden WebView's place while the video plays in the Popout (spec 13.3).
            Stretched up to its MaxWidth, so its width does not follow its words. -->
       <Border x:Name="SourcePlaceholder" Background="{DynamicResource AccentLetterbox}" Visibility="Collapsed">
-        <Border x:Name="PlaceholderCard" MaxWidth="420" Padding="32,26" VerticalAlignment="Center"
-                Background="{DynamicResource SurfaceBase}"
-                BorderBrush="{DynamicResource BorderSubtle}"
+        <controls:SharpBorder x:Name="PlaceholderCard" MaxWidth="420" Padding="32,26" VerticalAlignment="Center"
+                Background="{DynamicResource AccentShellBase}"
+                BorderBrush="{DynamicResource AccentShellEdge}"
                 BorderThickness="{DynamicResource BorderThicknessDefault}"
                 CornerRadius="{DynamicResource RadiusPanel}"
                 Effect="{DynamicResource ElevationPanel}">
@@ -316,13 +360,19 @@
                  diverge the popout captures. -->
             <TextBlock x:Name="PlaceholderNoteText" FontSize="12" Margin="0,14,0,0" MaxWidth="420"
                        TextWrapping="Wrap" TextAlignment="Center" Visibility="Collapsed"
-                       Foreground="{StaticResource AccentAmber}" HorizontalAlignment="Center" />
+                       Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" />
           </StackPanel>
-        </Border>
+        </controls:SharpBorder>
       </Border>
 
       <!-- WebView2 runtime-missing / init-failure recovery panel (spec 15.4, Q-6). -->
       <Border x:Name="RuntimeErrorPanel" Background="{DynamicResource AppBackground}" Visibility="Collapsed">
+        <Border.Resources>
+          <!-- Not tinted, so its buttons keep the theme's own fills. -->
+          <SolidColorBrush x:Key="SurfaceRaised" Color="{DynamicResource SurfaceRaisedColor}" />
+          <SolidColorBrush x:Key="SurfaceHover" Color="{DynamicResource SurfaceHoverColor}" />
+          <SolidColorBrush x:Key="AccentShellOutline" Color="Transparent" />
+        </Border.Resources>
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520">
           <TextBlock x:Name="RuntimeErrorTitle" Text="WebView2 Runtime is required" FontSize="20" FontWeight="SemiBold"
                      Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" />
@@ -331,8 +381,9 @@
                      Text="PiPlay needs the Microsoft Edge WebView2 Evergreen Runtime to display YouTube. Install it, then reopen PiPlay." />
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,18,0,0">
             <Button x:Name="DownloadRuntimeButton" Content="Get WebView2 Runtime" Style="{StaticResource AccentButton}"
-                    Click="DownloadRuntime_Click" />
+                    MinHeight="{DynamicResource DensityControlHeight}" Click="DownloadRuntime_Click" />
             <Button Content="Retry" Style="{StaticResource DarkButton}" Margin="10,0,0,0"
+                    MinHeight="{DynamicResource DensityControlHeight}"
                     Click="RetryRuntime_Click" />
           </StackPanel>
         </StackPanel>

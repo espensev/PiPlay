@@ -17,6 +17,7 @@ internal static class LayoutMetrics
         Guard("Settings fold", SettingsFold);
         Guard("Header widths", HeaderWidthTable);
         Guard("Profile pin", ProfilePin);
+        Guard("Display scales", ScaleProbe.Run);
     }
 
     // One failing table must not hide the others.

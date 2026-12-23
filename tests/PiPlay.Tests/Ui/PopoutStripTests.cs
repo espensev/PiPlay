@@ -238,9 +238,10 @@ public class PopoutStripTests
 
         // A page load, the other view and a Pin say nothing about profiles.
         w.CompleteNavigationForTests(w.BeginNavigationForTests(), succeeded: true);
-        Named<ToggleButton>(w, "PresentationToggle").IsChecked = true;
+        PopoutView.Press(w);
+        PopoutView.Opens(w);
         Named<ToggleButton>(w, "PinToggle").IsChecked = true;
-        Named<ToggleButton>(w, "PresentationToggle").IsChecked = false;
+        PopoutView.Press(w);
         Says(true);
 
         w.ShowPageSaved(false);
@@ -252,13 +253,17 @@ public class PopoutStripTests
     public void The_view_button_says_where_it_goes() => StaTestThread.Invoke(() =>
     {
         var w = NewPlayer();
-        var view = Named<ToggleButton>(w, "PresentationToggle");
-        Assert.Equal("Switch to Focused view", view.ToolTip);
-        Assert.Equal("Switch to Focused view", System.Windows.Automation.AutomationProperties.GetName(view));
+        var view = Named<AskingToggle>(w, "PresentationToggle");
+        void Says(string label, bool pressed) => Assert.Equal((label, label, pressed),
+            (view.ToolTip, System.Windows.Automation.AutomationProperties.GetName(view), view.IsChecked));
+        Says("Switch to Focused view", false);
 
-        view.IsChecked = true;
-        Assert.Equal("Switch to Standard view", view.ToolTip);
-        Assert.Equal("Switch to Standard view", System.Windows.Automation.AutomationProperties.GetName(view));
+        PopoutView.Press(w);
+        Says("Switch to Focused view", false);   // YouTube's page has not answered yet
+        PopoutView.Opens(w);
+        Says("Switch to Standard view", true);
+        PopoutView.Press(w);
+        Says("Switch to Focused view", false);
         w.Close();
     });
 
@@ -273,15 +278,17 @@ public class PopoutStripTests
 
         // Bar buttons.
         Named<ToggleButton>(w, "PinToggle").IsChecked = true;
-        Named<ToggleButton>(w, "PresentationToggle").IsChecked = true;
+        PopoutView.Press(w);
+        PopoutView.Opens(w);
         // Overlay request.
         w.HandleFocusedActionForTests(PlayerFirstSurfaceProtocol.ActionPinToggle);
         // Retarget, changing both, is one change.
         w.RetargetInPlace(target, topmost: true, bounds: null, PopoutPresentation.Standard);
         // Retarget that changes neither stays quiet.
         w.RetargetInPlace(target, topmost: true, bounds: null, PopoutPresentation.Standard);
-        // Retarget that changes only the view, then only the Pin.
+        // Retarget that changes only the view, then only the Pin. The page opens the Focused view.
         w.RetargetInPlace(target, topmost: true, bounds: null, PopoutPresentation.Focused);
+        PopoutView.Opens(w);
         w.RetargetInPlace(target, topmost: false, bounds: null, PopoutPresentation.Focused);
 
         Assert.Equal(

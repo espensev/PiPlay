@@ -11,24 +11,18 @@ namespace PiPlay.Tests;
 public class AccentColorPickerTests
 {
     [Fact]
-    public void AccentColorPicker_accepts_valid_rgb_colors_and_defaults_invalid() => StaTestThread.Invoke(() =>
+    public void AccentColorPicker_holds_a_color_whatever_it_is_given() => StaTestThread.Invoke(() =>
     {
         var picker = new AccentColorPicker { SelectedColor = "#38D996" };
         Assert.Equal("#38D996", picker.SelectedColor);
-        Assert.True(picker.IsSelectedReadable);
 
-        picker.SelectedColor = "#787878";
-        Assert.True(picker.IsSelectedReadable);
-        picker.UseNearestReadable();
-
-        Assert.True(picker.IsSelectedReadable);
+        picker.SelectedColor = "787878";
         Assert.Equal("#787878", picker.SelectedColor);
 
         picker.SelectedColor = "not-a-color";
-        Assert.False(picker.IsSelectedReadable);
-        picker.UseNearestReadable();
-        // Review L-19/B6: recovery restores the last VALID color, not the global default.
         Assert.Equal("#787878", picker.SelectedColor);
+        picker.SelectedColor = "#38D996";
+        Assert.Equal("#38D996", picker.SelectedColor);
     });
 
     [Fact]
@@ -74,20 +68,6 @@ public class AccentColorPickerTests
     });
 
     [Fact]
-    public void AccentColorPicker_invalid_rgb_makes_profile_accent_unsaveable() => StaTestThread.Invoke(() =>
-    {
-        var picker = new AccentColorPicker { SelectedColor = "#A78BFA" };
-        bool? readable = null;
-        picker.ReadabilityChanged += value => readable = value;
-
-        ((TextBox)picker.FindName("RInput")!).Text = "999";
-
-        Assert.False(picker.IsSelectedReadable);
-        Assert.False(readable);
-        Assert.Equal("#A78BFA", picker.SelectedColor);
-    });
-
-    [Fact]
     public void AccentColorPicker_presets_match_the_catalog() => StaTestThread.Invoke(() =>
     {
         var picker = new AccentColorPicker();
@@ -102,8 +82,8 @@ public class AccentColorPickerTests
 
         picker.SelectedColor = "#123456";
         Assert.Equal("#123456", Assert.Single(row.VisibleSwatchesForTests, s => s.IsChecked == true).Tag);
-        ((TextBox)picker.FindName("HexInput")!).Text = "#12";
-        Assert.DoesNotContain(row.VisibleSwatchesForTests, s => s.IsChecked == true);
+        ((TextBox)picker.FindName("HexInput")!).Text = "#12";   // not finished: the color is still the last one
+        Assert.Equal("#123456", Assert.Single(row.VisibleSwatchesForTests, s => s.IsChecked == true).Tag);
 
         picker.ShowsSwatches = false;
         Assert.Equal(Visibility.Collapsed, row.Visibility);
@@ -125,11 +105,22 @@ public class AccentColorPickerTests
     });
 
     [Fact]
+    public void A_drag_that_does_not_belong_to_the_disc_leaves_the_color_alone() => StaTestThread.Invoke(() =>
+    {
+        var picker = new AccentColorPicker { SelectedColor = "#38D996" };
+        using var source = UiInput.Hidden(picker);
+        var disc = (HueDisc)picker.FindName("HueSatDisc");
+        Assert.True(disc.ActualWidth > 0);
+        picker.MoveOnDisc(MouseButtonState.Pressed, new Point(0, 0));
+        Assert.Equal("#38D996", picker.SelectedColor);
+    });
+
+    [Fact]
     public void AccentColorPicker_hue_wheel_releases_mouse_capture_on_mouse_up_and_unloaded() =>
         StaTestThread.Invoke(() =>
         {
             var picker = new AccentColorPicker();
-            var disc = (Image)picker.FindName("HueSatDisc")!;
+            var disc = (HueDisc)picker.FindName("HueSatDisc")!;
 
             disc.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
             {

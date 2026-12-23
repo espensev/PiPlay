@@ -186,19 +186,23 @@ public class ToggleStateChangeTests : IDisposable
     });
 
     [Fact]
-    public void Popout_presentation_toggle_acts_on_IsChecked_changes() => StaTestThread.Invoke(() =>
+    public void Popout_view_button_asks_and_does_not_turn_by_itself() => StaTestThread.Invoke(() =>
     {
         var w = NewPlayer();
         try
         {
             var presentation = (ToggleButton)w.FindName("PresentationToggle")!;
-            Assert.Equal(PopoutPresentation.Standard, w.PresentationForTests);
+            var turned = 0;
+            presentation.Checked += (_, _) => turned++;
+            presentation.Unchecked += (_, _) => turned++;
+            Assert.Equal(PopoutPresentation.Standard, w.AskedViewForTests);
 
-            presentation.IsChecked = true;
-            Assert.Equal(PopoutPresentation.Focused, w.PresentationForTests);
+            PopoutView.Press(w);
+            Assert.Equal((PopoutPresentation.Focused, 0), (w.AskedViewForTests, turned));
 
-            presentation.IsChecked = false;
-            Assert.Equal(PopoutPresentation.Standard, w.PresentationForTests);
+            PopoutView.Opens(w);
+            PopoutView.Press(w);
+            Assert.Equal((PopoutPresentation.Standard, 2), (w.AskedViewForTests, turned));
         }
         finally
         {
@@ -288,6 +292,7 @@ public class ToggleStateChangeTests : IDisposable
         var focused = (ToggleButton)w.FindName("FocusedViewCard")!;
         Assert.True(focused.IsChecked);
         Assert.False(w.AppearanceChanged);   // ctor seeding must not count as a change
+        Assert.True(Grid.GetColumn(standard) < Grid.GetColumn(focused));
 
         standard.IsChecked = true;
         Assert.False(w.FocusedPresentation);

@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Threading;
 using PiPlay;
 using PiPlay.Models;
 using PiPlay.Services;
@@ -100,7 +99,7 @@ public class WindowPlacementRestoreTests
             Assert.Equal(WindowStartupLocation.Manual, window.WindowStartupLocation);
 
             window.Show();
-            RunDispatcherFor(TimeSpan.FromMilliseconds(250));
+            StaTestThread.PumpFor(250);   // posted work, another program's move included
 
             var hwnd = new WindowInteropHelper(window).Handle;
             Assert.True(GetWindowRect(hwnd, out var rect));
@@ -248,20 +247,6 @@ public class WindowPlacementRestoreTests
             GC.KeepAlive(watch);
             window?.Close();
         }
-    }
-
-    // Lets posted work, another program's move included, reach the window before the test looks.
-    private static void RunDispatcherFor(TimeSpan time)
-    {
-        var frame = new DispatcherFrame();
-        var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = time };
-        timer.Tick += (_, _) =>
-        {
-            timer.Stop();
-            frame.Continue = false;
-        };
-        timer.Start();
-        Dispatcher.PushFrame(frame);
     }
 
     private static (AppSettings Settings, PlacementData Saved) SettingsWithAPlacementOnThePrimaryDisplay()

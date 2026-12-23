@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -22,8 +23,12 @@ internal static class UiInput
         return source;
     }
 
+    [DllImport("user32")] private static extern bool SetKeyboardState(byte[] keys);
+
+    /// <summary>This key alone. WPF asks Windows for Ctrl, Shift and Alt, and someone may be typing in another window.</summary>
     public static bool Press(UIElement target, Key key, PresentationSource source, bool repeat = false)
     {
+        SetKeyboardState(new byte[256]);   // for this thread only
         var args = new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
         // Only the input system can say a key is repeating.
         if (repeat)

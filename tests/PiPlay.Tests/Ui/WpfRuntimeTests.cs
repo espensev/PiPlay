@@ -11,6 +11,7 @@ using System.Windows.Shell;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Wpf;
 using PiPlay;
+using PiPlay.Controls;
 using PiPlay.Models;
 using PiPlay.Services;
 using PiPlay.Theme;
@@ -913,9 +914,9 @@ public class WpfRuntimeTests : IDisposable
         };
         try
         {
-            Assert.False(Prompt.BuildShell(owner: null, "Not saved", out _).Topmost);
+            Assert.False(Prompt.BuildShell(owner: null, "Not saved", out _, out _).Topmost);
             popout.Show();
-            Assert.True(Prompt.BuildShell(owner: null, "Not saved", out _).Topmost);
+            Assert.True(Prompt.BuildShell(owner: null, "Not saved", out _, out _).Topmost);
         }
         finally
         {
@@ -1057,7 +1058,7 @@ public class WpfRuntimeTests : IDisposable
     {
         // The themed dialogs are built in code (no XAML), so the markup suite can't guard them.
         // Lock the borderless-dark invariants so they can't silently regress to a light chrome.
-        var win = Prompt.BuildShell(owner: null, title: "Test title", out var body);
+        var win = Prompt.BuildShell(owner: null, title: "Test title", out var body, out _);
         Assert.Equal(WindowStyle.None, win.WindowStyle);
         Assert.False(win.AllowsTransparency);
         Assert.False(win.UseLayoutRounding);   // the "rounding = 0" guard also covers code-built dialogs
@@ -1066,11 +1067,11 @@ public class WpfRuntimeTests : IDisposable
         Assert.Same(Application.Current.Resources["AppBackground"], win.Background);
         Assert.NotNull(body);
 
-        // 0px inner border > dock panel > [draggable title bar with a CloseIconButton, body].
+        // 0px inner border > dock panel > [draggable title bar with a CloseIconButton, on whole pixels, body].
         var border = Assert.IsType<Border>(win.Content);
         Assert.Equal(new Thickness(0), border.BorderThickness);
         var dock = Assert.IsType<DockPanel>(border.Child);
-        var bar = Assert.IsType<Grid>(dock.Children[0]);
+        var bar = Assert.IsType<Grid>(Assert.IsType<SharpBorder>(dock.Children[0]).Child);
         var close = Assert.Single(bar.Children.OfType<Button>(),
             b => ReferenceEquals(b.Style, Application.Current.Resources["CloseIconButton"]));
 
@@ -1880,7 +1881,7 @@ public class WpfRuntimeTests : IDisposable
         {
             Assert.Equal(DwmCornerMode.Round, ThemeResourceApplier.CurrentDwmCorners);
             WindowOpacityApplier.ResetBorderSuppressionForTests();
-            var shell = Prompt.BuildShell(owner: null, "Test", out _);
+            var shell = Prompt.BuildShell(owner: null, "Test", out _, out _);
             var hwnd = new WindowInteropHelper(shell).EnsureHandle();
             Assert.Equal(DwmCornerMode.Round, WindowOpacityApplier.CornerModeForTests(hwnd));
             Assert.NotNull(WindowOpacityApplier.BorderColorSuppressedForTests(hwnd));
@@ -2169,14 +2170,12 @@ public class WpfRuntimeTests : IDisposable
             .GetAwaiter().GetResult();
 
         Assert.Equal(ReturnAction.SeekAndPlay, w.LastReturnActionForTests);
-        Assert.NotNull(w.LastSeekScriptForTests);
-        Assert.Contains("v.currentTime = 95;", w.LastSeekScriptForTests);
-        Assert.Contains("v.play()", w.LastSeekScriptForTests);
+        Assert.Equal((95, true), w.LastRestoreForTests);
         Assert.Null(w.PendingUrlForTests);               // the seek path scripts a live core instead
         Assert.Equal("AAAAAAAAAAA", w.AutoLastHandledVideoIdForTests);
         Assert.Equal(AutoPopDecision.Skip, AutoPopoutPolicy.Decide(
             autoEnabled: true,
-            isPlaying: true,
+            state: new PlayerState(95, false, 120, 1, false, 1) { VideoId = "AAAAAAAAAAA" },
             isWatchVideo: true,
             currentVideoId: "AAAAAAAAAAA",
             lastHandledVideoId: w.AutoLastHandledVideoIdForTests,
@@ -2342,7 +2341,7 @@ public class WpfRuntimeTests : IDisposable
             // a neutral element outside the strip (the window itself cannot take focus while
             // inactive in the test session).
             var root = Assert.IsAssignableFrom<Panel>(
-                Assert.IsType<System.Windows.Controls.Border>(w.Content).Child);
+                Assert.IsAssignableFrom<System.Windows.Controls.Border>(w.Content).Child);
             var outsider = new Control { Focusable = true, Width = 0, Height = 0 };
             root.Children.Add(outsider);
             Assert.Same(outsider, Keyboard.Focus(outsider));
@@ -2424,12 +2423,14 @@ public class WpfRuntimeTests : IDisposable
                 defaultHeight: 540,
                 presentation: PopoutPresentation.Focused);
 
-            Assert.Equal(PopoutPresentation.Focused, focused.PresentationForTests);
+            Assert.Equal(PopoutPresentation.Focused, focused.AskedViewForTests);
+            Assert.Equal(PopoutPresentation.Standard, focused.Presentation);
             Assert.False(focused.IsFocusedSurfaceActiveForTests);
             Assert.False(focused.IsChromeStripCollapsedForTests); // failure-safe until page overlay exists
 
             focused.ApplyFocusedSurfaceActiveForTests(true);
 
+            Assert.Equal(PopoutPresentation.Focused, focused.Presentation);
             Assert.True(focused.IsFocusedSurfaceActiveForTests);
             Assert.True(focused.IsChromeStripCollapsedForTests);
             Assert.False(focused.IsChromeStripHitTestVisibleForTests);
@@ -2442,7 +2443,7 @@ public class WpfRuntimeTests : IDisposable
             Assert.False(focused.IsFocusedSurfaceActiveForTests);
             Assert.False(focused.IsChromeStripCollapsedForTests); // every navigation restores recovery chrome
 
-            Assert.Equal(PopoutPresentation.Standard, NewPlayer().PresentationForTests);
+            Assert.Equal(PopoutPresentation.Standard, NewPlayer().AskedViewForTests);
         });
 
     [Fact]

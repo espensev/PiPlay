@@ -198,6 +198,13 @@ class FakeElement extends EventHub {
     for (const child of children) this.appendChild(child);
   }
 
+  remove() {
+    if (!this.parentNode) return;
+    this.parentNode.children = this.parentNode.children.filter(child => child !== this);
+    this.parentNode = null;
+    this.disconnect();
+  }
+
   contains(candidate) {
     if (candidate === this) return true;
     return this.children.some(child => child.contains(candidate));
@@ -295,7 +302,10 @@ class FakeMediaElement extends FakeElement {
     super("video", { classes: ["html5-main-video"] });
     this.paused = true;
     this.duration = 120;
+    this.readyState = 4;
+    this.played = { length: 1 };
     this.writes = [];
+    this.seekable = { length: 1, start: () => 0, end: () => this.duration };
     this.playCount = 0;
     this.pauseCount = 0;
     for (const [name, initial] of Object.entries({ muted: false, volume: 1, playbackRate: 1, currentTime: 12 })) {
@@ -303,6 +313,7 @@ class FakeMediaElement extends FakeElement {
       Object.defineProperty(this, name, {
         get: () => value,
         set: next => { this.writes.push(name); value = next; },
+        configurable: true,
       });
     }
   }
@@ -446,6 +457,7 @@ function createEnvironment(options = {}) {
   const messages = [];
   let timerId = 0;
   const timers = new Map();
+  const time = { now: 1000 };
 
   window.top = options.topLevel === false ? {} : window;
   window.document = document;
@@ -472,6 +484,7 @@ function createEnvironment(options = {}) {
     return id;
   };
   window.clearInterval = id => timers.delete(id);
+  window.dispatchEvent = event => window.emit(event.type, event);
 
   const observers = [];
   const sandbox = {
@@ -480,11 +493,13 @@ function createEnvironment(options = {}) {
     location: window.location,
     Node: { ELEMENT_NODE: 1 },
     MutationObserver: observerClass(observers),
-    performance: { now: () => 1000 },
+    Event: class { constructor(type) { this.type = type; } },
+    performance: { now: () => time.now },
+    URL,
     console,
   };
   const context = vm.createContext(sandbox);
-  return { context, window, document, messages, timers, observers };
+  return { context, window, document, messages, timers, observers, time };
 }
 
 function execute(environment, script) {
@@ -540,6 +555,11 @@ function authorizeFocused(environment) {
     "Focused document authorization script must return true");
   equal(execute(environment, input.focusedStateRequestScript), true,
     "Focused state request script must return true");
+}
+
+// What the window sends for the Standard view, and after a Focused view that did not open.
+function withdrawFocused(environment) {
+  equal(execute(environment, input.focusedWithdrawScript), true, "the withdrawal must say that the page is free of it");
 }
 
 scenario("passive drag preserves clicks until one trusted threshold crossing", () => {
@@ -625,7 +645,7 @@ scenario("passive drag rejects synthetic, touch, non-primary, child-frame, and n
   const child = createEnvironment({ topLevel: false });
   execute(child, input.passiveScript);
   equal(child.window.listenerCount("pointerdown"), 0, "child frame must not install drag listeners");
-  equal(child.window.__piplaySurfaceDragInstalled, undefined, "child frame must not mark drag installed");
+  equal(child.window.__piplaySurfaceDrag, undefined, "child frame must not get the drag handle");
 });
 
 scenario("passive drag excludes every declared interactive YouTube and PiPlay surface", () => {
@@ -825,7 +845,7 @@ scenario("Focused overlay gives up the keyboard when it hides", () => {
   environment.document.pageFocused = true;
 
   environment.document.activeElement = close;
-  environment.window.__piplayFocusedSurface.deactivate();
+  withdrawFocused(environment);
   equal(close.blurCount, 2, "a withdrawn overlay must not keep the keyboard");
   equal(blurredWhileVisible, true, "focus is released before the overlay is hidden");
 
@@ -862,6 +882,15 @@ scenario("Hidden Focused controls take no clicks", () => {
   }
 });
 
+scenario("A very short page keeps the way out: Standard view, Pin and Close", () => {
+  const css = focusedEnvironment().document.getElementById("piplay-focused-surface-style").textContent;
+  const short = css.slice(css.indexOf("@media (max-height: 90px)"));
+  const hidden = [...short.slice(0, short.indexOf("display: none")).matchAll(/data-action="(\w+)"/g)].map(match => match[1]);
+  equal(WINDOW_ACTIONS.filter(action => !hidden.includes(action)).join(","), "togglePresentation,pinToggle,close",
+    "buttons left in a very short page");
+  equal(hidden.length, WINDOW_ACTIONS.length - 3, "every hidden button exists");
+});
+
 scenario("Focused and Popout titles follow one rule", () => {
   const environment = focusedEnvironment();
   const { title } = environment.document.focused;
@@ -871,18 +900,172 @@ scenario("Focused and Popout titles follow one rule", () => {
   }
 });
 
-scenario("Return scripts leave time and speed alone during an ad or without a player", () => {
+// The page that the look in returnScripts rests on: this address, this video, and the marks of the wait.
+function waitOn(environment, id = "AAAAAAAAAAA") {
+  environment.window.location.href = "https://www.youtube.com/watch?v=AAAAAAAAAAA";
+  if (environment.document.player) environment.document.player.getVideoData = () => ({ video_id: id });
+  return execute(environment, input.waitingLookScript);
+}
+
+scenario("A write asks again whether the page is still the one that was looked at", () => {
+  const cases = {
+    "another video in the player": ({ document }) => { document.player.getVideoData = () => ({ video_id: "BBBBBBBBBBB" }); },
+    "a player that says nothing any more": ({ document }) => { document.player.getVideoData = undefined; },
+    "another address": ({ window }) => { window.location.href = "https://www.youtube.com/watch?v=BBBBBBBBBBB"; },
+    "another document": ({ window }) => { window.__piplayWait = undefined; },
+    "another wait": environment => execute(environment, input.waitingLookScript.replaceAll("wait-1", "wait-2")),
+    "a newer look": environment => execute(environment, input.waitingLookScript),
+    "a newer look that found no video": environment => {
+      const find = environment.document.querySelector;
+      environment.document.querySelector = () => null;
+      execute(environment, input.waitingLookScript);
+      environment.document.querySelector = find;
+    },
+  };
+  for (const [what, change] of Object.entries(cases)) {
+    const environment = createEnvironment();
+    waitOn(environment);
+    change(environment);
+    const { media } = environment.document;
+    equal(execute(environment, input.returnScripts.retime).refused, "the page has moved on", what);
+    equal(execute(environment, input.returnScripts.pause).refused, "the page has moved on", `${what}: pause`);
+    equal(`${media.currentTime} ${media.playbackRate} ${media.writes.length} ${media.pauseCount}`, "12 1 0 0", `${what}: nothing is written or paused`);
+  }
+});
+
+scenario("A write goes only onto a video that has done nothing but play since the look", () => {
+  const after = (seconds, currentTime, playbackRate = 1, script = "retime", paused = false) => {
+    const environment = createEnvironment();
+    environment.document.media.paused = paused;
+    let now = 1000;
+    environment.context.performance.now = () => now;
+    waitOn(environment);
+    const { media } = environment.document;
+    now += seconds * 1000;
+    Object.assign(media, { currentTime, playbackRate });
+    media.writes.length = 0;
+    const { refused } = execute(environment, input.returnScripts[script]);
+    equal(media.writes.length > 0, refused === undefined, `${script} after ${seconds} s at ${currentTime}: a refusal writes nothing`);
+    return refused ?? "written";
+  };
+  equal(after(0, 12, 1, "retime", true), "written", "it stands still");
+  equal(after(0.3, 12.3), "written", "it plays on");
+  equal(after(4, 20), "written", "and at twice the speed, when the page was busy");
+  equal(after(4, 20, 1, "retime", true), "the video has jumped", "a paused video cannot have played on");
+  equal(after(4, 13, 1, "retime", true), "the video has jumped", "even one second while paused");
+  equal(after(4, 13, 1, "retimeSpeedOnly", true), "written", "the speed still comes back");
+  equal(after(0, 900), "the video has jumped", "a line of the transcript");
+  equal(after(4, 900), "the video has jumped", "a jump on a busy page");
+  equal(after(0, 0), "the video has jumped", "back to the start");
+  equal(after(0.3, 900, 1, "retimeSpeedOnly"), "written", "a jump is no reason to keep the speed back");
+  equal(after(0, 12, 2), "the speed has changed", "a speed picked without a press PiPlay knows");
+  equal(after(0, 12, 2, "retimeSpeedOnly"), "the speed has changed", "the same without a time");
+});
+
+scenario("The answer to a write tells where the video stood and what went wrong", () => {
+  const answer = change => {
+    const environment = createEnvironment();
+    waitOn(environment);
+    change(environment.document.media);
+    return JSON.parse(JSON.stringify(execute(environment, input.returnScripts.retime)));
+  };
+  const taken = answer(() => {});
+  equal(`${taken.error} ${taken.from} ${taken.aim} ${taken.fromRate}`, "null 12 95 1", "taken");
+
+  const thrown = answer(media => {
+    for (const name of ["currentTime", "playbackRate"]) {
+      const value = media[name];
+      Object.defineProperty(media, name, { get: () => value, set() { throw new TypeError(`no ${name}`); } });
+    }
+  });
+  equal(thrown.error, "TypeError: no currentTime; TypeError: no playbackRate", "both errors are told");
+
+  const near = answer(media => { media.seekable = { length: 1, start: () => 0, end: () => 50 }; });
+  equal(near.aim, 50, "the nearest place that the page can play");
+});
+
+scenario("A live stream goes to the moment on the player's clock, by the distance on the element's", () => {
+  const environment = createEnvironment();
+  const { media, player } = environment.document;
+  // This page has been open two minutes longer than the other one, so its element counts 120 less for the same moment.
+  Object.assign(media, { currentTime: 46920, seekable: { length: 1, start: () => 0, end: () => 50400 } });
+  player.getCurrentTime = () => 17332214 + media.currentTime;
+  player.getProgressState = () => ({ allowSeeking: true });
+  const live = () => ({ video_id: "AAAAAAAAAAA", isLive: true });
+  waitOn(environment);
+  player.getVideoData = live;
+  execute(environment, input.waitingLookScript);
+
+  const retime = (seconds, looks = 2) => JSON.parse(JSON.stringify(execute(environment,
+    input.returnScripts.retime.replace("seconds = 95", `seconds = ${seconds}`).replace("mark.looks !== 1", `mark.looks !== ${looks}`))));
+  const asked = [];
+  player.seekTo = (...how) => asked.push(how.join(","));
+  const answer = retime(17379081);
+  equal(media.currentTime, 46867, "the same moment in this page");
+  equal(`${answer.from} ${answer.aim}`, "17379134 17379081", "and the answer counts as the player does");
+
+  equal(asked.length, 0, "without its player, as far as the element reaches");
+
+  // It stood still, so it knows the stream only up to its old end. YouTube cuts every jump there.
+  player.getProgressState = () => ({ allowSeeking: true, seekableEnd: 17379500 });
+  execute(environment, input.waitingLookScript);
+  equal(retime(17390000, 3).aim, 17379500, "no farther than the page knows");
+  equal(media.currentTime, 47286, "the old end, in this page");
+  execute(environment, input.waitingLookScript);
+  equal(retime(17390000, 4).waitForEdge, true, "there the time waits for the next piece");
+  equal(media.currentTime, 47286, "and moves nothing");
+
+  player.getProgressState = () => ({ allowSeeking: true, seekableEnd: 17400000 });
+  equal(retime(17390000, 4).aim, 17390000, "beyond the element's reach its player gets there");
+  equal(`${asked} ${media.currentTime}`, "17390000,true 47286", "and the element stays where it is");
+
+  media.played.length = 0;
+  equal(retime(17390000, 4).refused, "the video is still starting", "before it has played its clocks say nothing");
+  equal(asked.length, 1, "and nobody asks the player to move");
+
+  media.played.length = 1;
+  player.getCurrentTime = undefined;
+  execute(environment, input.waitingLookScript);
+  equal(retime(17379081, 5).refused, "the stream tells no place", "never on the element's own clock");
+  equal(media.currentTime, 47286);
+});
+
+scenario("The marks belong to one wait, and a page that had no video yet begins anew", () => {
+  const environment = createEnvironment();
+  const { window, document } = environment;
+  window.location.href = "https://www.youtube.com/watch?v=AAAAAAAAAAA";
+  const look = (id = "wait-1") => execute(environment, input.waitingLookScript.replaceAll("wait-1", id));
+  const listeners = () => ["pointerdown", "pointerup", "pointercancel", "click", "keydown"]
+    .reduce((sum, type) => sum + window.listenerCount(type), document.listenerCount("ratechange"));
+
+  equal(`${look().newDocument} ${look().newDocument}`, "true false", "the first look, and the next");
+  const find = document.querySelector;
+  document.querySelector = () => null;
+  equal(look(), null, "no video yet");
+  document.querySelector = find;
+  equal(look().newDocument, true, "what was told before says nothing about the video that has come");
+
+  const one = listeners();
+  equal(`${look("wait-2").look} ${listeners()}`, `1 ${one}`, "another wait counts from one and leaves nothing of the last");
+});
+
+scenario("Return scripts leave time, speed and playing alone during an ad, without a player and until the video has started", () => {
   const postures = [
     { name: "no ad", retime: true },
-    { name: "ad-showing", adClass: "ad-showing" },
-    { name: "ad-interrupting", adClass: "ad-interrupting" },
-    { name: "no player", includePlayer: false },
+    { name: "ad-showing", adClass: "ad-showing", refused: "an ad is showing" },
+    { name: "ad-interrupting", adClass: "ad-interrupting", refused: "an ad is showing" },
+    { name: "no player", includePlayer: false, refused: "no player" },
+    { name: "nothing loaded", media: { readyState: 0, played: { length: 0 } }, refused: "the video is still starting" },
+    { name: "YouTube's own start", media: { readyState: 1, paused: false, played: { length: 0 } }, refused: "the video is still starting" },
+    { name: "paused during YouTube's own start", media: { readyState: 1, played: { length: 0 } }, refused: "the video is still starting" },
+    { name: "a video that has just begun to play", media: { paused: false }, retime: true },
+    { name: "a video paused before it began", media: { played: { length: 0 } }, retime: true },
   ];
   const expected = {
-    seek: { retimed: "currentTime", rest: "", play: 0, pause: 0 },
-    seekAndPause: { retimed: "currentTime", rest: "", play: 0, pause: 1 },
-    seekAndPlay: { retimed: "currentTime", rest: "", play: 1, pause: 0 },
-    settings: { retimed: "playbackRate", rest: "volume,muted", play: 0, pause: 0 },
+    retime: { retimed: "currentTime,playbackRate", rest: "" },
+    retimeSpeedOnly: { retimed: "playbackRate", rest: "" },
+    pause: { retimed: "", rest: "", pauses: 1 },
+    sound: { retimed: "", rest: "volume,muted" },
   };
   equal(Object.keys(input.returnScripts).sort().join(","), Object.keys(expected).sort().join(","),
     "every return script is covered");
@@ -894,14 +1077,104 @@ scenario("Return scripts leave time and speed alone during an ad or without a pl
         environment.document.body.appendChild(environment.document.media);
         environment.document.querySelector = selector => querySelectorWithin(environment.document.documentElement, selector);
       }
-      execute(environment, input.returnScripts[name]);
       const media = environment.document.media;
+      Object.assign(media, posture.media);
+      waitOn(environment);
+      const taken = execute(environment, input.returnScripts[name]);
       const when = `${name} with ${posture.name}`;
-      equal(media.writes.filter(write => write === want.retimed).length, posture.retime ? 1 : 0, `${when}: ${want.retimed}`);
-      equal(media.writes.filter(write => write !== want.retimed).join(","), want.rest, `${when}: other writes`);
-      equal(media.playCount, want.play, `${when}: play`);
-      equal(media.pauseCount, want.pause, `${when}: pause`);
+      const retimes = write => write === "currentTime" || write === "playbackRate";
+      equal(media.writes.filter(retimes).join(","), posture.retime ? want.retimed : "", `${when}: time and speed`);
+      equal(media.writes.filter(write => !retimes(write)).join(","), want.rest, `${when}: other writes`);
+      if (name !== "sound") equal(taken.refused, posture.refused, `${when}: says why the page could not take it`);
+      equal(`${media.playCount} ${media.pauseCount}`, `0 ${posture.retime && want.pauses || 0}`, `${when}: plays and pauses`);
     }
+  }
+});
+
+scenario("The playback read tells whose position it is, and an ad's clock from the video's", () => {
+  const read = (options, player) => {
+    const environment = createEnvironment(options);
+    environment.window.location.href = "https://www.youtube.com/watch?v=BBBBBBBBBBB";
+    Object.assign(environment.document.player, player);
+    environment.document.media.currentTime = 12.9;
+    environment.document.media.playbackRate = 1.5;
+    const written = environment.document.media.writes.length;
+    // Through JSON, as WebView2 hands it over.
+    const state = JSON.parse(JSON.stringify(execute(environment, input.readStateScript)));
+    equal(environment.document.media.writes.length, written, "a read changes nothing");
+    return state;
+  };
+  const named = { getVideoData: () => ({ video_id: "AAAAAAAAAAA" }), getCurrentTime: () => 200.9 };
+
+  const plain = read({}, named);
+  equal(`${plain.documentUrl.slice(-11)} ${plain.videoId}`, "BBBBBBBBBBB AAAAAAAAAAA", "the address and the player can differ");
+  equal(`${plain.currentTime} ${plain.playbackRate}`, "12 1.5", "without an ad the element tells time and speed");
+
+  for (const adClass of ["ad-showing", "ad-interrupting"]) {
+    const ad = read({ adClass }, named);
+    equal(`${ad.currentTime} ${ad.playbackRate} ${ad.videoId}`, "200 null AAAAAAAAAAA", `${adClass}: the video's time, not the ad's`);
+    equal(`${ad.paused} ${ad.volume} ${ad.muted}`, "true 1 false", `${adClass}: the rest is the player's`);
+    for (const [what, getCurrentTime] of [
+      ["no method", undefined], ["an error", () => { throw new Error("no"); }], ["no number", () => NaN], ["nothing", () => undefined],
+    ]) {
+      equal(read({ adClass }, { ...named, getCurrentTime }).currentTime, null, `${adClass}: ${what} is an unknown time`);
+    }
+  }
+  for (const [what, getVideoData] of [
+    ["no method", undefined], ["an error", () => { throw new Error("no"); }], ["nothing", () => undefined], ["no video", () => ({})],
+  ]) {
+    const silent = read({}, { getVideoData });
+    equal(`${silent.videoId ?? null} ${silent.currentTime}`, "null 12", `${what}: the read still works`);
+    assert("videoId" in silent, "WebView2 must hand a missing name over as null, as the write compares it");
+  }
+
+  // A live stream: the element counts from the page's own start, the player from the stream's.
+  const stream = (allowSeeking, player = {}, options = {}) => read(options, {
+    getVideoData: () => ({ video_id: "AAAAAAAAAAA", isLive: true }), getCurrentTime: () => 17379081.4,
+    getProgressState: () => ({ allowSeeking }), ...player,
+  }).currentTime;
+  equal(stream(true), 17379081, "the player's clock, not the element's 12");
+  equal(stream(true, {}, { adClass: "ad-showing" }), 17379081, "during an ad too");
+  equal(stream(false), null, "a stream that cannot be rewound has no place");
+  equal(stream(false, {}, { adClass: "ad-showing" }), 17379081, "an ad cannot be rewound, which says nothing about the stream");
+  equal(stream(true, { getProgressState: undefined }), 17379081, "a player that does not say can be rewound");
+  equal(stream(true, { getCurrentTime: undefined }), null, "never the element's clock instead");
+
+  const first = {
+    getVideoData: () => ({ video_id: "AAAAAAAAAAA", isLive: true }), getCurrentTime: () => 0.2,
+    getProgressState: () => ({ allowSeeking: true, seekableEnd: 7435.8 }),
+  };
+  const beginning = read({}, first);
+  equal(beginning.currentTime, 0, "return still sees second zero");
+  equal(beginning.liveEdge, 7435, "the Popout can name the live picture in its address");
+  equal(read({}, { ...first, getCurrentTime: () => 1 }).liveEdge, null, "one second has its own place");
+  equal(read({ adClass: "ad-showing" }, first).liveEdge, null, "never read the end of an ad as live");
+  equal(read({}, { ...first, getProgressState: () => ({ allowSeeking: false, seekableEnd: 7435 }) }).liveEdge, null,
+    "never name a place for a stream that cannot be rewound");
+
+  // Just after a video was picked, wherever it is going to start.
+  const early = (readyState, currentTime, paused, played, inPlayer, isLive) => {
+    const environment = createEnvironment();
+    environment.document.player.getCurrentTime = () => inPlayer;
+    environment.document.player.getVideoData = () => ({ isLive });
+    Object.assign(environment.document.media, { readyState, currentTime, paused, played: { length: played } });
+    const state = JSON.parse(JSON.stringify(execute(environment, input.readStateScript)));
+    return `${state.currentTime} ${state.hasPlayed}`;
+  };
+  equal(early(0, 0, true, 0, 60), "null false", "nothing loaded: zero is no position");
+  equal(early(1, 0, false, 0, 60), "60 false", "YouTube is still moving it to its start, which the player knows");
+  equal(early(1, 0, false, 0, 754), "754 false", "someone picks another place meanwhile");
+  equal(early(4, 0.4, false, 1, 60), "0 true", "it plays: zero is the beginning");
+  equal(early(4, 0, true, 0, 60), "60 false", "it was paused before it played, and the element tells zero");
+  equal(early(4, 0, true, 0, 16261825, true), "16261825 false", "a live stream that has not played yet");
+});
+
+scenario("Return scripts say no when the page has no video", () => {
+  for (const [name, script] of Object.entries(input.returnScripts)) {
+    const environment = createEnvironment({ includePlayer: false });
+    environment.document.querySelector = () => null;
+    const answer = execute(environment, script);
+    equal(name === "sound" ? answer : answer.refused, name === "sound" ? false : "no video", name);
   }
 });
 
@@ -916,7 +1189,10 @@ scenario("On a Shorts page every script reaches the Short, not the hidden watch 
     const player = new FakeElement("div", { id: "shorts-player", classes: ["html5-video-player"] });
     player.appendChild(short);
     document.body.appendChild(player);
+    document.player.getVideoData = () => ({ video_id: "watch" });
+    player.getVideoData = () => ({ video_id: "short" });
     environment.window.location.href = `https://www.youtube.com${pathname}`;
+    execute(environment, input.waitingLookScript);
     return { environment, watch, short };
   };
   for (const [pathname, wanted, other] of [["/shorts/abc", "short", "watch"], ["/watch", "watch", "short"]]) {
@@ -924,13 +1200,14 @@ scenario("On a Shorts page every script reaches the Short, not the hidden watch 
     equal(execute(environment, input.suppressScript), true, `${pathname}: silenced`);
     equal(`${players[wanted].paused} ${players[wanted].muted}`, "true true", `${pathname}: the playing video stops`);
     equal(`${players[other].paused} ${players[other].muted}`, "false false", `${pathname}: the other one is left alone`);
-    equal(execute(environment, input.readStateScript).currentTime, players[wanted].currentTime, `${pathname}: position`);
+    const state = execute(environment, input.readStateScript);
+    equal(`${state.currentTime} ${state.videoId}`, `${players[wanted].currentTime} ${wanted}`, `${pathname}: position and whose it is`);
     for (const [name, script] of Object.entries(input.returnScripts)) {
       const { environment: fresh, ...both } = page(pathname);
       const untouched = both[other].writes.length;
-      const before = both[wanted].writes.length;
-      execute(fresh, script);
-      assert(both[wanted].writes.length > before, `${pathname}: ${name} reaches the video`);
+      const touches = media => media.writes.length + media.pauseCount, before = touches(both[wanted]);
+      execute(fresh, script.replace("watch?v=AAAAAAAAAAA", pathname.slice(1)).replace('"AAAAAAAAAAA"', `"${wanted}"`));
+      assert(touches(both[wanted]) > before, `${pathname}: ${name} reaches the video`);
       equal(`${both[other].writes.length} ${both[other].playCount} ${both[other].pauseCount}`, `${untouched} 0 0`,
         `${pathname}: ${name} leaves the other one alone`);
     }
@@ -955,12 +1232,12 @@ scenario("Focused title follows a late title change and never becomes markup", (
   renameDocument(environment, "YouTube");
   equal(title.textContent, "", "the bare site name is not a video title");
 
-  environment.window.__piplayFocusedSurface.deactivate();
+  withdrawFocused(environment);
   equal(environment.observers.filter(observer => observer.target === environment.document.head).length, 0,
     "a withdrawn overlay must stop watching the title");
   environment.document.title = "Third video - YouTube";
   environment.window.__piplayFocusedSurface.activate();
-  equal(title.textContent, "Third video", "reactivation reads the current title");
+  equal(environment.document.focused.title.textContent, "Third video", "reactivation reads the current title");
 });
 
 scenario("Focused surface buildRoot, configure, pause reveal, and idle-fade attention gating", () => {
@@ -973,7 +1250,7 @@ scenario("Focused surface buildRoot, configure, pause reveal, and idle-fade atte
 
   const focused = environment.document.focused;
   assert(focused && focused.root, "buildRoot() must create and attach #piplay-focused-overlay");
-  const { root, controls, title } = focused;
+  let { root, controls, title } = focused;
   assert(title && title.isConnected, "buildRoot() must attach the title");
 
   const assertPaintsIcon = (name, when) => {
@@ -1001,13 +1278,14 @@ scenario("Focused surface buildRoot, configure, pause reveal, and idle-fade atte
   assert(!style.textContent.toLowerCase().includes("object-fit: cover"),
     "Focused style must never crop with object-fit: cover");
 
-  environment.window.__piplayFocusedSurface.deactivate();
+  withdrawFocused(environment);
   assert(!environment.document.documentElement.classList.contains("piplay-focused-active"),
-    "deactivate() must withdraw Focused surface classes immediately");
+    "the withdrawal must take the Focused surface classes away immediately");
   environment.window.__piplayFocusedSurface.activate();
   assert(environment.document.documentElement.classList.contains("piplay-focused-active"),
     "activate() must restore Focused surface classes");
   authorizeFocused(environment);
+  ({ root, controls, title } = environment.document.focused);   // the withdrawal took the first ones away
 
   execute(environment, input.focusedConfigurePinnedMaxScript);
   equal(root.style.getPropertyValue("--piplay-accent"), "#FF5500", "configured accent color");
@@ -1111,10 +1389,9 @@ scenario("Focused star keeps its answer through a page load, a rebuilt overlay a
   assert(environment.document.focused.root !== first, "the overlay must have been rebuilt");
   expectStar(environment, true, "a rebuilt overlay");
 
-  const surface = environment.window.__piplayFocusedSurface;
-  surface.deactivate();
+  withdrawFocused(environment);
   execute(environment, input.focusedConfigureUnsavedScript);
-  surface.activate();
+  environment.window.__piplayFocusedSurface.activate();
   expectStar(environment, false, "back from the Standard view");
 });
 
@@ -1132,13 +1409,206 @@ scenario("Focused selector failure withdraws harmlessly and reports inactive", (
   equal(environment.timers.size, 0, "selector failure must not leave a timer running");
 });
 
+// --- What the window sends to open the Focused view and to take it away again ---
+
+function leftovers(environment) {
+  const { document } = environment;
+  return [
+    document.getElementById("piplay-focused-overlay") && "overlay",
+    document.getElementById("piplay-focused-surface-style") && "style",
+    document.documentElement.classList.contains("piplay-focused-active") && "class",
+    [...environment.timers.values()].some(timer => timer.delay > 0) && "timer",
+    environment.observers.some(observer => observer.target === document.head) && "title observer",
+    environment.document.media.listenerCount("play") > 0 && "video listener",
+  ].filter(Boolean).join(",");
+}
+
+// YouTube goes on changing its page: it navigates, and it replaces its player.
+function pageGoesOn(environment) {
+  environment.window.emit("yt-navigate-finish");
+  for (const observer of environment.observers) {
+    if (observer.target === environment.document.documentElement) observer.callback([{ target: environment.document.body }]);
+  }
+  for (const [id, timer] of [...environment.timers]) {
+    if (timer.delay === 0) { environment.timers.delete(id); timer.callback(); }
+  }
+}
+
+const states = environment => environment.messages.map(message => JSON.parse(message))
+  .filter(message => message.type === "state").map(message => message.active).join(",");
+
+scenario("One script opens the Focused surface, and one leaves nothing of it in the page", () => {
+  const environment = createEnvironment();
+  equal(leftovers(environment), "", "before");
+  equal(execute(environment, input.focusedOpenScript), true, "the page takes it");
+  equal(leftovers(environment), "overlay,style,class,timer,title observer,video listener", "open");
+  equal(states(environment), "true", "the page says so once");
+
+  withdrawFocused(environment);
+  equal(leftovers(environment), "", "withdrawn");
+  pageGoesOn(environment);
+  equal(leftovers(environment), "", "and it stays away while YouTube's page goes on");
+
+  equal(execute(environment, input.focusedOpenScript), true, "the page takes it again");
+  equal(leftovers(environment), "overlay,style,class,timer,title observer,video listener", "open again");
+  assertPlaybackUntouched(environment, "after opening twice");
+});
+
+scenario("An opening that the page gets to late is gone with the withdrawal behind it", () => {
+  // The browser runs scripts in the order they were sent, however long the page was busy.
+  const environment = createEnvironment();
+  for (const script of [input.focusedOpenScript, input.focusedWithdrawScript, input.focusedOpenScript, input.focusedWithdrawScript]) {
+    execute(environment, script);
+  }
+  equal(leftovers(environment), "", "given up twice");
+  equal(execute(environment, input.focusedShownScript), false, "a late question brings nothing back");
+  equal(leftovers(environment), "", "still nothing");
+  execute(environment, input.focusedOpenScript);
+  assert(leftovers(environment).startsWith("overlay"), "the last word holds the other way round too");
+});
+
+scenario("A page that has lost PiPlay's handle still gives the Focused surface back", () => {
+  for (const lose of [window => { window.__piplayFocusedSurface = undefined; }, window => {
+    Object.defineProperty(window, "__piplayFocusedSurface", { value: undefined, writable: false, configurable: true });
+  }]) {
+    const environment = createEnvironment();
+    execute(environment, input.focusedOpenScript);
+    lose(environment.window);
+    equal(execute(environment, input.focusedShownScript), false, "nothing to talk to counts as not shown");
+    withdrawFocused(environment);
+    equal(leftovers(environment), "", "withdrawn without the handle");
+    pageGoesOn(environment);
+    equal(leftovers(environment), "", "for good");
+  }
+});
+
+scenario("The buttons come up as things are, not as they were when the page got the script", () => {
+  const environment = createEnvironment();
+  execute(environment, input.focusedScript);   // with the page, when it was neither saved nor pinned
+  let atFirstSight = null;
+  environment.window.chrome.webview.postMessage = () => {
+    const { controls } = environment.document.focused;
+    atFirstSight = `${controls.saveProfile.title}; ${controls.pinToggle.title}; ${controls.pinToggle.getAttribute("aria-pressed")}`;
+  };
+  equal(execute(environment, input.focusedOpenSavedPinnedScript), true, "the page takes it");
+  equal(atFirstSight, "Saved. Edit this profile; Unpin popout from top; true", "the star and the Pin at first sight");
+});
+
+scenario("The second click of a double click on the bar presses none of the buttons that come up under it", () => {
+  const environment = createEnvironment();
+  const requests = () => environment.messages.map(message => JSON.parse(message))
+    .filter(message => message.type === "request").map(message => message.action).join(",");
+  const click = (name, pointerType) => {
+    const { root, controls } = environment.document.focused;
+    root.emit("click", Object.assign(actionEvent(controls[name], true), { pointerType }));
+  };
+  execute(environment, input.focusedOpenScript);
+  click("settings", "mouse");
+  equal(requests(), "", "they have just come up");
+  click("settings", "");
+  equal(requests(), "settings", "a key or a screen reader finds them first, and means them");
+  environment.time.now += 599;
+  click("pinToggle", "touch");
+  equal(requests(), "settings", "still within the double click");
+  environment.time.now += 1;
+  click("pinToggle", "mouse");
+  equal(requests(), "settings,pinToggle", "and then they work");
+
+  execute(environment, input.focusedConfigurePinnedMaxScript);
+  click("saveProfile", "mouse");
+  equal(requests(), "settings,pinToggle,saveProfile", "a change is no reason to wait again");
+  withdrawFocused(environment);
+  execute(environment, input.focusedOpenScript);
+  click("close", "mouse");
+  equal(requests(), "settings,pinToggle,saveProfile", "coming up again is");
+});
+
+scenario("The Focused check repairs an empty overlay or a missing button before confirming it", () => {
+  for (const missing of ["all", "saveProfile", "settings", "togglePresentation", "pinToggle", "fullscreenToggle", "close"]) {
+    const environment = createEnvironment();
+    execute(environment, input.focusedOpenScript);
+    const { root, controls } = environment.document.focused;
+    if (missing === "all") root.replaceChildren();
+    else controls[missing].remove();
+    equal(execute(environment, input.focusedShownScript), true, missing + ": repaired");
+    equal(Object.keys(environment.document.focused.controls).length, 6, missing + ": all buttons are back");
+    assertPlaybackUntouched(environment, missing);
+  }
+});
+
+scenario("A page refusing replacement buttons gives the bar back until it accepts them", () => {
+  const environment = createEnvironment();
+  execute(environment, input.focusedOpenScript);
+  environment.document.focused.root.replaceChildren();
+  environment.document.body.appendChild = () => { throw new Error("No replacement"); };
+  equal(execute(environment, input.focusedShownScript), false, "no buttons means no Focused view");
+  equal(states(environment), "true,false", "the page tells the window");
+  delete environment.document.body.appendChild;
+  equal(execute(environment, input.focusedShownScript), true, "the next check restores it");
+  equal(states(environment), "true,false,true", "the window hears about the repair");
+});
+
+scenario("Half a surface is none, and the next question brings up the whole", () => {
+  const refuse = () => { throw new Error("The page refuses it."); };
+  for (const part of ["head", "body"]) {   // the style, and the buttons
+    const environment = createEnvironment();
+    const { document } = environment;
+    document[part].appendChild = refuse;
+    execute(environment, input.focusedOpenScript);
+    equal(states(environment), "false", `${part}: the window hears that it is not there, and keeps its bar`);
+    assert(!document.documentElement.classList.contains("piplay-focused-active"), `${part}: YouTube's page keeps its own layout`);
+    equal(execute(environment, input.focusedShownScript), false, `${part}: still refused`);
+
+    delete document[part].appendChild;
+    equal(execute(environment, input.focusedShownScript), true, `${part}: taken now`);
+    equal(states(environment), "false,true", `${part}: and told`);
+  }
+});
+
+scenario("A page that does not take PiPlay's scripts says so and gets no listeners", () => {
+  const listening = environment => ["pointerdown", "pointermove", "keydown", "click", "yt-navigate-finish"]
+    .reduce((sum, type) => sum + environment.window.listenerCount(type) + environment.document.listenerCount(type), 0) +
+    environment.observers.length;
+  const refusals = {
+    locked: (window, name) => Object.defineProperty(window, name, { value: undefined, writable: false, configurable: true }),
+    swallowed: (window, name) => Object.defineProperty(window, name, { get: () => null, set() {}, configurable: true }),
+  };
+  for (const [how, refuse] of Object.entries(refusals)) {
+    for (const [name, script] of [["__piplaySurfaceDrag", input.passiveOpenScript], ["__piplayFocusedSurface", input.focusedOpenScript]]) {
+      const environment = createEnvironment();
+      refuse(environment.window, name);
+      let answer;
+      try { answer = execute(environment, script); } catch (_) { answer = null; }   // the browser's answer to an error
+      assert(answer !== true, `${name}, ${how}: not taken`);
+      equal(listening(environment), 0, `${name}, ${how}: listeners`);
+      equal(leftovers(environment), "", `${name}, ${how}: nothing in the page`);
+
+      delete environment.window[name];
+      equal(execute(environment, script), true, `${name}, ${how}: the next try can succeed`);
+      assert(listening(environment) > 0, `${name}, ${how}: now it listens`);
+    }
+  }
+});
+
+scenario("A page that lost the drag handle and gets it again moves the window once", () => {
+  const environment = createEnvironment();
+  execute(environment, input.passiveOpenScript);
+  environment.window.__piplaySurfaceDrag = undefined;
+  equal(execute(environment, input.passiveReopenScript), true, "taken again");
+  const { media, player } = environment.document;
+  environment.window.emit("pointerdown", pointerEvent(media, player));
+  environment.window.emit("pointermove", pointerEvent(media, player, { clientX: 20 }));
+  equal(environment.messages.map(message => JSON.parse(message).documentToken).join(","), input.replacementDocumentToken,
+    "one request, with the token that counts");
+});
+
 scenario("Standard stays Standard on a later playlist track", () => {
   const environment = createEnvironment();
   execute(environment, input.focusedScript);
   authorizeFocused(environment);
   const active = () => environment.document.documentElement.classList.contains("piplay-focused-active");
   equal(active(), true, "Focused before switching");
-  environment.window.__piplayFocusedSurface.deactivate();
+  withdrawFocused(environment);
   equal(active(), false, "Standard immediately after switching");
   environment.window.emit("yt-navigate-finish");
   const installs = [...environment.timers.values()].filter(timer => !timer.interval && timer.delay === 0);

@@ -63,6 +63,7 @@
          to the regression suite and the UI review tool without widening the public API. -->
     <InternalsVisibleTo Include="PiPlay.Tests" />
     <InternalsVisibleTo Include="PiPlay.UiReview" />
+    <InternalsVisibleTo Include="PiPlay.DesktopProbe" />
   </ItemGroup>
 
   <ItemGroup>

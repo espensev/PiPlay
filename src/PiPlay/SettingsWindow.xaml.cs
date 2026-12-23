@@ -98,9 +98,6 @@ public partial class SettingsWindow : Window
     private bool _seedingAccentPicker = true;
     private bool _seedingAccentIntensity = true;
     private readonly bool _accentFollowsThemePreset;
-    // Latest owner-reported Clear availability. A cancelled confirmation restores this rather than
-    // re-enabling: the owner can report a transfer or clear that started behind the prompt.
-    private bool _clearBrowserDataAvailable;
 
     public SettingsWindow(
         bool isBrowserReady,
@@ -125,6 +122,8 @@ public partial class SettingsWindow : Window
         // The dialog wears the theme/override corner shape itself, and re-applies it on chip
         // clicks — instant feedback for the corner-style row (docs/Theme_Preset_Differences.md).
         SourceInitialized += (_, _) => ApplyOwnCornerMode();
+        // An arrow key there only changes the tab, so nothing is set by accident.
+        Loaded += (_, _) => AppearanceTabButton.Focus();
 
         ThemeId = ThemeCatalog.NormalizeThemeId(themeId);
         AccentColor = ThemeCatalog.NormalizeAccentColor(accentColor);
@@ -184,7 +183,7 @@ public partial class SettingsWindow : Window
         // Only the Clear action needs a live browser; Reset never does. When it is disabled,
         // explain why (and let the tooltip show on the disabled control).
         var canClearBrowserData = isBrowserReady && string.IsNullOrEmpty(clearBrowserDataUnavailableHint);
-        _clearBrowserDataAvailable = canClearBrowserData;
+        if (!canClearBrowserData && ClearBrowserDataButton.IsKeyboardFocused) ResetAppStateButton.Focus();
         ClearBrowserDataButton.IsEnabled = canClearBrowserData;
         if (canClearBrowserData)
         {
@@ -228,6 +227,8 @@ public partial class SettingsWindow : Window
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
+        Prompt.IgnoreHeld(e);
+        if (e.Handled) return;
         if (e.Key == Key.Escape)
         {
             e.Handled = true;
@@ -323,6 +324,8 @@ public partial class SettingsWindow : Window
     private void SettingsTab_Checked(object sender, RoutedEventArgs e)
     {
         if (_seedingToggles) return;
+        // A screen reader chooses a tab without the keyboard, which would be left on what is hidden now.
+        if (SettingsScroll.IsKeyboardFocusWithin || ResetPresetDefaultsButton.IsKeyboardFocused) ((UIElement)sender).Focus();
         var tab = (((FrameworkElement)sender).Tag as string) ?? "appearance";
         SelectSettingsTab(tab);
     }
@@ -361,6 +364,7 @@ public partial class SettingsWindow : Window
         if (_seedingToggles) return;
         FocusedPresentation = ReferenceEquals(sender, FocusedViewCard);
         AppearanceChanged = true;
+        if (StripAutoHideToggle.IsKeyboardFocused) ((UIElement)sender).Focus();
         UpdateTopBarControls();
     }
 
@@ -432,10 +436,13 @@ public partial class SettingsWindow : Window
     private void OpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_seedingOpacitySliders) return;
-        var slider = (Slider)sender;
-        var level = Math.Round(slider.Value) / 100.0;
-        if (ReferenceEquals(slider, ActiveOpacitySlider)) ActiveOpacityOverride = level;
-        else IdleOpacityOverride = level;
+        // Back on the theme's own value it follows the theme again.
+        static double? Choice(double percent, double themes) =>
+            Math.Round(percent) == DisplayPercent(themes) ? null : Math.Round(percent) / 100.0;
+        var preset = ThemeCatalog.PresetFor(ThemeId);
+        if (ReferenceEquals(sender, ActiveOpacitySlider))
+            ActiveOpacityOverride = Choice(e.NewValue, preset.DefaultActiveWindowOpacity);
+        else IdleOpacityOverride = Choice(e.NewValue, preset.DefaultIdleWindowOpacity);
         AppearanceChanged = true;
         UpdateOpacityValueTexts();
         OpacityPreviewChanged?.Invoke(EffectiveActiveOpacity, IdleWindowOpacity);
@@ -445,37 +452,37 @@ public partial class SettingsWindow : Window
     {
         ActiveOpacityValueText.Text = $"{Math.Round(ActiveOpacitySlider.Value)}%";
         IdleOpacityValueText.Text = $"{Math.Round(IdleOpacitySlider.Value)}%";
+
+        var applies = WindowOpacityPolicy.Effective(isIdle: true, EffectiveActiveOpacity, IdleWindowOpacity);
+        var line = applies < IdleWindowOpacity
+            ? $"When idle it stays at {Math.Round(applies * 100)}%, never more solid than in use"
+            : string.Empty;
+        // Said when it begins, not again with every step of the slider.
+        var begins = IdleOpacityNote.Text.Length == 0 && line.Length > 0;
+        IdleOpacityNote.Text = line;
+        AutomationProperties.SetHelpText(IdleOpacitySlider, line);
+        if (begins && IsLoaded) Prompt.Announce(IdleOpacityNote);
     }
 
-    private void ResetAppStateButton_Click(object sender, RoutedEventArgs e)
-    {
-        ResetAppStateButton.IsEnabled = false;
-        // Reset deletes every saved profile — it is destructive and must confirm as such.
-        if (Prompt.AskConfirm(this, PrivacyService.ResetConfirmTitle, PrivacyService.ResetConfirmBody,
-                PrivacyService.ResetConfirmButton, danger: true))
-        {
-            RequestedAction = PrivacyAction.ResetAppState;
-            CompleteDialog();
-        }
-        else
-        {
-            ResetAppStateButton.IsEnabled = true;
-        }
-    }
+    private void ResetAppStateButton_Click(object sender, RoutedEventArgs e) =>
+        Ask(PrivacyAction.ResetAppState, PrivacyService.ResetConfirmTitle, PrivacyService.ResetConfirmBody,
+            PrivacyService.ResetConfirmButton);
 
     private void ClearBrowserDataButton_Click(object sender, RoutedEventArgs e)
     {
-        ClearBrowserDataButton.IsEnabled = false;
-        if (Prompt.AskConfirm(this, PrivacyService.ClearConfirmTitle, PrivacyService.ClearConfirmBody,
-                PrivacyService.ClearConfirmButton, danger: true))
-        {
-            RequestedAction = PrivacyAction.ClearBrowserData;
-            CompleteDialog();
-        }
-        else
-        {
-            ClearBrowserDataButton.IsEnabled = _clearBrowserDataAvailable;
-        }
+        Ask(PrivacyAction.ClearBrowserData, PrivacyService.ClearConfirmTitle, PrivacyService.ClearConfirmBody,
+            PrivacyService.ClearConfirmButton);
+        // MainWindow can have switched it off behind the question. Off, it cannot take the keyboard back.
+        if (IsActive && !ClearBrowserDataButton.IsEnabled) ResetAppStateButton.Focus();
+    }
+
+    // Both delete something for good, so both confirm as destructive.
+    private void Ask(PrivacyAction action, string title, string body, string confirm)
+    {
+        // A screen reader can press a button again behind the open question.
+        if (OwnedWindows.Count > 0 || !Prompt.AskConfirm(this, title, body, confirm, danger: true)) return;
+        RequestedAction = action;
+        CompleteDialog();
     }
 
     private void ApplyAppearanceSelections()

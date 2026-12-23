@@ -142,7 +142,7 @@ public class SettingsWindowAppearanceTests : IDisposable
         });
 
     [Fact]
-    public void SettingsWindow_previews_accent_live_and_gates_done() => StaTestThread.Invoke(() =>
+    public void SettingsWindow_previews_accent_live() => StaTestThread.Invoke(() =>
     {
         var w = new SettingsWindow(isBrowserReady: true);
         Assert.False(w.AppearanceChanged);
@@ -155,14 +155,8 @@ public class SettingsWindowAppearanceTests : IDisposable
         Assert.Equal("#A78BFA", preview);
         Assert.True(w.AppearanceChanged);
         Assert.Equal("#A78BFA", w.AccentColor);
-        Assert.True(((Button)w.FindName("DoneButton")!).IsEnabled);
 
         picker.SelectedColor = "#787878";
-        Assert.True(((Button)w.FindName("DoneButton")!).IsEnabled);
-        Assert.Equal("#787878", preview);
-
-        picker.SelectedColor = "not-a-color";
-        Assert.False(((Button)w.FindName("DoneButton")!).IsEnabled);
         Assert.Equal("#787878", preview);
     });
 
@@ -472,34 +466,6 @@ public class SettingsWindowAppearanceTests : IDisposable
     });
 
     [Fact]
-    public void AccentColorPicker_use_nearest_readable_recovers_after_invalid_rgb_input_and_keeps_readability_row_layout_stable() =>
-        StaTestThread.Invoke(() =>
-        {
-            var w = new SettingsWindow(isBrowserReady: true, accentColor: "#38D996");
-            var picker = (AccentColorPicker)w.FindName("AccentPicker")!;
-            var rInput = (TextBox)picker.FindName("RInput")!;
-            var readabilityRow = (FrameworkElement)picker.FindName("ReadabilityRow")!;
-            var warning = (TextBlock)picker.FindName("ReadabilityWarning")!;
-            var recoverBtn = (Button)picker.FindName("UseNearestReadableButton")!;
-
-            // When valid, ReadabilityRow collapses (Hidden would keep 28 blank DIP reserved).
-            Assert.Equal(Visibility.Collapsed, readabilityRow.Visibility);
-
-            // Typing an out-of-range RGB value marks the picker unreadable with the RGB-specific hint,
-            // while SelectedColor remains "#38D996".
-            rInput.Text = "999";
-            Assert.Equal(Visibility.Visible, readabilityRow.Visibility);
-            Assert.Equal("Enter RGB values from 0 to 255.", warning.Text);
-            Assert.False(((Button)w.FindName("DoneButton")!).IsEnabled);
-
-            // Clicking "Use nearest valid color" recovers even though SelectedColor is already "#38D996".
-            recoverBtn.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            Assert.Equal(Visibility.Collapsed, readabilityRow.Visibility);
-            Assert.Equal("56", rInput.Text);
-            Assert.True(((Button)w.FindName("DoneButton")!).IsEnabled);
-        });
-
-    [Fact]
     public void SettingsWindow_tabs_switch_sections_and_reset_preset_clears_overrides() => StaTestThread.Invoke(() =>
     {
         var w = new SettingsWindow(isBrowserReady: true, themeId: "minimal",
@@ -638,24 +604,9 @@ public class SettingsWindowAppearanceTests : IDisposable
         var w = new SettingsWindow(isBrowserReady: true, themeId: "minimal");
         var content = (FrameworkElement)w.Content;
         w.Content = null;
-        // A real source, never shown.
-        using var source = new HwndSource(new HwndSourceParameters("keys")
-        {
-            WindowStyle = unchecked((int)0x80000000),   // popup, not visible
-            PositionX = -30000,
-            PositionY = -30000,
-            Width = 540,
-            Height = 720,
-        }) { RootVisual = content };
-        content.UpdateLayout();
+        using var source = UiInput.Hidden(content);
 
-        var press = new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, key)
-        {
-            RoutedEvent = Keyboard.PreviewKeyDownEvent,
-        };
-        ((RadioButton)w.FindName("ThemeMinimalPreset")!).RaiseEvent(press);
-
-        Assert.True(press.Handled);
+        Assert.True(UiInput.Press((RadioButton)w.FindName("ThemeMinimalPreset")!, key, source));
         Assert.True(((RadioButton)w.FindName(expected)!).IsChecked);
     });
 
@@ -712,7 +663,7 @@ public class SettingsWindowAppearanceTests : IDisposable
     {
         AssertStatesLookDifferent("SettingsTab", themeId, bitmap => bitmap);
         // The words also change weight and color, so the underline needs its own check.
-        AssertStatesLookDifferent("SettingsTab", themeId, bitmap => bitmap[^(120 * 4)..], selectionOnly: true);
+        AssertStatesLookDifferent("SettingsTab", themeId, bitmap => bitmap[^(4 * 126 * 4)..^(3 * 126 * 4)], selectionOnly: true);
     });
 
     private static void AssertStatesLookDifferent(
@@ -726,20 +677,21 @@ public class SettingsWindowAppearanceTests : IDisposable
                 Style = (Style)dialog.FindResource(style), Content = "Popout", Width = 120, Height = 36,
                 IsChecked = selected,
             };
-            var host = new Border { Child = choice };
+            // With room around it: the frame of a card is outside the card, beside the border of the choice.
+            var host = new Border { Child = choice, Padding = new Thickness(3) };
             host.SetResourceReference(Border.BackgroundProperty, "SurfaceBase");
             ThemeResourceApplier.Apply(host.Resources, new ThemeSettings { ThemeId = themeId });
-            host.Measure(new Size(120, 36));
-            host.Arrange(new Rect(0, 0, 120, 36));
+            host.Measure(new Size(126, 42));
+            host.Arrange(new Rect(0, 0, 126, 42));
             if (focused)
                 choice.SetValue((DependencyPropertyKey)typeof(UIElement)
                     .GetField("IsKeyboardFocusedPropertyKey", BindingFlags.NonPublic | BindingFlags.Static)!
                     .GetValue(null)!, true);
             host.UpdateLayout();
-            var bitmap = new RenderTargetBitmap(120, 36, 96, 96, PixelFormats.Pbgra32);
+            var bitmap = new RenderTargetBitmap(126, 42, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(host);
-            var bytes = new byte[120 * 36 * 4];
-            bitmap.CopyPixels(bytes, 120 * 4, 0);
+            var bytes = new byte[126 * 42 * 4];
+            bitmap.CopyPixels(bytes, 126 * 4, 0);
             return Convert.ToBase64String(part(bytes));
         }
 

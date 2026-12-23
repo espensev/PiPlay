@@ -23,7 +23,6 @@
   <Color x:Key="BorderStrongColor">#FF2E394A</Color>
   <Color x:Key="TextPrimaryColor">#FFF4F7FA</Color>
   <Color x:Key="TextSecondaryColor">#FF9AA2AD</Color>
-  <Color x:Key="AccentAmberColor">#FFD69A2E</Color>
   <Color x:Key="DangerPinColor">#FFE45D75</Color>
 
   <!-- Theme accent: the single, preset-driven accent. Defaults to the sharp-dark
@@ -61,7 +60,17 @@
   <Color x:Key="AccentLetterboxColor">#FF010506</Color>
   <Color x:Key="AppBackgroundWashColor">#FF06090D</Color>
   <Color x:Key="PopoutAccentEdgeColor">#8040B6D5</Color>
-  <Color x:Key="PopoutHudBackgroundColor">#FF05070B</Color>
+  <!-- At the default intensity these are still the palette's own colors: only the upper half of the dial
+       moves them. -->
+  <Color x:Key="AccentShellBaseColor">#FF0B0E12</Color>
+  <Color x:Key="AccentShellRaisedColor">#FF12161D</Color>
+  <Color x:Key="AccentShellHoverColor">#FF2D3447</Color>
+  <Color x:Key="AccentShellEdgeColor">#FF1F2733</Color>
+  <Color x:Key="AccentShellTextColor">#FF9AA2AD</Color>
+  <Color x:Key="AccentShellMarkColor">#FF2BAED0</Color>
+  <Color x:Key="AccentShellOutlineColor">#002D3447</Color>
+  <Color x:Key="PopoutHudTintColor">#FF040506</Color>
+  <Color x:Key="PopoutHudBackgroundColor">#FF040506</Color>
 
   <SolidColorBrush x:Key="AppBackground" Color="{StaticResource AppBackgroundColor}" />
   <SolidColorBrush x:Key="SurfaceBase" Color="{StaticResource SurfaceBaseColor}" />
@@ -71,7 +80,6 @@
   <SolidColorBrush x:Key="BorderStrong" Color="{StaticResource BorderStrongColor}" />
   <SolidColorBrush x:Key="TextPrimary" Color="{StaticResource TextPrimaryColor}" />
   <SolidColorBrush x:Key="TextSecondary" Color="{StaticResource TextSecondaryColor}" />
-  <SolidColorBrush x:Key="AccentAmber" Color="{StaticResource AccentAmberColor}" />
   <SolidColorBrush x:Key="DangerPin" Color="{StaticResource DangerPinColor}" />
 
   <!-- Default (cyan) seeds. ThemeResourceApplier REPLACES these dictionary entries at startup (and on
@@ -92,6 +100,14 @@
   <SolidColorBrush x:Key="AccentLetterbox" Color="{StaticResource AccentLetterboxColor}" />
   <SolidColorBrush x:Key="AppBackgroundWash" Color="{StaticResource AppBackgroundWashColor}" />
   <SolidColorBrush x:Key="PopoutAccentEdge" Color="{StaticResource PopoutAccentEdgeColor}" />
+  <SolidColorBrush x:Key="AccentShellBase" Color="{StaticResource AccentShellBaseColor}" />
+  <SolidColorBrush x:Key="AccentShellRaised" Color="{StaticResource AccentShellRaisedColor}" />
+  <SolidColorBrush x:Key="AccentShellHover" Color="{StaticResource AccentShellHoverColor}" />
+  <SolidColorBrush x:Key="AccentShellEdge" Color="{StaticResource AccentShellEdgeColor}" />
+  <SolidColorBrush x:Key="AccentShellText" Color="{StaticResource AccentShellTextColor}" />
+  <SolidColorBrush x:Key="AccentShellMark" Color="{StaticResource AccentShellMarkColor}" />
+  <SolidColorBrush x:Key="AccentShellOutline" Color="{StaticResource AccentShellOutlineColor}" />
+  <SolidColorBrush x:Key="PopoutHudTint" Color="{StaticResource PopoutHudTintColor}" />
   <SolidColorBrush x:Key="PopoutHudBackground" Color="{StaticResource PopoutHudBackgroundColor}" />
 
   <!-- Semantic corner-radius tokens (docs/Theme_Preset_Differences.md): theme-owned rounding, seeded with the
