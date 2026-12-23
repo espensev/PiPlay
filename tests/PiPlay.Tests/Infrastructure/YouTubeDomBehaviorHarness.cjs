@@ -928,7 +928,8 @@ scenario("A write asks again whether the page is still the one that was looked a
     change(environment);
     const { media } = environment.document;
     equal(execute(environment, input.returnScripts.retime).refused, "the page has moved on", what);
-    equal(`${media.currentTime} ${media.playbackRate} ${media.writes.length}`, "12 1 0", `${what}: nothing is written`);
+    equal(execute(environment, input.returnScripts.pause).refused, "the page has moved on", `${what}: pause`);
+    equal(`${media.currentTime} ${media.playbackRate} ${media.writes.length} ${media.pauseCount}`, "12 1 0 0", `${what}: nothing is written or paused`);
   }
 });
 
@@ -1007,7 +1008,7 @@ scenario("A live stream goes to the moment on the player's clock, by the distanc
   equal(retime(17390000, 3).aim, 17379500, "no farther than the page knows");
   equal(media.currentTime, 47286, "the old end, in this page");
   execute(environment, input.waitingLookScript);
-  equal(retime(17390000, 4).refused, "the page does not know yet how far the stream has gone", "and there it only waits");
+  equal(retime(17390000, 4).waitForEdge, true, "there the time waits for the next piece");
   equal(media.currentTime, 47286, "and moves nothing");
 
   player.getProgressState = () => ({ allowSeeking: true, seekableEnd: 17400000 });

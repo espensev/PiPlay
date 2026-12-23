@@ -69,7 +69,8 @@ public partial class MainWindow : Window
     // The address the Source reported last. The address box is no record of it: people type there, and
     // it stays empty on Home and while the Popout has the video.
     private string? _sourceAddress;
-    private long _sourceAddressSince;   // Environment.TickCount64
+    private long _sourceAddressSince;   // on Music, since this address and player ID were seen together
+    private string? _musicPlayer, _musicAliasAtLaunch;
     // What the box holds when nothing in it waits to be sent. Any other text was typed there since.
     private string _settledBoxText = string.Empty;
     private bool _deactivated;
@@ -485,18 +486,23 @@ public partial class MainWindow : Window
     /// </summary>
     private void Core_ContentLoading(object? sender, CoreWebView2ContentLoadingEventArgs e)
     {
+        _musicPlayer = _musicAliasAtLaunch = null;
         if (_pendingReturnReplay is not { VideoId: { } video } state || ReferenceEquals(_awaitedReturn, state)
             || TryGetSourceCore() is not { } core || !IsCurrentSourceReturnReplayTarget(core, state)) return;
         _awaitedReturn = state;
         // YouTube starts the video at the second that the address names. A zero is not named (BuildWatchUrl).
         var isNamed = YouTubeUrlHelper.TryParse(core.Source, out var page) && page.StartSeconds is not null;
-        var late = new LateSeek(video, isNamed ? null : state.LastKnownSeconds, state.PlaybackRate, pause: state.Paused == true);
+        var late = new LateSeek(video, isNamed ? null : state.LastKnownSeconds, state.PlaybackRate, pause: state.Paused == true)
+        {
+            OpensPage = true,
+        };
         BeginLateSeek(late);
         _ = LookAsync(core, late);   // from its first moment on the page notes what someone picks
     }
 
     private async void Core_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
+        if (e.IsSuccess) ObserveMusicPlayer();
         SettleAddressBox();   // opening the page that is already open reports no new address
         if (await CompleteProfileNavigationAsync(e.NavigationId, e.IsSuccess,
                 () => TryGetSourceCore()?.Source, WaitForProfileVideoAsync, target => StartVideoPopoutAsync(target)))
@@ -638,9 +644,9 @@ public partial class MainWindow : Window
                 var current = await ReadSourceStateAsync(core, late);
                 if (!IsPendingReturnReplayCurrent(state)) return;
                 late?.Correct(current);
-                if (current is not null)
+                if (current is not null && current.VideoId == state.VideoId && IsCurrentSourceReturnReplayTarget(core, state))
                 {
-                    await ApplyReturnedPlaybackStateAsync(core, state);
+                    await ApplyReturnedPlaybackStateAsync(core, state, late, current);
                     if (ReferenceEquals(_pendingReturnReplay, state)) _pendingReturnReplay = null;
                     return;
                 }
@@ -676,12 +682,13 @@ public partial class MainWindow : Window
         ReferenceEquals(_pendingReturnReplay, state) && IsSourceWindowCurrent;
 
     /// <summary>What the wait does not bring. A pause goes with the wait: it comes as soon as the video plays.</summary>
-    private async Task ApplyReturnedPlaybackStateAsync(CoreWebView2 core, PlayerReturnState state)
+    private async Task ApplyReturnedPlaybackStateAsync(CoreWebView2 core, PlayerReturnState state, LateSeek? late, PlayerState current)
     {
-        if (!await YouTubeDomBridge.ApplySoundAsync(core, state.Volume, state.Muted) && _lateSeek is { } late)
+        (string, PlayerState)? after = late is null ? null : (late.Id, current);
+        if (!await YouTubeDomBridge.ApplySoundAsync(core, state.Volume, state.Muted, after) && late is not null)
             late.Sound = (state.Volume, state.Muted);
-        if (!IsPendingReturnReplayCurrent(state)) return;
-        if (state.Paused != true) await YouTubeDomBridge.PlayAsync(core, unlessPlayed: true);
+        if (!IsPendingReturnReplayCurrent(state) || !IsCurrentSourceReturnReplayTarget(core, state)) return;
+        if (state.Paused != true) await YouTubeDomBridge.PlayAsync(core, unlessPlayed: true, after: after);
     }
 
     // --- The position and speed of a returned video (spec 14) ---
@@ -772,7 +779,7 @@ public partial class MainWindow : Window
             var done = await late.TryFinishAsync(core.Source,
                 () => ReadSourceStateAsync(core, late),
                 (seen, seconds, rate, pause) => YouTubeDomBridge.RetimeAsync(core, late.Id, seen, seconds, rate, pause),
-                (volume, muted) => YouTubeDomBridge.ApplySoundAsync(core, volume, muted));
+                (seen, volume, muted) => YouTubeDomBridge.ApplySoundAsync(core, volume, muted, (late.Id, seen)));
             // While the page still loads it listens on: the sound is set last, unless someone has set it.
             if (!done || _pendingReturnReplay is not null || !ReferenceEquals(_lateSeek, late)) return;
             ForgetLateSeek();
@@ -811,6 +818,15 @@ public partial class MainWindow : Window
     private void Core_SourceChanged(object? sender, CoreWebView2SourceChangedEventArgs e)
     {
         ShowSourceAddress(Browser.CoreWebView2.Source);
+        ObserveMusicPlayer();
+    }
+
+    // A Music address can outlive the song in its player. Take a first look so that a later
+    // launch can distinguish a lasting pair of names from a song that has just changed.
+    private void ObserveMusicPlayer()
+    {
+        if (PlayerState.IsMusic(_sourceAddress) && TryGetSourceCore() is { } core)
+            _ = ReadSourceStateAsync(core);
     }
 
     // YouTube moves between pages without loading one, so the box, Pop out video and the star follow
@@ -820,6 +836,7 @@ public partial class MainWindow : Window
         if (url != _sourceAddress)
         {
             _sourceAddressSince = Environment.TickCount64;
+            _musicPlayer = _musicAliasAtLaunch = null;
             HideSourceNotice();
         }
         _sourceAddress = url;
@@ -833,7 +850,17 @@ public partial class MainWindow : Window
     private async Task<PlayerState?> ReadSourceStateAsync(CoreWebView2 core, LateSeek? waiting = null)
     {
         var state = await YouTubeDomBridge.ReadPlayerStateAsync(core, waiting?.Id);
-        return state?.Settle(_sourceAddress, TimeSpan.FromMilliseconds(Environment.TickCount64 - _sourceAddressSince));
+        if (!PlayerState.IsMusic(_sourceAddress)) return state;
+        if (state is null || state.DocumentUrl != _sourceAddress || state.NewDocument || state.VideoId != _musicPlayer)
+        {
+            _musicAliasAtLaunch = null;
+            _musicPlayer = state?.DocumentUrl == _sourceAddress ? state?.VideoId : null;
+            _sourceAddressSince = Environment.TickCount64;
+            return state;
+        }
+        // A return can use only the pair that was already established when the Popout opened.
+        if (waiting is not null && (waiting.Id != _listening || state.VideoId != _musicAliasAtLaunch)) return state;
+        return state.Settle(_sourceAddress, TimeSpan.FromMilliseconds(Environment.TickCount64 - _sourceAddressSince));
     }
 
     internal long SourceAddressSinceForTests { get => _sourceAddressSince; set => _sourceAddressSince = value; }
@@ -2550,7 +2577,6 @@ public partial class MainWindow : Window
             _sourceWasPlayingAtPopout = launchState is { Paused: false };
             _sourceVolumeAtPopout = launchState?.Volume;
             _sourceMutedAtPopout = launchState?.Muted;
-            _sourcePlaybackRateAtPopout = launchState?.PlaybackRate;
 
             // 2) Resolve the currently visible Source video first; canonical is only a fallback for
             // pages whose address does not expose a playable target.
@@ -2595,6 +2621,7 @@ public partial class MainWindow : Window
             // the popout's launch plan, not the Source's video — never same-video-seek the Source
             // with it, and treat any video the popout returns as new context to navigate to.
             _popoutSourceVideoId = target.IsPlaylistOnly ? null : target.VideoId;
+            _sourcePlaybackRateAtPopout = launchState?.VideoId is { } id && id == _popoutSourceVideoId ? launchState.PlaybackRate : null;
             _popoutSourcePlaylistId = target.PlaylistId;
             _popoutLaunchedWithoutVideo = target.IsPlaylistOnly || string.IsNullOrEmpty(target.VideoId);
             _sourceWasPlayingAtPopout = PopoutTargetResolver.IsPlaying(target, launchState);
@@ -2665,6 +2692,7 @@ public partial class MainWindow : Window
             SuspendSourcePinForPopout();
             ShowPopout(player);
             ForgetLateSeek();   // the Popout has it now; a launch that failed leaves it waiting
+            _musicAliasAtLaunch = launchState?.VideoId == target.VideoId ? launchState?.InPlayer : null;
             ListenInSource(core);
 
             if (target.FallbackReason is not null) Log.Info($"Popout fallback: {target.FallbackReason}");

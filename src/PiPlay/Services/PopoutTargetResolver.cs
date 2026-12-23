@@ -100,7 +100,7 @@ public static class PopoutTargetResolver
     public static int? ResolveLaunchSeconds(YouTubeTarget target, PlayerState? source)
     {
         if (target.IsPlaylistOnly) return null;
-        if (source is null || !source.IsOf(target.VideoId)) return target.StartSeconds;
+        if (source?.VideoId is null || source.VideoId != target.VideoId) return target.StartSeconds;
         // A URL omits second zero. Without a time YouTube can start hours behind live.
         if (source is { IsLive: true, HasPlayed: true, CurrentTime: 0, LiveEdge: > 0 }) return source.LiveEdge;
         return source.CurrentTime ?? target.StartSeconds;

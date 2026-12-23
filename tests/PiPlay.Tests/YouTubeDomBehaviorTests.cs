@@ -161,14 +161,15 @@ public class YouTubeDomBehaviorTests
     }
 
     [Theory]
-    [InlineData("BBBBBBBBBBB", 9, "AAAAAAAAAAA")]    // the video before, still playing
-    [InlineData("BBBBBBBBBBB", 10, "BBBBBBBBBBB")]   // too long for that: another version of the same video
-    [InlineData("CCCCCCCCCCC", 60, "AAAAAAAAAAA")]   // the page has moved on, and PiPlay has not heard of it yet
-    [InlineData(null, 60, "AAAAAAAAAAA")]
-    public void A_player_that_never_takes_the_name_in_the_address_still_plays_its_video(string? shown, int seconds, string plays)
+    [InlineData("music", "BBBBBBBBBBB", 9, "AAAAAAAAAAA")]
+    [InlineData("music", "BBBBBBBBBBB", 10, "BBBBBBBBBBB")]
+    [InlineData("music", "CCCCCCCCCCC", 60, "AAAAAAAAAAA")]
+    [InlineData("music", null, 60, "AAAAAAAAAAA")]
+    [InlineData("www", "BBBBBBBBBBB", 60, "AAAAAAAAAAA")]
+    public void Only_Music_can_have_two_lasting_names_for_a_video(string host, string? shown, int seconds, string plays)
     {
-        var state = YouTubeDomBridge.ParsePlayerState(ReadState)!
-            .Settle(shown is null ? null : $"https://www.youtube.com/watch?v={shown}", TimeSpan.FromSeconds(seconds));
+        var state = YouTubeDomBridge.ParsePlayerState(ReadState.Replace("www.", $"{host}."))!
+            .Settle(shown is null ? null : $"https://{host}.youtube.com/watch?v={shown}", TimeSpan.FromSeconds(seconds));
 
         Assert.True(state.IsOf(plays));
         Assert.Equal(200, state.CurrentTime);

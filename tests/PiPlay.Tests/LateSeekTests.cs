@@ -59,7 +59,7 @@ public class LateSeekTests
                 Now += answerTakesMs;
                 return state;
             }
-            return Late.TryFinishAsync(Address, () => Task.FromResult(Read()), Retime, (volume, muted) =>
+            return Late.TryFinishAsync(Address, () => Task.FromResult(Read()), Retime, (_, volume, muted) =>
             {
                 Sounds.Add((volume, muted));
                 return Task.FromResult(TakesSound);
@@ -152,6 +152,38 @@ public class LateSeekTests
         await page.Finish();
 
         Assert.Equal((seeksTo, 1.5), Assert.Single(page.Asked));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_paused_stream_still_needs_the_last_second_beyond_its_old_end(int ahead)
+    {
+        var page = new Page(1000 + ahead, rate: null, pause: true)
+        {
+            Live = true, At = 999, Paused = true, KnownEnd = 1000,
+        };
+        await page.Finish();
+        Assert.Equal(1000 + ahead, page.At);
+        Assert.Equal(2, page.Asked.Count);
+    }
+
+    [Theory]
+    [InlineData(999, 1001, true)]
+    [InlineData(1000, 1001, true)]
+    [InlineData(1001, 999, true)]
+    [InlineData(1001, 1000, false)]
+    public async Task A_paused_return_moves_even_one_second_and_retries_a_reset(int at, int wanted, bool live)
+    {
+        var page = new Page(wanted, rate: null, pause: true) { Live = live, At = at, Paused = true };
+        Assert.False(await page.Look());
+        Assert.Equal(wanted, page.At);
+        page.At = at;
+        await page.Finish();
+        Assert.Equal(2, page.Asked.Count);
+        Assert.Equal(wanted, page.At);
+        Assert.True(page.Paused);
+        Assert.Null(page.Late.Missed);
     }
 
     [Theory]
@@ -373,16 +405,33 @@ public class LateSeekTests
         Assert.Equal((8705, null), page.Late.Missed);
     }
 
-    [Fact]
-    public async Task A_pick_on_the_way_to_the_place_counts()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_pick_on_the_way_to_the_place_counts(bool recognized)
     {
         var page = new Page(seconds: 8705, rate: null) { Live = true, At = 1000, KnownEnd = 1300 };
         Assert.False(await page.Look());
 
-        (page.At, page.TimePicked) = (400, true);
+        (page.At, page.TimePicked) = (400, recognized);
         await page.Finish();
 
         Assert.Equal(400, page.At);
+    }
+
+    [Theory]
+    [InlineData(1000)]   // YouTube took it back
+    [InlineData(1296)]   // it reached the piece at the old end
+    [InlineData(1301)]   // it played on
+    public async Task A_move_explained_by_the_step_to_the_old_end_still_gets_the_position(int at)
+    {
+        var page = new Page(seconds: 8705, rate: null) { Live = true, At = 1000, KnownEnd = 1300 };
+        Assert.False(await page.Look());
+        page.At = at;
+        await page.Finish();
+        Assert.Equal(8705, page.At);
+        Assert.Equal(2, page.Asked.Count);
+        Assert.Null(page.Late.Missed);
     }
 
     [Fact]

@@ -29,6 +29,9 @@ public sealed record PlayerState(
     /// <summary>Whether any of it has played yet. A pause after that is somebody's own.</summary>
     internal bool HasPlayed { get; init; }
 
+    /// <summary>The first continuous range played from zero reaches the current picture.</summary>
+    internal bool PlayedFromStart { get; init; }
+
     /// <summary>Whether YouTube has started it. Until then the page still changes time and speed by itself.</summary>
     internal bool IsStarted { get; init; }
 
@@ -59,14 +62,17 @@ public sealed record PlayerState(
         (VideoId ?? VideoIn(DocumentUrl)) is not { } own || own == videoId;
 
     /// <summary>
-    /// The player follows a new address within a second. A name that still differs long after that is no
-    /// video before, but another name for the same one. None was ever seen. Without this rule such a page
-    /// would have no position at all, so from then on the address counts.
+    /// YouTube Music can name a song differently in the player. Only accept the same pair seen ten
+    /// seconds apart in the same document. A player that says nothing cannot establish a pair.
     /// </summary>
-    internal PlayerState Settle(string? address, TimeSpan shownFor) =>
-        shownFor >= FollowsWithin && VideoIn(DocumentUrl) is { } named && named == VideoIn(address)
+    internal PlayerState Settle(string? address, TimeSpan pairedFor) =>
+        VideoId is not null && pairedFor >= FollowsWithin && DocumentUrl == address
+            && IsMusic(address) && VideoIn(address) is { } named
             ? this with { VideoId = named }
             : this;
+
+    internal static bool IsMusic(string? address) =>
+        Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Host == "music.youtube.com";
 
     internal static readonly TimeSpan FollowsWithin = TimeSpan.FromSeconds(10);   // slow lines included
 
@@ -83,8 +89,10 @@ public sealed record PlayerState(
 /// <param name="From">Where the video stood before.</param>
 /// <param name="Aim">The place asked for, or the nearest one that the page can play.</param>
 /// <param name="FromRate">Its speed before.</param>
+/// <param name="WaitForEdge">No time was written while waiting for the live edge to advance.</param>
 internal sealed record RetimeResult(
-    string? Refused = null, string? Error = null, double? From = null, double? Aim = null, double? FromRate = null)
+    string? Refused = null, string? Error = null, double? From = null, double? Aim = null, double? FromRate = null,
+    bool WaitForEdge = false)
 {
     internal static readonly RetimeResult NoAnswer = new("the page did not answer");
 }
@@ -145,6 +153,8 @@ public static class YouTubeDomBridge
     place,
     paused: !!v.paused,
     hasPlayed: played,
+    playedFromStart: played && !live && !adShowing && ask(() =>
+      v.played.start(0) < 1 && v.played.end(0) >= v.currentTime - 0.25) === true,
     started,
     isLive: live,
     duration: Number.isFinite(v.duration) ? Math.floor(v.duration) : null,
@@ -253,8 +263,7 @@ public static class YouTubeDomBridge
   {{AskPlayer}}
   if (!player) return refuse('no player');
   const mark = window.__piplayWait, seconds = {{seconds?.ToString(CultureInfo.InvariantCulture) ?? "null"}}, rate = {{(playbackRate is { } r ? Js(r) : "null")}}, pause = {{(pause ? "true" : "false")}};
-  if (!mark || mark.id !== {{JsonSerializer.Serialize(wait)}} || mark.looks !== {{seen.Look.ToString(CultureInfo.InvariantCulture)}} || !mark.seen
-    || location.href !== {{JsonSerializer.Serialize(seen.DocumentUrl)}} || inPlayer !== {{JsonSerializer.Serialize(seen.InPlayer)}}) return refuse('the page has moved on');
+  if ({{LookExpired(wait, seen)}}) return refuse('the page has moved on');
   if (seconds !== null && mark.time || rate !== null && mark.speed || pause && mark.play) return refuse('someone has picked another');
   if (adShowing) return refuse('an ad is showing');
   if (!started) return refuse('the video is still starting');
@@ -268,18 +277,31 @@ public static class YouTubeDomBridge
   // after 0.1 s). A page that stands there already learns it by playing on (after 2.5 s).
   const knownEnd = live ? ask(() => player.getProgressState().seekableEnd) : null;
   const goal = seconds !== null && knownEnd > 0 ? Math.min(seconds, knownEnd) : seconds;
-  if (seconds !== null && goal < seconds && goal - place < 1) return refuse('the page does not know yet how far the stream has gone');
+  // The first look precedes Play. If still paused on the next one, seek to the old edge to fetch
+  // that piece. Waiting for play would leave a paused stream there forever. Speed need not wait.
+  const atEdge = seconds !== null && goal < seconds && goal - place < 1;
+  const waitForEdge = atEdge && (!v.paused || mark.waitedAt !== knownEnd);
+  mark.waitedAt = atEdge ? knownEnd : null;
   const errors = [], reach = v.seekable, last = reach.length - 1, fromRate = v.playbackRate, ahead = live ? place - v.currentTime : 0;
   // The element reaches an hour past the furthest place its page has been. Beyond that only the player gets
   // there, as YouTube's own bar does.
   const far = goal !== null && live && last >= 0 && goal - ahead > reach.end(last) && typeof player.seekTo === 'function';
   const aim = goal === null ? null : far || last < 0 ? goal : Math.min(Math.max(goal, reach.start(0) + ahead), reach.end(last) + ahead);
-  if (goal !== null) { try { if (far) player.seekTo(goal, true); else v.currentTime = goal - ahead; } catch (e) { errors.push(String(e)); } }
+  if (aim !== null && !waitForEdge) { try { if (far) player.seekTo(aim, true); else v.currentTime = aim - ahead; } catch (e) { errors.push(String(e)); } }
   if (rate !== null) { try { v.playbackRate = rate; } catch (e) { errors.push(String(e)); } }
   if (pause) v.pause();
-  return { error: errors.length ? errors.join('; ') : null, from: place, aim, fromRate };
+  return { error: errors.length ? errors.join('; ') : null, from: place, aim, fromRate, waitForEdge };
 })()
 """;
+
+    private static string LookExpired(string wait, PlayerState seen) => $$"""
+!mark || mark.id !== {{JsonSerializer.Serialize(wait)}} || mark.looks !== {{seen.Look.ToString(CultureInfo.InvariantCulture)}} || !mark.seen
+    || location.href !== {{JsonSerializer.Serialize(seen.DocumentUrl)}} || !inPlayer || inPlayer !== {{JsonSerializer.Serialize(seen.InPlayer)}}
+""";
+
+    private static string GuardReturn((string Wait, PlayerState Seen)? after) => after is { } look
+        ? $"{AskPlayer} if ({LookExpired(look.Wait, look.Seen)}) return false;"
+        : "";
 
     private const string CanonicalUrlScript = @"
 (() => {
@@ -374,6 +396,7 @@ public static class YouTubeDomBridge
                     : null,
                 InPlayer = root.TryGetProperty("videoId", out var name) && name.ValueKind == JsonValueKind.String ? name.GetString() : null,
                 HasPlayed = root.GetProperty("hasPlayed").GetBoolean(),
+                PlayedFromStart = Says("playedFromStart"),
                 IsStarted = root.GetProperty("started").GetBoolean(),
                 IsLive = Says("isLive"),
                 LiveEdge = root.TryGetProperty("liveEdge", out var edge) && edge.ValueKind == JsonValueKind.Number
@@ -421,9 +444,9 @@ public static class YouTubeDomBridge
     /// <summary>Plays the video, unless a returned one was played or paused by someone meanwhile.</summary>
     /// <param name="unlessPlayed">A new page starts its video itself. If it has played and stands still by
     /// now, somebody paused it.</param>
-    public static Task PlayAsync(CoreWebView2 webView, bool unlessPlayed = false) =>
+    public static Task PlayAsync(CoreWebView2 webView, bool unlessPlayed = false, (string Wait, PlayerState Seen)? after = null) =>
         ExecuteVoidAsync(webView,
-            $"(() => {{ const v = {VideoSelector}, mark = window.__piplayWait; if (v && !(mark && mark.play){(unlessPlayed ? " && !v.played.length" : "")}) {{ const p = v.play(); if (p && p.catch) p.catch(() => {{}}); }} }})()",
+            $"(() => {{ const v = {VideoSelector}, mark = window.__piplayWait; if (v && !(mark && mark.play){(unlessPlayed ? " && !v.played.length" : "")}) {{ {GuardReturn(after)} const p = v.play(); if (p && p.catch) p.catch(() => {{}}); }} }})()",
             "play");
 
     /// <summary>Sets a returned video's time and speed and pauses it, if its page is still the one in
@@ -454,15 +477,16 @@ public static class YouTubeDomBridge
     /// <summary>Give the Source its sound back, unless someone has set it meanwhile. The speed goes with the
     /// position, see <see cref="RetimeAsync"/>.</summary>
     /// <returns>False when the page has no video, or did not answer.</returns>
-    public static async Task<bool> ApplySoundAsync(CoreWebView2 webView, double? volume, bool? muted) =>
+    public static async Task<bool> ApplySoundAsync(CoreWebView2 webView, double? volume, bool? muted,
+        (string Wait, PlayerState Seen)? after = null) =>
         volume is null && muted is null
-            || IsTrue(await ExecuteAsync(webView, BuildApplySoundScript(volume, muted), "sound apply"));
+            || IsTrue(await ExecuteAsync(webView, BuildApplySoundScript(volume, muted, after), "sound apply"));
 
-    internal static string BuildApplySoundScript(double? volume, bool? muted)
+    internal static string BuildApplySoundScript(double? volume, bool? muted, (string Wait, PlayerState Seen)? after = null)
     {
         var volumeScript = volume is null ? string.Empty : $"v.volume = {Js(Math.Clamp(volume.Value, 0.0, 1.0))};";
         var mutedScript = muted is null ? string.Empty : $"v.muted = {(muted.Value ? "true" : "false")};";
-        return $"(() => {{ const v = {VideoSelector}, mark = window.__piplayWait; if (!v) return false; if (!mark || !mark.sound) {{ {volumeScript} {mutedScript} }} return true; }})()";
+        return $"(() => {{ const v = {VideoSelector}, mark = window.__piplayWait; if (!v) return false; {GuardReturn(after)} if (!mark || !mark.sound) {{ {volumeScript} {mutedScript} }} return true; }})()";
     }
 
     /// <summary>Read the page's canonical URL (or location.href) for the currently playing item.</summary>

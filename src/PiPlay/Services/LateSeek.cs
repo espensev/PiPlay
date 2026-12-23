@@ -25,6 +25,7 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
     // What is still owed.
     private int? _seconds = seconds;
     private double? _rate = playbackRate;
+    private readonly bool _returnedPaused = pause;
     private bool _pause = pause;
 
     // What was written and not looked at since. From is null if the page did not say.
@@ -42,6 +43,8 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
     /// <summary>Marks what this wait put into the page. Another document does not have it.</summary>
     internal string Id { get; init; } = Guid.NewGuid().ToString("N");
 
+    internal bool OpensPage { get; init; }
+
     /// <summary>The sound, once the page did not take it: it hung, or had no video yet.</summary>
     internal (double? Volume, bool? Muted)? Sound { get; set; }
 
@@ -57,7 +60,7 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
     /// <param name="giveSound">Tells whether the page took it.</param>
     /// <returns>Whether there is nothing left to do.</returns>
     internal async Task<bool> TryFinishAsync(string? address, Func<Task<PlayerState?>> read,
-        Func<PlayerState, int?, double?, bool, Task<RetimeResult>> retime, Func<double?, bool?, Task<bool>> giveSound)
+        Func<PlayerState, int?, double?, bool, Task<RetimeResult>> retime, Func<PlayerState, double?, bool?, Task<bool>> giveSound)
     {
         var asked = Clock();
         _began ??= asked;
@@ -71,7 +74,7 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
         // A player that does not name its video may still hold the one before (see PlayerState.Settle).
         if (Follow(await read(), asked) is not { VideoId: not null } state) return false;
 
-        if (Sound is { } sound && await giveSound(sound.Volume, sound.Muted)) Sound = null;
+        if (Sound is { } sound && await giveSound(state, sound.Volume, sound.Muted)) Sound = null;
         if (IsDone) return true;
 
         // A stream that tells no place takes none, and the speed need not wait for it.
@@ -89,7 +92,7 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
             return false;
         }
         if (result.Error is { } error) Log.Warn($"Returned video: the page did not take its position or speed ({error}).");
-        if (time is { } second) _sentTime = (result.From ?? state.CurrentTime, result.Aim ?? second, asked);
+        if (time is { } second && !result.WaitForEdge) _sentTime = (result.From ?? state.CurrentTime, result.Aim ?? second, asked);
         if (rate is { } speed) _sentRate = (result.FromRate ?? state.PlaybackRate, speed);
         if (pause) _pause = false;   // once: who plays it after this wants it to play
         return IsDone;   // time and speed are not: only the next look tells whether they stayed
@@ -107,7 +110,7 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
     private PlayerState? Follow(PlayerState? state, long asked)
     {
         if (state is null) return null;   // no answer, so whatever moves meanwhile shows at the next one
-        var own = state.IsOf(videoId) ? state : null;
+        var own = state.VideoId == videoId ? state : null;
         var (before, isFirst) = (_last, _page is null);
         _last = (own?.CurrentTime, own is { IsStarted: true } ? own.PlaybackRate : null, asked);
         if (own is null) return null;
@@ -144,6 +147,9 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
                 return;
             }
             _looksWithoutPlace = 0;
+            // While paused at both ends even a one-second change was intentional.
+            var standing = _returnedPaused && own.Paused;
+            var tolerance = standing ? 0 : Near;
             // An ad holds the video where it stands, and playing only moves it on.
             bool IsAt(double place, long since, int near = Near) =>
                 at >= place - near && at <= place + (Clock() - since) / 1000.0 * Math.Max(2, own.PlaybackRate ?? 0) + Near;
@@ -152,9 +158,11 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
             {
                 _sentTime = null;
                 // A stream goes only as far as its page knows of, and the page learns more there. That was a step.
-                var isStep = own.IsLive && sent.To < wanted - Near;
-                if (!isStep && IsAt(sent.To, sent.At, own.IsLive ? Piece : Near)) _seconds = null;
-                else if (!isStep && sent.From is { } from && !IsAt(from, sent.At)) PickedAnotherTime();
+                var isStep = own.IsLive && sent.To < wanted - tolerance;
+                var backWhereItStood = standing && sent.From is { } old && at == Math.Floor(old) && at != Math.Floor(sent.To);
+                var landed = !backWhereItStood && IsAt(sent.To, sent.At, own.IsLive ? Piece : Near);
+                if (landed && !isStep) _seconds = null;
+                else if (!landed && sent.From is { } from && !IsAt(from, sent.At)) PickedAnotherTime();
                 else if (++_timesTimeFellShort == Tries)
                 {
                     Log.Warn($"Returned video: its position was not set (the page is at {at} s).");
@@ -162,7 +170,9 @@ internal sealed class LateSeek(string videoId, int? seconds, double? playbackRat
                 }
             }
             else if (before.Place is { } last && !IsAt(last, before.At)) PickedAnotherTime();
-            else if (own is { IsStarted: true, PlaybackRate: not null } && Math.Abs(at - wanted) <= Near)
+            else if (OpensPage && wanted == 0 && own.PlayedFromStart)
+                _seconds = null;   // the video began there before the first look
+            else if (own is { IsStarted: true, PlaybackRate: not null } && Math.Abs(at - wanted) <= tolerance)
                 _seconds = null;   // YouTube has started it there itself
         }
 

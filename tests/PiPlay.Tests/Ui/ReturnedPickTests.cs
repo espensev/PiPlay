@@ -185,6 +185,21 @@ public class ReturnedPickTests : IDisposable
     });
 
     [Fact]
+    public void A_waiting_volume_and_play_do_not_move_to_another_video_as_the_page_loads() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB();
+        StaTestThread.PumpFor(100);
+        source.AfterLook = () => source.PageIsNow($"{Watch}{A}",
+            $"(page.address = '{Watch}{A}', page.setVideo('{A}', 12), page.media.volume = 0.7, page.media.muted = true, page.media.paused = true, page.media.played.length = 0)");
+        source.HasLoaded();
+        StaTestThread.PumpFor(150);
+
+        Assert.Equal("[0.7,true]", source.Page.Does("[page.media.volume, page.media.muted]"));
+        Assert.True(source.Page.Paused);
+        source.Expect(12, 1);
+    });
+
+    [Fact]
     public void A_sound_picked_just_before_PiPlay_sets_it_stays() => StaTestThread.Invoke(() =>
     {
         var source = ThatLoadsB();
@@ -288,6 +303,21 @@ public class ReturnedPickTests : IDisposable
         StaTestThread.PumpFor(100);
 
         source.Expect(0, 1.5);
+    });
+
+    [Theory]
+    [InlineData(1, 0, 1)]
+    [InlineData(3, 0, 3)]
+    [InlineData(6, 0, 6)]
+    [InlineData(6, 5, 0)]   // YouTube resumed elsewhere
+    public void A_video_already_playing_from_zero_is_not_started_over(int at, int began, int expected) => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB(at: 0, startsAt: at);
+        source.Page.Does($"page.media.played = {{ length: 1, start: () => {began}, end: () => {at} }}");
+        source.HasLoaded();
+        StaTestThread.PumpFor(150);
+        source.Expect(expected, 1.5);
+        if (expected == at) Assert.Equal([$"{B} playbackRate=1.5"], source.Page.Writes);
     });
 
     [Theory]
