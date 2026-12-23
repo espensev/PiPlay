@@ -47,7 +47,9 @@ internal static class Prompt
         {
             Title = title,
             Owner = owner,
-            Topmost = owner?.Topmost ?? false,
+            // Also above a pinned Popout that lies over the owner: behind it, PiPlay would seem frozen.
+            Topmost = owner?.Topmost == true ||
+                      Application.Current.Windows.OfType<Window>().Any(w => w.IsVisible && w.Topmost),
             Width = 480,
             MaxHeight = maxHeight,
             SizeToContent = SizeToContent.Height,

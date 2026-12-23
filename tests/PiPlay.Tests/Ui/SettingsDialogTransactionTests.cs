@@ -135,6 +135,62 @@ public class SettingsDialogTransactionTests : IDisposable
             Assert.Equal(TimeSpan.FromMilliseconds(1200), player.FadeIdleDelayForTests);
         });
 
+    [Theory]
+    [InlineData(false)]   // Clear browser data
+    [InlineData(true)]    // Reset app state
+    public void Settings_closed_by_a_privacy_action_keeps_nothing_that_was_only_tried(bool reset) =>
+        StaTestThread.Invoke(() =>
+        {
+            new SettingsService().Save(new AppSettings());
+            var w = new MainWindow();
+            new System.Windows.Interop.WindowInteropHelper(w).EnsureHandle();
+            var fileBefore = File.ReadAllBytes(AppPaths.SettingsFile);
+
+            OpenSettingsHidden(w, dialog =>
+            {
+                ((ToggleButton)dialog.FindName("ThemeSoftGlassPreset")!).IsChecked = true;
+                Assert.True(dialog.AppearanceChanged);
+                w.BeginBrowserDataClearGatesForTests();   // the action itself does not run here
+                // What the button does once its question is answered with yes.
+                typeof(SettingsWindow).GetProperty("RequestedAction",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                    .SetValue(dialog, reset ? PrivacyAction.ResetAppState : PrivacyAction.ClearBrowserData);
+                dialog.DialogResult = true;
+            });
+
+            Assert.Equal(fileBefore, File.ReadAllBytes(AppPaths.SettingsFile));
+            Assert.Equal(ThemeColors.ParseColor("#050609"),
+                ((SolidColorBrush)Application.Current.Resources["AppBackground"]).Color);
+            Assert.Equal(1.0, ((Border)w.FindName("MainBarBackdrop")!).Opacity);
+        });
+
+    [Fact]
+    public void Settings_Done_that_cannot_be_written_says_so_and_is_written_on_close() =>
+        StaTestThread.Invoke(() =>
+        {
+            new SettingsService().Save(new AppSettings());
+            var w = new MainWindow();
+            new System.Windows.Interop.WindowInteropHelper(w).EnsureHandle();
+            var said = new List<string>();
+            w.WarnNotSaved = (_, why) => said.Add(why);
+
+            using (new FileStream(AppPaths.SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                OpenSettingsHidden(w, dialog =>
+                {
+                    ((ToggleButton)dialog.FindName("ThemeSoftGlassPreset")!).IsChecked = true;
+                    ((Button)dialog.FindName("DoneButton")!).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                });
+            }
+
+            Assert.Equal([SettingsService.NotWrittenYet], said);
+            Assert.Equal(ThemeColors.ParseColor("#070C14"),
+                ((SolidColorBrush)Application.Current.Resources["AppBackground"]).Color);
+
+            w.Close();
+            Assert.Equal("soft-glass", new SettingsService().Load().Theme.ThemeId);
+        });
+
     [Fact]
     public void Settings_Done_after_trying_another_theme_keeps_the_saved_adjustments() =>
         StaTestThread.Invoke(() =>

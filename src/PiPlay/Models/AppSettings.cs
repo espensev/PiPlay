@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using PiPlay.Theme;
 
 namespace PiPlay.Models;
@@ -14,6 +15,38 @@ public sealed class AppSettings
     /// block once for files saved before the theme model existed (no theme block present).
     /// </summary>
     public const int CurrentSchemaVersion = 5;
+
+    /// <summary>
+    /// What settings.json held when PiPlay last read or wrote it. Another version that PiPlay could start
+    /// with is not PiPlay's to replace. Null for settings that replace anything. Never stored, like the fields
+    /// below: the serializer reads public properties only.
+    /// </summary>
+    internal string? OnDisk { get; set; }
+
+    /// <summary>The recovery copy seen alongside this file or staged by this session.</summary>
+    internal string? KnownRecovery { get; set; }
+
+    // Only accepted profile edits and resets advance this value. Ordinary
+    // saves carry it unchanged, even if a different session closes later.
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    internal long ProfileRevision { get; set; }
+
+    internal AppSettings WithProfileRevision(long revision)
+    {
+        var candidate = (AppSettings)MemberwiseClone();
+        candidate.ProfileRevision = revision;
+        return candidate;
+    }
+
+    /// <summary>There was no settings.json, and nothing is saved yet. Once a file turns up, nothing will be.</summary>
+    internal bool HadNoFile { get; set; }
+
+    /// <summary>
+    /// settings.json holds a version that PiPlay has not taken over, so nothing is saved. Without
+    /// <see cref="OnDisk"/> these are defaults that must never replace it. Otherwise somebody has put it there
+    /// since, and <see cref="Services.SettingsService.Save"/> looks each time whether it still is.
+    /// </summary>
+    internal bool IsStandIn { get; set; }
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
     public string LastUrl { get; set; } = "https://www.youtube.com/";

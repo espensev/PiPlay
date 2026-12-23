@@ -35,6 +35,9 @@ public partial class App : Application
     private readonly HandoffRequestLedger _handoffLedger = new();
     private readonly DispatcherFaultPolicy _dispatcherFaults = new();
     private bool _shuttingDown;
+    // The address to open once the window is there: this launch's own, or that of a second launch
+    // that arrived while the question about the settings was still open.
+    private string? _launchUrl;
 
     private static int GetCurrentSessionId()
     {
@@ -98,28 +101,56 @@ public partial class App : Application
         base.OnStartup(e);
 
         DispatcherUnhandledException += OnDispatcherUnhandledException;
+        _launchUrl = launchUrl;
         StartPipeServer();
 
+        if (CreateMainWindow(new SettingsService(), Resources, AskAboutUnreadableSettings) is not { } main)
+        {
+            Shutdown(0);
+            return;
+        }
+        MainWindow = main;
+        main.Show();
+
+        if (!string.IsNullOrEmpty(_launchUrl))
+            main.NavigateTo(_launchUrl);
+    }
+
+    /// <summary>The main window with the user's settings, or null when the user would rather not start.</summary>
+    internal static MainWindow? CreateMainWindow(
+        SettingsService service, ResourceDictionary resources, Func<MessageBoxResult> ask)
+    {
         // Load once, then use the same sanitized object both for the resources parsed by the first
         // window and for MainWindow itself. A failure here must never block startup.
-        AppSettings? bootSettings = null;
+        AppSettings? settings = null;
         try
         {
-            bootSettings = new SettingsService().Load();
-            ThemeResourceApplier.Apply(Resources, bootSettings.Theme);
+            settings = service.LoadForStart(ask);
+            if (settings is null)
+            {
+                Log.Info("Not started: the settings could not be read.");
+                return null;
+            }
+            ThemeResourceApplier.Apply(resources, settings.Theme);
         }
         catch (Exception ex)
         {
             Log.Error("Failed to apply theme resources at startup; using defaults.", ex);
         }
-
-        var main = bootSettings is null ? new MainWindow() : new MainWindow(bootSettings);
-        MainWindow = main;
-        main.Show();
-
-        if (!string.IsNullOrEmpty(launchUrl))
-            main.NavigateTo(launchUrl);
+        return settings is null ? new MainWindow() : new MainWindow(settings);
     }
+
+    // A native box, like the other messages before the main window: the app would close with a window
+    // of its own, and the theme is in the file that cannot be read.
+    private static MessageBoxResult AskAboutUnreadableSettings() => MessageBox.Show(
+        "PiPlay can't read your settings. Another program may be using the file:\n" +
+        $"{AppPaths.SettingsFile}\n\n" +
+        "Close that program and try again, or continue without your profiles and settings.\n\n" +
+        "If you continue, the file stays as it is, and nothing you change is saved until you restart PiPlay.",
+        "PiPlay",
+        MessageBoxButton.CancelTryContinue,
+        MessageBoxImage.Warning,
+        MessageBoxResult.TryAgain);
 
     protected override void OnExit(ExitEventArgs e)
     {
@@ -241,6 +272,13 @@ public partial class App : Application
     private void OnSecondInstance(string? url)
     {
         if (MainWindow is MainWindow main)
+        {
             main.ActivateFromSecondInstance(url);
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(url)) _launchUrl = url;
+        // Only the question about the settings can be open now, perhaps behind another window.
+        WindowPlacementService.Raise(WindowPlacementService.FindMessageBox());
     }
 }
