@@ -71,3 +71,11 @@ pwsh -NoProfile -File .\scripts\Test-UiSmoke.ps1 -ExePath (Join-Path $stableRoot
 ```
 
 Complete the [live playback checks](docs/PiPlay_Product_Engineering_Spec.md#223-end-user-acceptance) on that copy.
+
+### Publish the verified ZIP
+
+Use PowerShell 7.4 or later. Run `./scripts/Publish-Release.ps1` to recheck the deployed copy, committed Stable tag and original archive. Supply `-Archive` if the original ZIP moved. The command reads `PIPLAY_STABLE_ROOT` or accepts `-DeployRoot`.
+
+Only after release approval and publication of the matching tag, provide `GH_TOKEN` with repository contents write access and run `./scripts/Publish-Release.ps1 -Publish`. The command uploads the verified bytes, checks the asset digest and reports the release URL. Retry the same command after an upload error. It resumes a missing asset and leaves a matching one in place. Investigate any digest conflict before proceeding. No rebuild or reinstall is required.
+
+Run `./scripts/Test-StableRelease.ps1` for offline archive and API fixtures.
