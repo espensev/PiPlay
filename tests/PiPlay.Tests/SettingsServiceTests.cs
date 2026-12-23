@@ -26,6 +26,44 @@ public class SettingsServiceTests : IDisposable
     }
 
     [Fact]
+    public void An_unreadable_file_that_arrives_after_a_missing_start_blocks_even_later_saves()
+    {
+        var service = new SettingsService(_path) { WritePatience = TimeSpan.Zero };
+        var mine = service.Load();
+        using (new FileStream(_path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+            Assert.False(service.Save(mine));
+            Assert.False(File.Exists(_path + ".tmp"));
+        }
+        File.Delete(_path);
+        Assert.False(service.Save(mine));
+        Assert.False(File.Exists(_path));
+    }
+
+    [Fact]
+    public void A_second_session_cannot_replace_the_candidate_during_a_swap()
+    {
+        SaveProfile();
+        var other = new SettingsService(_path) { WritePatience = TimeSpan.Zero };
+        File.WriteAllText(_path + ".lock", ""); // A power loss may leave the file without an owner.
+        var reset = new SettingsService(_path)
+        {
+            WritePatience = TimeSpan.Zero,
+            BeforeSwap = () =>
+            {
+                var edit = new AppSettings { AutoPopout = true };
+                Assert.False(other.SaveProfiles(edit));
+                Assert.True(other.Load().IsStandIn);
+            },
+        };
+        Assert.NotNull(reset.Reset());
+        var saved = other.Load();
+        Assert.False(saved.IsStandIn);
+        Assert.Empty(saved.Profiles);
+        Assert.False(saved.AutoPopout);
+    }
+
+    [Fact]
     public void Load_returns_defaults_when_file_missing()
     {
         var svc = new SettingsService(_path);
@@ -920,6 +958,140 @@ public class SettingsServiceTests : IDisposable
         var settings = svc.LoadForStart(() => throw new InvalidOperationException("The user was asked."));
 
         Assert.True(svc.Save(settings!));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_only_whole_profile_survives_a_failed_reset_after_continue(bool reset)
+    {
+        var original = SaveProfile();
+        var closing = new SettingsService(_path);
+        var mine = closing.Load();
+        var recovery = _path + ".tmp";
+        using (new FileStream(_path, FileMode.Create, FileAccess.Write, FileShare.Read))
+        {
+            Assert.False(closing.Save(mine, wait: true));
+            Assert.Equal(original, File.ReadAllBytes(recovery));
+            var next = new SettingsService(_path) { StartPatience = TimeSpan.Zero };
+            var defaults = next.LoadForStart(() => MessageBoxResult.Continue)!;
+            Assert.True(defaults.IsStandIn);
+            if (reset) Assert.Null(next.Reset());
+            Assert.False(next.Save(defaults, wait: true));
+        }
+
+        var left = File.Exists(recovery) ? File.ReadAllBytes(recovery) : null;
+        Assert.Equal("Saved", OnlyProfile());
+        Assert.Equal(original, left);
+        Assert.Equal(original, File.ReadAllBytes(_path));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Reset_commits_only_after_the_swap_and_cannot_resurrect_the_old_profile(bool interrupt)
+    {
+        var original = SaveProfile();
+        var recovery = _path + ".tmp";
+        File.Move(_path, recovery);
+        File.WriteAllText(_path, "{");
+        var sawOriginal = false;
+        var svc = new SettingsService(_path)
+        {
+            WritePatience = TimeSpan.Zero,
+            BeforeSwap = () =>
+            {
+                sawOriginal = File.ReadAllBytes(recovery).SequenceEqual(original);
+                if (interrupt) throw new IOException("Interrupted before the swap");
+            },
+        };
+
+        var fresh = svc.Reset();
+
+        Assert.True(sawOriginal);
+        if (interrupt)
+        {
+            Assert.Null(fresh);
+            Assert.Equal(original, File.ReadAllBytes(recovery));
+            Assert.Equal("Saved", OnlyProfile());
+            return;
+        }
+
+        Assert.NotNull(fresh);
+        Assert.False(File.Exists(recovery));
+        Assert.Empty(new SettingsService(_path).Load().Profiles);
+        File.Delete(_path);
+        Assert.Empty(new SettingsService(_path).Load().Profiles);
+        Assert.True(svc.Save(fresh));
+        File.WriteAllText(_path, Theirs);
+        Assert.False(svc.Save(fresh));
+        Assert.Equal(Theirs, File.ReadAllText(_path));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Interruption_on_either_side_of_the_reset_swap_has_one_recovery_outcome(bool committed)
+    {
+        var original = SaveProfile();
+        File.Move(_path, _path + ".previous");
+        File.WriteAllText(_path + ".pending", "{}");
+        if (committed)
+        {
+            File.Move(_path + ".pending", _path);
+            File.Delete(_path); // even losing the new settings must not resurrect the old ones
+        }
+
+        var next = new SettingsService(_path).Load();
+        Assert.False(next.IsStandIn);
+        if (committed) Assert.Empty(next.Profiles);
+        else Assert.Equal(original, File.ReadAllBytes(_path));
+    }
+
+    [Fact]
+    public void A_held_recovery_file_prevents_reset_before_the_live_file_changes()
+    {
+        var original = SaveProfile();
+        File.WriteAllBytes(_path + ".tmp", original);
+        using (new FileStream(_path + ".tmp", FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.Null(new SettingsService(_path) { WritePatience = TimeSpan.Zero }.Reset());
+
+        Assert.Equal(original, File.ReadAllBytes(_path));
+        Assert.Equal(original, File.ReadAllBytes(_path + ".tmp"));
+    }
+
+    [Theory]
+    [InlineData(MessageBoxResult.Cancel)]
+    [InlineData(MessageBoxResult.Continue)]
+    [InlineData(MessageBoxResult.TryAgain)]
+    public void Another_damaged_file_after_quarantine_asks_before_trying_again(MessageBoxResult answer)
+    {
+        File.WriteAllText(_path, "{");
+        var moved = 0;
+        var asked = 0;
+        var svc = new SettingsService(_path)
+        {
+            AfterQuarantine = () =>
+            {
+                if (++moved < 5) File.WriteAllText(_path, "[");
+            },
+        };
+        var result = svc.LoadForStart(() =>
+        {
+            asked++;
+            if (answer == MessageBoxResult.TryAgain) File.WriteAllText(_path, Theirs);
+            return answer;
+        });
+
+        Assert.Equal(1, moved);
+        Assert.Equal(1, asked);
+        if (answer == MessageBoxResult.TryAgain) Assert.Equal("Theirs", Assert.Single(result!.Profiles).Name);
+        else
+        {
+            if (answer == MessageBoxResult.Cancel) Assert.Null(result);
+            else Assert.False(svc.Save(result!));
+            Assert.Equal("[", File.ReadAllText(_path));
+        }
     }
 
     [Fact]

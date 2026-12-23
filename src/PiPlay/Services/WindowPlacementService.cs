@@ -136,6 +136,22 @@ public static class WindowPlacementService
         SetWindowPos(hwnd, new IntPtr(-2), 0, 0, 0, 0, keepPlaceAndSize);   // HWND_NOTOPMOST
     }
 
+    /// <summary>
+    /// The native message box that this thread shows, if any. The process's main window can be another one:
+    /// Windows puts a helper of its own into the process, always on top and without an owner.
+    /// </summary>
+    internal static IntPtr FindMessageBox()
+    {
+        var box = IntPtr.Zero;
+        EnumThreadWindows(GetCurrentThreadId(), (window, _) =>
+        {
+            var name = new char[8];
+            if (IsWindowVisible(window) && new string(name, 0, GetClassName(window, name, name.Length)) == "#32770") box = window;
+            return box == IntPtr.Zero;
+        }, IntPtr.Zero);
+        return box;
+    }
+
     internal static bool SetPlacementAtTargetDpiForTests(Func<uint> getDpi, Func<bool> setPlacement) =>
         SetPlacementAtTargetDpi(getDpi, setPlacement);
 
@@ -259,6 +275,20 @@ public static class WindowPlacementService
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
+
+    private delegate bool ThreadWindowProc(IntPtr hwnd, IntPtr data);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumThreadWindows(uint threadId, ThreadWindowProc callback, IntPtr data);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+
+    [DllImport("user32.dll", EntryPoint = "GetClassNameW", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hwnd, [Out] char[] name, int length);
 
     [DllImport("user32.dll", EntryPoint = "SetPropW", CharSet = CharSet.Unicode)]
     private static extern bool SetProp(IntPtr hWnd, string lpString, IntPtr hData);

@@ -48,7 +48,9 @@ public partial class MainWindow : Window
 
     private readonly SettingsService _settingsService = new();
     private AppSettings _settings;
-    private bool _saidNotSaved;   // that this session saves nothing any more
+    // Remember only fingerprints while saves are blocked, never copies of every settings file.
+    private readonly HashSet<string> _reportedVersions = [];
+    private readonly HashSet<string> _queuedWarnings = [];
     // Header tier state: the channel tag only exists while a non-default channel is showing, and the
     // currently applied tier decides whether it (and the brand) are visible.
     private bool _channelTitled;
@@ -169,7 +171,6 @@ public partial class MainWindow : Window
         Controls.KeyboardPlace.KeepIn(this);
 
         _settings = initialSettings ?? _settingsService.Load();
-        _saidNotSaved = _settings.IsStandIn;   // the question at start said it
         // A saved placement decides where the window starts, so the XAML's CenterScreen start, which
         // follows the display the cursor is on, is switched off (spec 16.4).
         if (_settings.MainWindow.Placement is { Width: > 0, Height: > 0 })
@@ -1678,8 +1679,12 @@ public partial class MainWindow : Window
         var (profiles, active, origin) = (_settings.Profiles, _settings.ActiveProfileName, _popoutOrigin);
         _settings.Profiles = profiles.ToList();
         change();
-        var written = Save(wait: true);
-        if (written) Log.Info(done);
+        var written = _settingsService.SaveProfiles(_settings);
+        if (written)
+        {
+            ForgetWarnings();
+            Log.Info(done);
+        }
         else (_settings.Profiles, _settings.ActiveProfileName, _popoutOrigin) = (profiles, active, origin);
         RefreshProfiles();
         return written;
@@ -1711,7 +1716,11 @@ public partial class MainWindow : Window
 
     private void SayNotSaved(Window asker, string why = SettingsService.NotWritten)
     {
-        _saidNotSaved = _settings.IsStandIn;
+        if (_settings.IsStandIn && _settingsService.ExternalVersion is { } version)
+        {
+            _queuedWarnings.Remove(version);
+            _reportedVersions.Add(version);
+        }
         WarnNotSaved(ReferenceEquals(asker, _player) ? asker : this,   // a Popout can close behind its own dialog
             _settings.IsStandIn ? SettingsService.NotSaved(_settings) : why);
     }
@@ -1719,8 +1728,14 @@ public partial class MainWindow : Window
     private bool Save(bool wait = false)
     {
         var written = _settingsService.Save(_settings, wait);
-        if (written) _saidNotSaved = false;   // nobody else's version is there, and the next one is news
+        if (written) ForgetWarnings();
         return written;
+    }
+
+    private void ForgetWarnings()
+    {
+        _queuedWarnings.Clear();
+        _reportedVersions.Clear();
     }
 
     /// <summary>
@@ -1729,11 +1744,14 @@ public partial class MainWindow : Window
     /// </summary>
     private void SaveSettings()
     {
-        if (Save() || !_settings.IsStandIn || _saidNotSaved) return;
-        _saidNotSaved = true;
+        // Continue already explained a session that never managed to read the file.
+        if (Save() || !_settings.IsStandIn || _settingsService.ExternalVersion is not { } version ||
+            _reportedVersions.Contains(version) || !_queuedWarnings.Add(version)) return;
         Dispatcher.BeginInvoke(() =>
         {
-            if (!_mainWindowClosing) SayNotSaved(this);
+            if (!_queuedWarnings.Remove(version) || _mainWindowClosing || !_settings.IsStandIn) return;
+            _reportedVersions.Add(version);
+            WarnNotSaved(this, SettingsService.NotSaved(_settings));
         }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
     }
 
@@ -1996,7 +2014,7 @@ public partial class MainWindow : Window
     {
         if (_settingsService.Reset() is not { } fresh) return false;
         _settings = fresh;
-        _saidNotSaved = false;
+        ForgetWarnings();
         ApplyTopmost(false);
         ApplyAuto(false);
         ApplyThemeResources();

@@ -50,6 +50,9 @@ public sealed class SettingsService
 
     internal Action BeforeSwap { get; init; } = () => { };   // tests act as another program here
 
+    internal Action? AfterQuarantine { get; init; }
+    internal string? ExternalVersion { get; private set; }
+
     private readonly string _path;
     private bool _writeFailed;
     private (string? Text, Stopwatch Since)? _unsettled;
@@ -78,34 +81,47 @@ public sealed class SettingsService
     /// <param name="patience">How long to keep trying a file that is there but does not open.</param>
     public AppSettings Load(TimeSpan patience = default)
     {
-        string? json;
+        var elapsed = Stopwatch.StartNew();
+        TimeSpan Remaining() => patience - elapsed.Elapsed;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            using var access = Patiently(LockForLoad, Remaining());
+            if (access is null)
+            {
+                // A read-only directory can still contain a readable settings file.
+                // Do not recover, quarantine or clean up without the staging lock.
+                return Read(Remaining()) is { } readable ? Parse(readable) : StandIn();
+            }
             foreach (var files in new[] { Damaged, Displaced })
                 DeleteFiles(files, f => File.GetLastWriteTime(f) < DateTime.Now.AddDays(-30));
-            json = Read(patience) ?? Patiently(TakeUnfinished, patience);
+
+            Patiently(RecoverTransaction, Remaining());
+
+            // At most one quarantine per attempt. If another damaged file immediately takes
+            // its place, leave it alone and ask. Try Again starts a new budget.
+            for (var moved = false; ; moved = true)
+            {
+                var json = Read(Remaining()) ?? Patiently(TakeUnfinished, Remaining());
+                if (json is null)
+                {
+                    Log.Info("Settings file not found; starting with defaults.");
+                    return New();
+                }
+
+                try { return Parse(json); }
+                catch (Exception ex)
+                {
+                    Log.Error("Settings are damaged.", ex);
+                    if (moved || !Quarantine(json, Remaining())) return StandIn();
+                    AfterQuarantine?.Invoke();
+                }
+            }
         }
         catch (Exception ex)
         {
-            // Nothing is known about what is in it, so it is neither moved aside nor written over.
             Log.Error("Settings could not be read; using defaults that are not saved.", ex);
             return StandIn();
-        }
-
-        if (json is null)
-        {
-            Log.Info("Settings file not found; starting with defaults.");
-            return New();
-        }
-
-        try { return Parse(json); }
-        catch (Exception ex)
-        {
-            Log.Error("Settings are damaged; quarantining them.", ex);
-            // Not moved aside, the damaged file is still the only copy. Once it is out of the way, this is a
-            // start without a file, and a save that failed over it may lie beside it.
-            return Quarantine(json, patience) ? Load(patience) : StandIn();
         }
     }
 
@@ -168,19 +184,24 @@ public sealed class SettingsService
     /// closing. Otherwise a file that stays unwritable would cost the wait with every click on Pin.
     /// </param>
     /// <returns>False when the settings did not reach the file.</returns>
-    public bool Save(AppSettings settings, bool wait = false)
-    {
-        if (HasOnlyDefaults(settings))   // not written even once the file is gone
-        {
-            Log.Info("Settings not saved: settings.json holds something that PiPlay has not read.");
-            return false;
-        }
+    public bool Save(AppSettings settings, bool wait = false) => Save(settings, wait, transactional: false);
 
+    internal bool SaveProfiles(AppSettings settings) => Save(settings, wait: true, transactional: true);
+
+    private bool Save(AppSettings settings, bool wait, bool transactional)
+    {
         try
         {
+            if (HasOnlyDefaults(settings))   // not written even once the file is gone
+            {
+                if (settings.HadNoFile && Read(TimeSpan.Zero) is { } version)
+                    ExternalVersion = Fingerprint(version);
+                return false;
+            }
+
             Sanitize(settings);
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            var written = AtomicWrite(settings, wait || !_writeFailed);
+            var written = AtomicWrite(settings, wait || !_writeFailed, transactional);
             if (!written && !settings.IsStandIn)
                 Log.Warn("Settings not saved: settings.json was changed outside PiPlay, and that version stays.");
             settings.IsStandIn = !written;
@@ -206,12 +227,11 @@ public sealed class SettingsService
         {
             var dir = Path.GetDirectoryName(_path)!;
             Directory.CreateDirectory(dir);
-            AtomicWrite(fresh, wait: true);
+            AtomicWrite(fresh, wait: true, transactional: true);
         }
         catch (Exception ex)
         {
             Log.Error("Failed to reset app state.", ex);
-            try { File.Delete(Unfinished); } catch { /* the next save writes it anew */ }   // defaults nobody has got
             return null;
         }
 
@@ -220,35 +240,131 @@ public sealed class SettingsService
         return fresh;
     }
 
+    // Channels and Windows sessions may share a data root. The lock covers recovery and
+    // the whole swap, including retries and cleanup. Windows releases it on process exit.
+    private FileStream OwnStagingFiles() => new(_path + ".lock", FileMode.OpenOrCreate,
+        FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+
+    private FileStream? LockForLoad()
+    {
+        try { return OwnStagingFiles(); }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    // A new file takes precedence over this session’s defaults even if it stays locked.
+    // Give the UI a stable warning key until the actual version can be read.
+    private bool KeepNewFile(AppSettings settings, bool discardStage)
+    {
+        settings.IsStandIn = true;
+        ExternalVersion ??= "unreadable";
+        if (discardStage) File.Delete(Unfinished);
+        if (Read(TimeSpan.Zero) is { } version) ExternalVersion = Fingerprint(version);
+        return false;
+    }
+
+    private static string Fingerprint(string text) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+    // Reset and profile changes take effect only when the swap succeeds. The atomic rename
+    // consumes .pending, so its presence also tells us which side of the swap a crash was on.
+    private bool RecoverTransaction()
+    {
+        if (File.Exists(Pending) && File.Exists(Previous)) File.Move(Previous, Unfinished);
+        return true;
+    }
+
+    private void Swap(string stage, bool replace)
+    {
+        BeforeSwap();
+        if (stage == Pending && File.Exists(Unfinished)) File.Move(Unfinished, Previous);
+        if (replace) File.Replace(stage, _path, destinationBackupFileName: null);
+        else File.Move(stage, _path);   // never replaces a file that turns up just now
+    }
+
+    private static void WriteFlushed(string path, string json)
+    {
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        stream.Write(Encoding.UTF8.GetBytes(json));
+        stream.Flush(flushToDisk: true);
+    }
+
     /// <summary>
-    /// Atomic write (spec 26.4): temp file, durable flush, atomic same-volume swap. Shared by
-    /// <see cref="Save"/> and <see cref="Reset"/>. DO NOT use File.Copy or a direct overwrite — a
+    /// Atomic write (spec 26.4): temp file, durable flush, atomic same-volume swap.
+    /// DO NOT use File.Copy or a direct overwrite — a
     /// crash mid-write would leave settings.json half-written. The live file is always either the
     /// previous content or the new content, never partial. It is gone only for the moment of the swap;
     /// see <see cref="TakeUnfinished"/>.
     /// </summary>
     /// <returns>False when somebody else's version is there; it stays.</returns>
-    private bool AtomicWrite(AppSettings settings, bool wait)
+    private bool AtomicWrite(AppSettings settings, bool wait, bool transactional)
     {
         var json = JsonSerializer.Serialize(settings, Options);
         (_writeFailed, _unsettled) = (true, null);
-        var written = Patiently(() => WriteOnce(json, settings), wait ? WritePatience : TimeSpan.Zero);
+        var elapsed = Stopwatch.StartNew();
+        TimeSpan Remaining() => wait ? WritePatience - elapsed.Elapsed : TimeSpan.Zero;
+        using var access = Patiently(OwnStagingFiles, Remaining());
+        bool written;
+        try
+        {
+            var staged = false;
+            written = Patiently(() =>
+            {
+                RecoverTransaction();
+                if (settings.HadNoFile && (settings.IsStandIn || File.Exists(_path)))
+                    return KeepNewFile(settings, staged && !transactional);
+                if (!staged)
+                {
+                    Stage(settings, json, transactional);
+                    staged = true;
+                }
+                return WriteOnce(settings, transactional ? Pending : Unfinished);
+            }, Remaining());
+        }
+        finally
+        {
+            if (transactional)
+            {
+                try
+                {
+                    RecoverTransaction();
+                    File.Delete(Pending);
+                    File.Delete(Previous);
+                }
+                catch (Exception ex) { Log.Error("Settings cleanup deferred.", ex); }
+            }
+        }
         _writeFailed = false;
-        if (written) (settings.OnDisk, settings.HadNoFile) = (json, false);
+        if (written) (settings.OnDisk, settings.HadNoFile, ExternalVersion) = (json, false, null);
         return written;
     }
 
-    private bool WriteOnce(string json, AppSettings settings)
+    private void Stage(AppSettings settings, string json, bool transactional)
     {
-        using (var stream = new FileStream(Unfinished, FileMode.Create, FileAccess.Write, FileShare.None))
+        if (transactional)
         {
-            stream.Write(Encoding.UTF8.GetBytes(json));
-            stream.Flush(flushToDisk: true);
+            // Never let debris from a committed transaction become recoverable again.
+            File.Delete(Previous);
+            // A rejected profile change must leave the last accepted profiles recoverable,
+            // even when another writer emptied the live file and the app never closes cleanly.
+            if (settings.OnDisk is { } last)
+            {
+                // An older .tmp can be incomplete or belong to an earlier session. Replace
+                // it atomically before staging the edit. Reset has no baseline of its own.
+                WriteFlushed(Pending, last);
+                File.Move(Pending, Unfinished, overwrite: true);
+            }
         }
+        WriteFlushed(transactional ? Pending : Unfinished, json);
+    }
 
+    private bool WriteOnce(AppSettings settings, string stage)
+    {
         string? found = null;
         if (File.Exists(_path))
         {
+            // It may have appeared while we flushed the candidate. Retry via the same
+            // read-only path even if it disappears before the next look.
+            if (settings.HadNoFile) return KeepNewFile(settings, stage == Unfinished);
             // While it is open here, nobody can write into it between the comparison and the swap. The swap
             // needs FileShare.Delete, so other programs can still move or delete it: a gap in spec 12.6.
             var replacesAnything = settings is { OnDisk: null, HadNoFile: false };
@@ -257,13 +373,12 @@ public sealed class SettingsService
             found = held is null ? null : new StreamReader(held).ReadToEnd();
             if (found == settings.OnDisk)
             {
-                BeforeSwap();
-                File.Replace(Unfinished, _path, destinationBackupFileName: null);
+                Swap(stage, replace: true);
                 return true;
             }
-            // Somebody's version. Before the first save even the beginning of one is worth more than defaults.
-            if (settings.HadNoFile || CanStartWith(found!))
+            if (CanStartWith(found!))
             {
+                ExternalVersion = Fingerprint(found!);
                 File.Delete(Unfinished);
                 return false;
             }
@@ -272,8 +387,7 @@ public sealed class SettingsService
         // Gone, emptied, cut off or mistyped. PiPlay still has what was in it, and the next start would not.
         if (found != settings.OnDisk && !HasSettled(found)) throw new IOException("settings.json is changing.");
         if (found is not null && !MoveAside(found)) throw new IOException("settings.json is being written.");
-        BeforeSwap();
-        File.Move(Unfinished, _path);   // never replaces a file that turns up just now
+        Swap(stage, replace: false);
         return true;
     }
 
@@ -328,6 +442,8 @@ public sealed class SettingsService
 
     // What can lie beside the file.
     private const string Damaged = "*.corrupt.*.json";
+    private string Pending => _path + ".pending";
+    private string Previous => _path + ".previous";
     private string Unfinished => _path + ".tmp";
     private string Displaced => Path.GetFileName(_path) + "~RF*.TMP";   // Windows' own name for it during a swap
 
