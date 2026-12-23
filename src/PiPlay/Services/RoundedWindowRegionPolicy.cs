@@ -72,9 +72,11 @@ internal static class RoundedWindowRegionPolicy
         int workTop,
         int workRight,
         int workBottom,
-        int tolerancePx = 1)
+        int tolerancePx = 1,
+        bool isArranged = false)
     {
         if (right <= left || bottom <= top || workRight <= workLeft || workBottom <= workTop) return false;
+        if (isArranged) return true;
         tolerancePx = Math.Max(0, tolerancePx);
 
         var touchesHorizontalEdge =

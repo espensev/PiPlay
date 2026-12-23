@@ -75,6 +75,20 @@ public class RoundedWindowRegionPolicyTests
             left, top, right, bottom,
             workLeft: 0, workTop: 0, workRight: 1920, workBottom: 1040));
 
+    [Theory]
+    [InlineData(0, 0, 817, 1040)]
+    [InlineData(817, 0, 1920, 1040)]
+    [InlineData(817, 0, 1920, 477)]
+    [InlineData(497, 0, 1376, 1040)]
+    public void Adjusted_divider_needs_Windows_arrangement_evidence(int left, int top, int right, int bottom)
+    {
+        bool Snapped(bool arranged) => RoundedWindowRegionPolicy.IsSnapLike(
+            left, top, right, bottom, 0, 0, 1920, 1040, isArranged: arranged);
+
+        Assert.True(Snapped(true));
+        Assert.False(Snapped(false));
+    }
+
     [Fact]
     public void Center_column_allows_pixel_rounding_on_a_negative_origin_monitor()
     {
