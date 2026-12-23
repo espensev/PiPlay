@@ -23,6 +23,8 @@ public static class PrivacyService
     public const string ResetConfirmButton = "Reset app state";
     public const string ResetDoneTitle = "App state reset";
     public const string ResetDoneBody = "PiPlay settings were reset. You're still signed in to YouTube.";
+    public const string ResetFailed =
+        "PiPlay couldn't write settings.json to disk, so nothing was reset. Check folder permissions and try again.";
 
     // --- Clear browser data (spec 19) — separate, confirmed, signs the user out ---
     public const string ClearActionLabel = "Clear browser data";

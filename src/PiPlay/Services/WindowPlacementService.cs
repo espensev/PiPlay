@@ -124,6 +124,34 @@ public static class WindowPlacementService
         return setPlacement();
     }
 
+    /// <summary>
+    /// Put a native window above the others, also when PiPlay may not take the focus: on top of
+    /// everything for a moment, as the main window does for a second launch.
+    /// </summary>
+    internal static void Raise(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        const uint keepPlaceAndSize = 0x0001 | 0x0002;
+        SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, keepPlaceAndSize);   // HWND_TOPMOST
+        SetWindowPos(hwnd, new IntPtr(-2), 0, 0, 0, 0, keepPlaceAndSize);   // HWND_NOTOPMOST
+    }
+
+    /// <summary>
+    /// The native message box that this thread shows, if any. The process's main window can be another one:
+    /// Windows puts a helper of its own into the process, always on top and without an owner.
+    /// </summary>
+    internal static IntPtr FindMessageBox()
+    {
+        var box = IntPtr.Zero;
+        EnumThreadWindows(GetCurrentThreadId(), (window, _) =>
+        {
+            var name = new char[8];
+            if (IsWindowVisible(window) && new string(name, 0, GetClassName(window, name, name.Length)) == "#32770") box = window;
+            return box == IntPtr.Zero;
+        }, IntPtr.Zero);
+        return box;
+    }
+
     internal static bool SetPlacementAtTargetDpiForTests(Func<uint> getDpi, Func<bool> setPlacement) =>
         SetPlacementAtTargetDpi(getDpi, setPlacement);
 
@@ -244,6 +272,23 @@ public static class WindowPlacementService
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPlacement(IntPtr hWnd, ref WINDOWPLACEMENT lpwndpl);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
+
+    private delegate bool ThreadWindowProc(IntPtr hwnd, IntPtr data);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumThreadWindows(uint threadId, ThreadWindowProc callback, IntPtr data);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+
+    [DllImport("user32.dll", EntryPoint = "GetClassNameW", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hwnd, [Out] char[] name, int length);
 
     [DllImport("user32.dll", EntryPoint = "SetPropW", CharSet = CharSet.Unicode)]
     private static extern bool SetProp(IntPtr hWnd, string lpString, IntPtr hData);
