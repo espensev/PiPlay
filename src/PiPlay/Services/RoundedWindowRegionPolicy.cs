@@ -60,10 +60,8 @@ internal static class RoundedWindowRegionPolicy
     }
 
     /// <summary>
-    /// Windows does not expose a public snapped-state flag for ordinary top-level HWNDs. Mirror the
-    /// common Snap Layout geometries conservatively: the window must align to a horizontal and vertical
-    /// work-area edge AND match a standard half/third/quarter layout fraction. An arbitrary floating
-    /// window parked in a work-area corner remains rounded.
+    /// Match standard edge tiles and full-height middle columns. An arbitrary floating
+    /// window parked in a corner or resting on one edge remains rounded.
     /// </summary>
     public static bool IsSnapLike(
         int left,
@@ -83,14 +81,23 @@ internal static class RoundedWindowRegionPolicy
             Math.Abs(left - workLeft) <= tolerancePx || Math.Abs(right - workRight) <= tolerancePx;
         var touchesVerticalEdge =
             Math.Abs(top - workTop) <= tolerancePx || Math.Abs(bottom - workBottom) <= tolerancePx;
-        if (!touchesHorizontalEdge || !touchesVerticalEdge) return false;
+        if (!touchesVerticalEdge) return false;
 
         var width = right - left;
         var height = bottom - top;
         var workWidth = workRight - workLeft;
         var workHeight = workBottom - workTop;
 
-        var fullHeightColumn = NearFraction(height, workHeight, 1, 1, tolerancePx) &&
+        var fullHeight = NearFraction(height, workHeight, 1, 1, tolerancePx);
+        if (!touchesHorizontalEdge)
+        {
+            // Equal side gaps distinguish the middle tile from an offset floating column.
+            var gapDifference = (long)left - workLeft - ((long)workRight - right);
+            return fullHeight && Math.Abs(gapDifference) <= 2L * tolerancePx &&
+                (NearFraction(width, workWidth, 1, 3, tolerancePx) ||
+                 NearFraction(width, workWidth, 1, 2, tolerancePx));
+        }
+        var fullHeightColumn = fullHeight &&
             (NearFraction(width, workWidth, 1, 4, tolerancePx) ||
              NearFraction(width, workWidth, 1, 3, tolerancePx) ||
              NearFraction(width, workWidth, 1, 2, tolerancePx) ||
