@@ -19,7 +19,7 @@ public class ThemeColorsTests
 
     /// <summary>
     /// The title-bar wash must be VISIBLE at the default intensity (above 1.20:1) while both default
-    /// and full reach (intensity 100) remain a TINT rather than a saturated banner (<= 1.90:1 plus
+    /// and full reach (intensity 100) remain a TINT rather than a saturated banner (<= 2.10:1 plus
     /// one 8-bit quantization step at full reach).
     /// </summary>
     [Theory]
@@ -28,7 +28,7 @@ public class ThemeColorsTests
     [InlineData("soft-glass")]
     public void Shell_tint_wash_is_visible_by_default_and_never_a_banner_up_to_full_reach(string presetId)
     {
-        const double BannerLine = 1.90;
+        const double BannerLine = 2.10;
         const double QuantizationSlack = 0.05;   // one 8-bit mix step, not design headroom
 
         var preset = ThemeCatalog.PresetFor(presetId);
@@ -99,8 +99,9 @@ public class ThemeColorsTests
     }
 
     /// <summary>
-    /// Glyph reach finishes at the midpoint. Above 50 the glyph stays fully accented while the
-    /// independently linear wash continues to deepen.
+    /// Glyph reach finishes at the midpoint. Above 50 the glyph stays fully accented while the wash
+    /// deepens. Only an accent that would drop below 3:1 on the hover fill of 100 gets lighter on the
+    /// way there, and no more than that takes.
     /// </summary>
     [Theory]
     [InlineData("sharp-dark")]
@@ -111,9 +112,15 @@ public class ThemeColorsTests
         var preset = ThemeCatalog.PresetFor(presetId);
         foreach (var intensity in new[] { 50, 75, 100 })
         {
-            var set = ThemeColors.DeriveAccentSet("#A78BFA", preset, intensity);
+            var set = ThemeColors.DeriveAccentSet("#D69A2E", preset, intensity);
             Assert.Equal(set.Primary, set.ChromeGlyph);
         }
+
+        var at50 = ThemeColors.DeriveAccentSet("#3F84C0", preset, 50);
+        Assert.Equal(at50.Primary, at50.ChromeGlyph);
+        var at100 = ThemeColors.DeriveAccentSet("#3F84C0", preset, 100);
+        Assert.NotEqual(at100.Primary, at100.ChromeGlyph);
+        Assert.Equal(ThemeColors.EnsureContrast(at100.Primary, at100.ShellHover), at100.ChromeGlyph);
     }
 
     // --- Background room tones (docs/Theme_Preset_Differences.md) ---
@@ -122,7 +129,7 @@ public class ThemeColorsTests
     [InlineData("sharp-dark")]
     [InlineData("minimal")]
     [InlineData("soft-glass")]
-    public void Backgrounds_follow_the_dial_as_faint_room_tints(string presetId)
+    public void Backgrounds_follow_the_dial_and_the_letterbox_stays_near_black(string presetId)
     {
         var preset = ThemeCatalog.PresetFor(presetId);
         var appBackground = ThemeColors.ParseColor(preset.Palette.AppBackground);
@@ -138,7 +145,8 @@ public class ThemeColorsTests
         var ratio25 = ThemeColors.ContrastRatio(at25.BackgroundWash, appBackground);
         var ratio50 = ThemeColors.ContrastRatio(at50.BackgroundWash, appBackground);
         var ratio100 = ThemeColors.ContrastRatio(at100.BackgroundWash, appBackground);
-        Assert.True(1.0 < ratio25 && ratio25 < ratio50 && ratio50 < ratio100 && ratio100 < 1.15,
+        // Faint up to 50. Above it the frame around the browser grows with the title bar.
+        Assert.True(1.0 < ratio25 && ratio25 < ratio50 && ratio50 < 1.10 && ratio100 is > 1.35 and < 1.45,
             $"{presetId}: BackgroundWash contrast progression {ratio25:F3} -> {ratio50:F3} -> {ratio100:F3} out of bounds.");
     }
 

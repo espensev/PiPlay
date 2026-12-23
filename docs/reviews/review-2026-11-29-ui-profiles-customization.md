@@ -4,34 +4,17 @@ The owner retained three presets, three Settings tabs, the accent dial and color
 
 ## 3. Findings
 
-### 3.2 Medium
-
-| ID | Evidence | Open decision |
-|---|---|---|
-| M-13 | In 0.15.1 renders, moving intensity from 50 to 100 changed no header pixel by more than 24/255. Glyphs reach full accent at 50. | Should the upper half affect more than the wash and edge? |
-| M-14 | `PlayerWindow.xaml` fixes the strip at 38 DIP and its buttons at 30 × 30 DIP across all presets. | Use `DensityIconButtonSize` for the strip or limit density to Source and Settings? |
-
 ### 3.3 Low
 
 | IDs | Open issue or decision | Evidence |
 |---|---|---|
-| L-1, L-33 | Selecting a playable profile can pop it out with Auto off. After about 2 s without a readable player, only the log explains the fallback to browsing. With a Popout open, Auto can be turned off only. | `MainWindow.WaitForProfileVideoAsync`, `AutoToggle` |
-| L-7 | With a curated global accent, new profiles cycle after six distinct colors. | `ProfileAccentService.PickDistinctProfileAccent` |
-| L-8 | Measure in-window hide after the pointer stops. The timer suggests one to two selected delays. | `PlayerWindow.IdleTimer_Tick` |
-| L-10, L-11 | Returning an opacity slider to its preset still stores an override. Idle above active is accepted and clamped. Settings displays 45% for stored values of 10–44%. A change to those floors requires revisiting ADR-0006. | `SettingsWindow.OpacitySlider_ValueChanged`, `WindowOpacityPolicy` |
+| L-1, L-33 | Selecting a playable profile can pop it out with Auto off. With a Popout open, Auto can be turned off only. | `MainWindow.OpenProfile`, `AutoToggle` |
+| L-11 | Settings displays 45% for stored opacity values of 10–44%. A change to that floor requires revisiting ADR-0006. | `SettingsWindow.DisplayPercent`, `WindowOpacityPolicy` |
 | L-12 | Confirm whether 72% idle opacity suits Soft Glass. The preset comment calls 82% active “near-opaque.” | `ThemeCatalog.cs` |
-| L-13, L-14 | The presentation switch lasts for the session and profile retargeting can replace it. If the Focused overlay fails, the switch can still show Focused over the Standard view. | `PlayerWindow.SetPresentationAsync` |
 | L-16 | Focused forwards accent, fade, pin and maximized state. Other overlay colors and sizes are fixed. | `YouTubeDomBridge` |
-| L-19–L-21, L-38 | The hue disc takes mouse input only. Its “readability” check validates hex. Partial input warns and disables **Done** on every tab. The swatch shows the stored color even when contrast correction lightens the painted accent. | `AccentColorPicker.xaml`, `AccentReadabilityPolicy`, `SettingsWindow.xaml` |
-| L-25 | Check whether a repeat Settings request reaches the existing-dialog branch while `ShowDialog` is modal. | `MainWindow.OpenSettings` |
-| L-27, L-31, L-39 | The 1 px divider before Settings was barely visible at 100%. `AccentAmber` has one fixed-color consumer. `DarkButton`, `IconButton`, `CloseIconButton` and `PinToggle` lack pressed states. | `MainWindow.xaml`, `src/PiPlay/Theme/ControlStyles.xaml` |
-| L-30, L-32 | Launch has no in-progress label, the return label disappears at narrow widths, and return failures go to the log. Generic browser initialization failures show the exception message. | `MainWindow.ApplyPopoutActionState`, `Player_OnClosed`, `InitializeBrowserAsync` |
-| L-34, L-36, L-52 | **Cancel** is the default in `AskConfirm`. Verify its initial keyboard focus. The confirm and info boxes keep their buttons inline, while the profile dialogs have a footer. Both files sit at the project root. | `Prompt.cs`, `ProfileDialogs.cs` |
-| L-59 | On a clip, **Pop out video** is off with "Open a video first" while a video plays. The page's address and canonical link name only the clip. | `PopoutTargetResolver.HasVideo` |
-| L-63 | While YouTube shows an ad, PiPlay reads the ad's time as the video's position. Popping out, closing the Popout or bringing the video back then can continue at the wrong place. | `YouTubeDomBridge.ReadStateScript` |
-| L-64 | The Popout reads playback on watch pages only. After someone browses to a Short inside it, closing it can return the previous video's time (traced in code, not run). | `PlayerWindow.SyncTimer_Tick` |
-| L-65 | YouTube starts a video again when it was paused before its first frame, and unmutes it about half a second after PiPlay muted it. The guard looks once a second. A quick pop-out, which is what Auto does, can therefore leave the main window playing for up to a second. In about 50 probe launches that happened five times, once with sound. Asking YouTube's own player to pause made it restart more often. | `MainWindow.SourceSuppressionTimer_Tick`, `YouTubeDomBridge.SuppressPlaybackScript` |
-| L-66 | In a page's first moments the single attempt to silence the main window can fail. The launch then ends in a message box, and Auto skips that video. Seen in two probe runs, cause unknown. | `PopoutLaunchPolicy.RequireAcknowledgedSourceSuppressionAsync` |
+| L-30 | At narrow widths the button shows no label while the video returns. Its tooltip and its accessible name still say it. | `MainWindow.ApplyPopoutActionState` |
+| L-52 | Both dialog files sit at the project root. | `Prompt.cs`, `ProfileDialogs.cs` |
+| L-66 | A page that never acknowledges silence still prevents a Popout. PiPlay mutes the Source browser before asking the page to stop. It retries for about a second, logs the attempts and restores the browser on failure. Auto skips that failed launch. The original two samples did not record enough to identify the first refusal. | `PopoutLaunchPolicy.RequireAcknowledgedSourceSuppressionAsync` |
 
 ## 4. Simplification plan
 
@@ -40,8 +23,10 @@ The owner retained three presets, three Settings tabs, the accent dial and color
 
 ## 8. Verification
 
+The [desktop probe](../../tests/PiPlay.DesktopProbe/README.md) covers drag refusal, late Focused completion and retry. `KeyboardPlaceTests` checks focus after an actual failed launch. `PressLookTests` covers Space and lost capture. `ReturnedPickTests` exercises page completion and changes made during return.
+
 - Check browser-process recovery with a playing Popout open. Use the Default channel and a fresh `PIPLAY_DATA_ROOT`. Headless tests cannot exercise a dead WebView2 control's native getters.
-- The live Focused overlay can fail while every unit test passes. Only `Test-UiSmoke.ps1` opens it, on the deployed build.
+- The live Focused overlay can fail while every unit test passes. `Test-UiSmoke.ps1` opens it on the deployed build, and the [desktop probe](../../tests/PiPlay.DesktopProbe/README.md) on a development build.
 - Check native corners, screen readers and scales other than 150%. For off-screen measurements see the [UI review tool](../../tests/PiPlay.UiReview/README.md).
 - Account for queued `SizeChanged` events that can correct a WPF layout before its assertion.
 - Test modal Settings invisibly by applying `Opacity` 0 and `ShowActivated` false in its implicit style before construction. `Loaded` runs after rendering and WPF can pull an off-screen dialog back onto a monitor.

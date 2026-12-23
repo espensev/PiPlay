@@ -75,6 +75,16 @@ public static class ThemeResourceApplier
         SetColorPair(resources, "AccentLetterbox", set.Letterbox);
         SetColorPair(resources, "AppBackgroundWash", set.BackgroundWash);
         SetColorPair(resources, "PopoutAccentEdge", set.PopoutEdge);
+        // What the upper half of the dial spreads to. Up to 50 these equal the palette.
+        SetColorPair(resources, "AccentShellBase", set.ShellBase);
+        SetColorPair(resources, "AccentShellRaised", set.ShellRaised);
+        SetColorPair(resources, "AccentShellHover", set.ShellHover);
+        SetColorPair(resources, "AccentShellEdge", set.ShellEdge);
+        SetColorPair(resources, "AccentShellText", set.ShellText);
+        SetColorPair(resources, "AccentShellMark", set.ShellMark);
+        SetColorPair(resources, "AccentShellOutline", set.ShellOutline);
+        SetColorPair(resources, "PopoutHudTint", set.PopoutHudTint);
+        SetColorPair(resources, "PopoutHudBackground", set.PopoutHudBackground);
     }
 
     private static void SetColorPair(ResourceDictionary resources, string key, Color color)
@@ -103,9 +113,6 @@ public static class ThemeResourceApplier
             resources[PaletteBrushKeys[i] + "Color"] = color;
         }
 
-        var hudBg = ThemeColors.Mix(Colors.Black, ThemeColors.ParseColor(palette.SurfaceBase), 0.35);
-        resources["PopoutHudBackground"] = Frozen(hudBg);
-        resources["PopoutHudBackgroundColor"] = hudBg;
         // The destructive label is picked for the preset's Danger fill:
         // white on the shipped reds is only ~3.5:1.
         SetColorPair(resources, "OnDanger", ThemeColors.EnsureReadableForeground(

@@ -40,6 +40,21 @@ public class BrowserFailurePolicyTests
         CoreWebView2ProcessFailedKind kind, bool expected) =>
         Assert.Equal(expected, BrowserFailurePolicy.RequiresBrowserRebuild(kind));
 
+    [Theory]
+    [InlineData(0x80070005, "permissions")]
+    [InlineData(0x8007139F, "Another program uses")]
+    [InlineData(0x80070070, "Free some space")]
+    [InlineData(0x80004005, "restart the computer")]
+    public void A_browser_that_does_not_start_is_explained_without_the_exceptions_text(uint code, string says)
+    {
+        var text = BrowserFailurePolicy.ExplainStart(
+            new System.Runtime.InteropServices.COMException("Some internal text", unchecked((int)code)), "the folder");
+
+        Assert.Contains(says, text);
+        Assert.Contains("click Retry", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Some internal text", text);
+    }
+
     [Fact]
     public void Every_sdk_process_failed_kind_has_an_explicit_decision()
     {

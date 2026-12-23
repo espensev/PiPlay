@@ -154,12 +154,25 @@ public class ProfilePanelTests
 
         panel.Control.PointerAt(new Point(40, 121), panel.Part<TextBlock>(1, "RowName"));
         Assert.Equal("Deep house 24/7", panel.Highlighted);
+    });
 
-        // Loading the list again starts over.
+    [Fact]
+    public void A_reopened_panel_forgets_where_the_pointer_was() => StaTestThread.Invoke(() =>
+    {
+        var profiles = Sample();
+        using var panel = new Panel(profiles, profiles[0]);
+        panel.Control.PointerAt(new Point(40, 20), panel.Part<TextBlock>(0, "RowName"));
+        panel.Control.PointerAt(new Point(40, 70), panel.Part<TextBlock>(1, "RowName"));
+        Assert.Equal("Deep house 24/7", panel.Highlighted);
+
+        // The pointer went on while the panel was closed, and the list appears under it there.
         panel.Control.Load(profiles, profiles[0], null);
         panel.Control.UpdateLayout();
-        panel.Control.PointerAt(new Point(40, 121), panel.Part<TextBlock>(1, "RowName"));
+        panel.Control.PointerAt(new Point(40, 120), panel.Part<TextBlock>(2, "RowName"));
         Assert.Equal("Lo-fi mixes", panel.Highlighted);
+
+        panel.Control.PointerAt(new Point(40, 121), panel.Part<TextBlock>(2, "RowName"));
+        Assert.Equal("Blender Studio", panel.Highlighted);
     });
 
     [Fact]

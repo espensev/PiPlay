@@ -39,7 +39,7 @@ public static class AutoPopoutPolicy
 
     public static AutoPopDecision Decide(
         bool autoEnabled,
-        bool isPlaying,
+        PlayerState? state,
         bool isWatchVideo,
         string? currentVideoId,
         string? lastHandledVideoId,
@@ -47,7 +47,7 @@ public static class AutoPopoutPolicy
     {
         if (!NeedsPlayerState(autoEnabled, isWatchVideo, currentVideoId, lastHandledVideoId, popoutActive))
             return AutoPopDecision.Skip;
-        if (!isPlaying) return AutoPopDecision.Skip;
-        return AutoPopDecision.Pop;
+        // The video before can still play under this one's address. The next tick looks again.
+        return state is { Paused: false } && state.IsOf(currentVideoId) ? AutoPopDecision.Pop : AutoPopDecision.Skip;
     }
 }

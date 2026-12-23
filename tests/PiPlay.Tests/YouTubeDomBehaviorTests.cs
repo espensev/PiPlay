@@ -12,6 +12,8 @@ public class YouTubeDomBehaviorTests
     private const string Nonce = "0123456789abcdef0123456789abcdef";
     private const string DocumentToken = "fedcba9876543210fedcba9876543210";
     private const string ReplacementDocumentToken = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    private static readonly PlayerFirstSurfaceAppearance AsNew = new("#2BAED0", true, 2500, false, false, false);
+    private static readonly string Drag = YouTubeDomBridge.BuildPassiveSurfaceDragScript(Nonce, 4, 4);
 
     // Page title, and what both the Popout's top bar and the Focused overlay show for it.
     public static TheoryData<string, string> TitleCases => new()
@@ -36,6 +38,11 @@ public class YouTubeDomBehaviorTests
     public void Popout_titles_drop_the_notification_count_and_the_site_name(string pageTitle, string shown) =>
         Assert.Equal(shown, PlayerWindow.CleanStageTitle(pageTitle));
 
+    private static readonly PlayerState Seen = new(12, false, 120, 1, false, 1)
+    {
+        DocumentUrl = "https://www.youtube.com/watch?v=AAAAAAAAAAA", InPlayer = "AAAAAAAAAAA", WaitDocument = DocumentToken, Look = 1,
+    };
+
     [Fact]
     public async Task Generated_surface_scripts_enforce_executable_dom_compliance_Q3_Q5_Q8()
     {
@@ -56,6 +63,14 @@ public class YouTubeDomBehaviorTests
                 Nonce, "#2BAED0", fadeEnabled: true, fadeDelayMs: 2500),
             focusedAuthorizeScript = YouTubeDomBridge.BuildPlayerFirstDocumentTokenScript(DocumentToken),
             focusedStateRequestScript = YouTubeDomBridge.BuildPlayerFirstStateRequestScript(),
+            focusedWithdrawScript = YouTubeDomBridge.BuildDeactivatePlayerFirstSurfaceScript(),
+            focusedShownScript = YouTubeDomBridge.BuildPlayerFirstShownScript(DocumentToken),
+            // Whole, as the window sends them.
+            focusedOpenScript = PlayerFirstSurfaceBridge.OpeningScript(Nonce, AsNew, DocumentToken),
+            focusedOpenSavedPinnedScript = PlayerFirstSurfaceBridge.OpeningScript(
+                Nonce, AsNew with { PageSaved = true, Topmost = true }, DocumentToken),
+            passiveOpenScript = PlayerSurfaceDragBridge.OpeningScript(Drag, DocumentToken),
+            passiveReopenScript = PlayerSurfaceDragBridge.OpeningScript(Drag, ReplacementDocumentToken),
             focusedConfigurePinnedMaxScript = YouTubeDomBridge.BuildPlayerFirstConfigurationScript(
                 "#FF5500", fadeEnabled: true, fadeDelayMs: 1800, topmost: true, maximized: true, pageSaved: false),
             focusedConfigureUnpinnedRestoreScript = YouTubeDomBridge.BuildPlayerFirstConfigurationScript(
@@ -71,12 +86,13 @@ public class YouTubeDomBehaviorTests
             titleCases = TitleCases.Select(row => new[] { (string)((object[])row)[0], (string)((object[])row)[1] }),
             suppressScript = YouTubeDomBridge.SuppressPlaybackScript,
             readStateScript = YouTubeDomBridge.ReadStateScript,
+            waitingLookScript = YouTubeDomBridge.BuildWaitingLookScript("wait-1", DocumentToken),
             returnScripts = new
             {
-                seek = YouTubeDomBridge.BuildSeekScript(95),
-                seekAndPause = YouTubeDomBridge.BuildSeekAndPauseScript(95),
-                seekAndPlay = YouTubeDomBridge.BuildSeekAndPlayScript(95),
-                settings = YouTubeDomBridge.BuildApplyPlaybackSettingsScript(0.4, true, 1.5),
+                retime = YouTubeDomBridge.BuildRetimeScript("wait-1", Seen, 95, 1.5),
+                retimeSpeedOnly = YouTubeDomBridge.BuildRetimeScript("wait-1", Seen, null, 1.5),
+                pause = YouTubeDomBridge.BuildRetimeScript("wait-1", Seen, null, null, pause: true),
+                sound = YouTubeDomBridge.BuildApplySoundScript(0.4, true),
             },
         });
 
@@ -117,27 +133,126 @@ public class YouTubeDomBehaviorTests
         Assert.Contains("DOM HARNESS PASS", output, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void Returning_video_reaches_the_page_only_through_the_guarded_seek_scripts()
-    {
-        var bridge = File.ReadAllText(Path.Combine(XamlTestFiles.SrcDir, "Services", "YouTubeDomBridge.cs"));
-        foreach (var name in new[] { "Seek", "SeekAndPause", "SeekAndPlay" })
-        {
-            Assert.Matches(
-                $@"public static Task {name}Async\(CoreWebView2 webView, int seconds\) =>\s+" +
-                $@"ExecuteVoidAsync\(webView, Build{name}Script\(seconds\), ""[a-z-]+""\);",
-                bridge);
-        }
+    private const string ReadState = """{"documentUrl":"https://www.youtube.com/watch?v=BBBBBBBBBBB","videoId":"AAAAAAAAAAA","currentTime":200,"paused":false,"hasPlayed":true,"started":true,"duration":635,"volume":0.4,"muted":true,"playbackRate":1.5}""";
 
-        // One write of the time in the whole app, and the ad guard surrounds it.
-        var writes = Directory.EnumerateFiles(XamlTestFiles.SrcDir, "*.cs", SearchOption.AllDirectories)
+    [Fact]
+    public void The_live_edge_and_the_actual_place_are_separate()
+    {
+        var raw = ReadState.Replace("200", """0,"isLive":true,"liveEdge":7435""");
+        var state = YouTubeDomBridge.ParsePlayerState(raw)!;
+        Assert.True(state.IsLive);
+        Assert.Equal(0, state.CurrentTime);
+        Assert.Equal(7435, state.LiveEdge);
+        Assert.Null(YouTubeDomBridge.ParsePlayerState(raw.Replace("7435", "1e15"))!.LiveEdge);
+    }
+
+    [Fact]
+    public void Playback_state_is_read_with_the_video_it_belongs_to()
+    {
+        var state = YouTubeDomBridge.ParsePlayerState(ReadState)!;
+
+        Assert.Equal((200, false, 635, 0.4, true, 1.5),
+            (state.CurrentTime, state.Paused, state.Duration, state.Volume, state.Muted, state.PlaybackRate));
+        Assert.Equal(("https://www.youtube.com/watch?v=BBBBBBBBBBB", "AAAAAAAAAAA"), (state.DocumentUrl, state.VideoId));
+        Assert.True(state.IsOf("AAAAAAAAAAA"));
+        Assert.False(state.IsOf("BBBBBBBBBBB"));
+        Assert.True(state.HasPlayed);
+        Assert.False(YouTubeDomBridge.ParsePlayerState(ReadState.Replace("\"hasPlayed\":true", "\"hasPlayed\":false"))!.HasPlayed);
+    }
+
+    [Theory]
+    [InlineData("music", "BBBBBBBBBBB", 9, "AAAAAAAAAAA")]
+    [InlineData("music", "BBBBBBBBBBB", 10, "BBBBBBBBBBB")]
+    [InlineData("music", "CCCCCCCCCCC", 60, "AAAAAAAAAAA")]
+    [InlineData("music", null, 60, "AAAAAAAAAAA")]
+    [InlineData("www", "BBBBBBBBBBB", 60, "AAAAAAAAAAA")]
+    public void Only_Music_can_have_two_lasting_names_for_a_video(string host, string? shown, int seconds, string plays)
+    {
+        var state = YouTubeDomBridge.ParsePlayerState(ReadState.Replace("www.", $"{host}."))!
+            .Settle(shown is null ? null : $"https://{host}.youtube.com/watch?v={shown}", TimeSpan.FromSeconds(seconds));
+
+        Assert.True(state.IsOf(plays));
+        Assert.Equal(200, state.CurrentTime);
+    }
+
+    [Fact]
+    public void Under_an_address_without_a_video_the_players_name_stays()
+    {
+        const string home = "https://music.youtube.com/";
+        var state = YouTubeDomBridge.ParsePlayerState(ReadState.Replace("https://www.youtube.com/watch?v=BBBBBBBBBBB", home))!;
+
+        Assert.Equal("AAAAAAAAAAA", state.Settle(home, TimeSpan.FromMinutes(5)).VideoId);
+    }
+
+    [Theory]
+    [InlineData("\"currentTime\":200", "\"currentTime\":null")]   // an ad, and the player does not say
+    [InlineData("\"playbackRate\":1.5", "\"playbackRate\":null")]
+    public void What_an_ad_hides_is_unknown_not_zero(string known, string hidden)
+    {
+        var state = YouTubeDomBridge.ParsePlayerState(ReadState.Replace(known, hidden))!;
+
+        Assert.True(state.CurrentTime is null ^ state.PlaybackRate is null);
+        Assert.Equal("AAAAAAAAAAA", state.VideoId);
+    }
+
+    [Theory]
+    [InlineData("\"videoId\":null,")]
+    [InlineData("\"videoId\":\"\",")]
+    [InlineData("\"videoId\":\"not an id\",")]
+    [InlineData("\"videoId\":7,")]
+    [InlineData("")]
+    public void A_player_that_does_not_name_its_video_leaves_the_address_to_count(string videoId)
+    {
+        var state = YouTubeDomBridge.ParsePlayerState(ReadState.Replace("\"videoId\":\"AAAAAAAAAAA\",", videoId))!;
+
+        Assert.Null(state.VideoId);
+        Assert.Equal(200, state.CurrentTime);
+        Assert.True(state.IsOf("BBBBBBBBBBB"));
+        Assert.False(state.IsOf("AAAAAAAAAAA"));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("not json")]
+    [InlineData("[]")]
+    public void A_page_without_a_video_has_no_playback_state(string raw) =>
+        Assert.Null(YouTubeDomBridge.ParsePlayerState(raw));
+
+    [Fact]
+    public void Time_speed_and_pause_are_written_in_one_script_after_all_its_questions()
+    {
+        // What the script does is tested in the harness. This holds that no other one appears beside it.
+        var lines = Directory.EnumerateFiles(XamlTestFiles.SrcDir, "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"))
             .SelectMany(path => File.ReadLines(path))
-            .Where(line => Regex.IsMatch(line, @"\.currentTime\s*=(?!=)"))
             .Select(line => line.Trim())
             .ToArray();
-        Assert.Contains("if (mayRetime)", Assert.Single(writes));
+        const string pause = "if (pause) v.pause();";
+        Assert.Equal([pause, "v.pause();"], lines.Where(line => line.Contains(".pause()")));   // the other silences the Source
+        string[] writes = [.. lines.Where(line => Regex.IsMatch(line, @"\.(currentTime|playbackRate)\s*=(?!=)|\.(seekTo|setPlaybackRate)\(")), pause];
+        Assert.Equal(3, writes.Length);
+
+        var script = YouTubeDomBridge.BuildRetimeScript("wait-1", Seen, 95, 1.5, pause: true);
+        Assert.All(writes, line => Assert.True(script.IndexOf(line, StringComparison.Ordinal) > script.LastIndexOf("refuse(", StringComparison.Ordinal)));
     }
+
+    [Fact]
+    public void The_answer_to_a_write_tells_whether_it_was_allowed_and_where_the_video_stood()
+    {
+        Assert.Equal(new RetimeResult("an ad is showing"), YouTubeDomBridge.ParseRetimeResult("""{"refused":"an ad is showing"}"""));
+        Assert.Equal(new RetimeResult(null, "TypeError", 12.4, 95, 1),
+            YouTubeDomBridge.ParseRetimeResult("""{"error":"TypeError","from":12.4,"aim":95,"fromRate":1}"""));
+        Assert.Equal(new RetimeResult(), YouTubeDomBridge.ParseRetimeResult("{}"));   // LateSeekTests: no success either
+    }
+
+    [Theory]
+    [InlineData("true")]
+    [InlineData("null")]
+    [InlineData("7")]
+    [InlineData("not json")]
+    [InlineData(null)]
+    public void What_is_no_answer_leaves_the_write_owed(string? raw) =>
+        Assert.Same(RetimeResult.NoAnswer, YouTubeDomBridge.ParseRetimeResult(raw));
 
     [Fact]
     public void Generated_surface_scripts_escape_tokens_format_thresholds_invariantly_and_clamp_fade_delay()

@@ -1,5 +1,7 @@
 using System.Threading;
 using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace PiPlay.Tests;
@@ -20,7 +22,7 @@ namespace PiPlay.Tests;
 /// - The windows reference resources via assembly-qualified /PiPlay;component/... pack URIs, so
 ///   resolution does not depend on <see cref="Application.ResourceAssembly"/> (the test host seals
 ///   it to itself). Windows are constructed, never shown, so WebView2 (Loaded) and the network are
-///   never touched.
+///   never touched. <see cref="LiveWindow"/> shows some, off the screen and without a browser.
 /// </summary>
 internal static class StaTestThread
 {
@@ -42,6 +44,8 @@ internal static class StaTestThread
             {
                 try
                 {
+                    // With the graphics card, closing a window that was shown takes a third of a second.
+                    RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
                     if (Application.Current is null)
                     {
                         // Plain Application + the app's merged dictionaries (avoids PiPlay.App's
@@ -82,4 +86,20 @@ internal static class StaTestThread
 
     /// <summary>Run <paramref name="action"/> on the shared STA/UI thread; exceptions rethrow to the caller.</summary>
     public static void Invoke(Action action) => _dispatcher.Invoke(action);
+
+    public static T Get<T>(Func<T> read) => _dispatcher.Invoke(read);
+
+    /// <summary>Lets timers and queued work run for a while. For a test body on this thread.</summary>
+    public static void PumpFor(int milliseconds)
+    {
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(milliseconds) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            frame.Continue = false;
+        };
+        timer.Start();
+        Dispatcher.PushFrame(frame);
+    }
 }

@@ -1,11 +1,14 @@
+using System.Reflection;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using PiPlay.Controls;
 using PiPlay.Models;
+using PiPlay.Services;
 using PiPlay.Theme;
 
 namespace PiPlay.Tests;
@@ -116,6 +119,82 @@ public class ProfileHeaderTests
             Assert.Null(button.Tag);
             Assert.True(button.IsHitTestVisible);
         });
+
+    /// <summary>
+    /// Windows can line menus up with the right edge of what opens them, and WPF then does so with the
+    /// panel. WPF goes by its own copy of that setting. Only the copy changes here, never Windows.
+    /// </summary>
+    [Fact]
+    public void The_panel_starts_at_the_button_with_right_handed_menus_too() => StaTestThread.Invoke(() =>
+    {
+        var main = new MainWindow();
+        var button = Named<Button>(main, "ProfilesButton");
+        var panel = Named<ProfilePanel>(main, "ProfilePanel");
+        var was = SystemParameters.MenuDropAlignment;   // fills the copy
+        var copy = typeof(SystemParameters).GetField("_menuDropAlignment", BindingFlags.Static | BindingFlags.NonPublic)!;
+
+        double Offset(bool rightHanded)
+        {
+            copy.SetValue(null, rightHanded);
+            UiInput.Click(button);
+            UiInput.Click(button);
+            return Named<Popup>(main, "ProfilesPopup").HorizontalOffset;
+        }
+
+        try
+        {
+            // Its shadow starts left of the button, so there is an offset to keep.
+            main.ReplaceSettingsForTests(new AppSettings { Theme = { ThemeId = "soft-glass" } });
+            var fromLeftEdge = Offset(rightHanded: false);
+            var fromRightEdge = Offset(rightHanded: true);
+
+            panel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Assert.Equal(fromLeftEdge, button.Width + fromRightEdge - panel.DesiredSize.Width);
+        }
+        finally
+        {
+            ThemeResourceApplier.Apply(Application.Current.Resources, new ThemeSettings());
+            copy.SetValue(null, was);
+        }
+    });
+
+    /// <summary>
+    /// A list longer than any screen, opened with <paramref name="room"/> between the button and the end of
+    /// the screen: how tall the list may get, and how far below the button the panel ends.
+    /// </summary>
+    private static (double List, double End) OpenLongList(double room)
+    {
+        var main = Window(null, [.. Enumerable.Range(1, 60).Select(i => new Profile { Name = $"{i}", Url = Watch(FirstId) })]);
+        var button = Named<Button>(main, "ProfilesButton");
+        var panel = Named<ProfilePanel>(main, "ProfilePanel");
+
+        // The window's own handle says which screen it is on. The hidden one lays the header out.
+        _ = new WindowInteropHelper(main).EnsureHandle();
+        var screen = WindowPlacementService.TryCapture(main)!.MonitorWorkArea!;
+        var content = (FrameworkElement)main.Content;
+        main.Content = null;
+        using var source = UiInput.Hidden(content);
+        var below = button.PointToScreen(new Point(0, button.ActualHeight)).Y;
+        var scale = source.CompositionTarget!.TransformToDevice.M22;
+        content.Margin = new Thickness(0, (screen.Y + screen.Height - below) / scale - room, 0, 0);
+        content.UpdateLayout();
+
+        UiInput.Click(button);
+        panel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var end = Named<Popup>(main, "ProfilesPopup").VerticalOffset + panel.DesiredSize.Height;
+        main.Close();
+        return (((ListBox)panel.FindName("List")).MaxHeight, end);
+    }
+
+    [Fact]
+    public void A_long_profile_list_ends_on_the_screen() => StaTestThread.Invoke(() =>
+        Assert.InRange(OpenLongList(room: 300).End, 260, 300));   // and uses the room it has
+
+    [Theory]
+    [InlineData(60)]
+    [InlineData(-20)]   // the header itself hangs over the edge
+    public void A_long_profile_list_shows_two_rows_even_without_room(double room) => StaTestThread.Invoke(() =>
+        Assert.Equal(96, OpenLongList(room).List));
 
     [Fact]
     public void Opening_from_the_panel_closes_it_and_opens_the_active_profile_again() => StaTestThread.Invoke(() =>

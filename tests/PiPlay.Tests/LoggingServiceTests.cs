@@ -75,6 +75,28 @@ public class LoggingServiceDeliveryTests : IDisposable
     }
 
     [Fact]
+    public async Task LateSeek_logs_one_warning_even_if_the_page_keeps_loading_after_timeout()
+    {
+        InitInTempRoot();
+        long now = 0;
+        var late = new LateSeek("AAAAAAAAAAA", 200, 1.5) { Clock = () => now };
+        Task<bool> Look() => late.TryFinishAsync("https://www.youtube.com/watch?v=AAAAAAAAAAA",
+            () => Task.FromResult<PlayerState?>(null),
+            (_, _, _, _) => throw new InvalidOperationException("No video to retime."),
+            (_, _, _) => throw new InvalidOperationException("No video to unmute."));
+
+        Assert.False(await Look());
+        now = (long)LateSeek.Patience.TotalMilliseconds;
+        Assert.True(await Look());
+        // MainWindow keeps polling until the pending return has finished loading.
+        now += 250;
+        Assert.True(await Look());
+
+        Assert.True(Log.FlushForTests(TimeSpan.FromSeconds(10)));
+        Assert.Single(File.ReadLines(LogFile), line => line.Contains("[WARN] Returned video:"));
+    }
+
+    [Fact]
     public void Shutdown_drains_entries_still_in_flight()
     {
         // The reason App.OnExit calls Log.Shutdown: entries logged just before exit must not be lost

@@ -13,6 +13,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Microsoft.Web.WebView2.Core;
 using PiPlay.Controls;
 using PiPlay.Models;
 using PiPlay.Services;
@@ -23,13 +24,14 @@ namespace PiPlay.UiReview;
 internal static class Program
 {
     private const string Usage = """
-        PiPlay.UiReview [render|metrics|contrast|all] [--out <dir>] [--channel Default|Stable]
+        PiPlay.UiReview [render|metrics|contrast|intensity|all] [--out <dir>] [--channel Default|Stable]
                         [--scale <n>] [--only <shot-prefix>]
 
           render    write a PNG of every surface (themes, tabs, widths, dialogs) to the output folder
           metrics   print layout measurements in DIP (Settings fold, header widths, profile pin)
           contrast  print contrast ratios from the app's own theme code
-          all       the default: all three
+          intensity write one contact sheet per theme: the accent intensity from 0 to 100
+          all       the default: render, metrics and contrast
 
         --out      output folder (default %TEMP%\PiPlayUiReview); the tool's data root lives inside it
         --channel  Default (default) or Stable; the Stable channel wears a longer header title
@@ -83,7 +85,7 @@ internal static class Program
             }
         }
 
-        if (mode is not ("render" or "metrics" or "contrast" or "all"))
+        if (mode is not ("render" or "metrics" or "contrast" or "intensity" or "all"))
             throw new ArgumentException($"Unknown mode '{mode}'.");
         if (!string.Equals(channel, "Default", StringComparison.OrdinalIgnoreCase)
             && !string.Equals(channel, "Stable", StringComparison.OrdinalIgnoreCase))
@@ -154,6 +156,7 @@ internal static class Program
         LayoutMetrics.Channel = options.Channel;
         if (options.Mode is "metrics" or "all") Tee(Path.Combine(output, "metrics.txt"), LayoutMetrics.Run);
         if (options.Mode is "contrast" or "all") Tee(Path.Combine(output, "contrast.txt"), ContrastProbe.Run);
+        if (options.Mode is "intensity") Tee(Path.Combine(output, "intensity.txt"), () => IntensitySweep.Run(output));
 
         app.Shutdown();
         return _failures == 0 ? 0 : 1;
@@ -258,13 +261,21 @@ internal static class Program
     /// surface. Deliberately not a VisualBrush: a brush of content that contains a HwndHost smears the
     /// element above it whenever layout changes after the host window appears.
     /// </summary>
-    private static void Save(FrameworkElement content, string name)
+    private static void Save(FrameworkElement content, string name) => WriteRender(Capture(content), name);
+
+    /// <param name="backing">What the window shows where its content is bare. Black unless given.</param>
+    /// <param name="page">Stands in for the browser. Its element draws nothing here, so what lies behind it
+    /// shows otherwise.</param>
+    internal static BitmapSource Capture(FrameworkElement content, Brush? backing = null,
+        (FrameworkElement Browser, Brush Fill)? page = null, double? scale = null)
     {
         content.UpdateLayout();
-        var bitmap = NewBitmap(content.ActualWidth, content.ActualHeight);
-        bitmap.Render(Backdrop(content.ActualWidth, content.ActualHeight));
+        var bitmap = NewBitmap(content.ActualWidth, content.ActualHeight, scale ?? _scale);
+        bitmap.Render(Backdrop(new Rect(0, 0, content.ActualWidth, content.ActualHeight), backing));
         bitmap.Render(content);
-        Write(bitmap, name);
+        if (page is var (browser, fill))
+            bitmap.Render(Backdrop(browser.TransformToAncestor(content).TransformBounds(new Rect(browser.RenderSize)), fill));
+        return bitmap;
     }
 
     private static void SaveWindow(Window window, string name)
@@ -273,7 +284,7 @@ internal static class Program
         var bitmap = NewBitmap(window.ActualWidth, window.ActualHeight);
         bitmap.Render(Backdrop(window.ActualWidth, window.ActualHeight));
         bitmap.Render(window);
-        Write(bitmap, name);
+        WriteRender(bitmap, name);
     }
 
     /// <summary>Content plus an open popup (a separate visual tree) drawn where the popup belongs.</summary>
@@ -302,7 +313,7 @@ internal static class Program
             }, null, new Rect(origin.X + offsetX, origin.Y + offsetY, pw, ph));
         }
         bitmap.Render(popupLayer);
-        Write(bitmap, name);
+        WriteRender(bitmap, name);
     }
 
     /// <summary>
@@ -342,11 +353,11 @@ internal static class Program
     /// The Source while the video plays in the Popout. The Popout is real and never shown: the card
     /// reads its title, view and pin.
     /// </summary>
-    private static void PoppedOutShot(string name, AppSettings? settings = null,
+    internal static void PoppedOutShot(string name, AppSettings? settings = null,
         string? title = "Slowdown 24/7 — lo-fi beats to relax/study to - YouTube", bool pinned = false,
         PopoutPresentation view = PopoutPresentation.Standard, string? note = null,
-        double width = 1180, double height = 760) =>
-        MainShot(name, settings, width: width, height: height, prepare: w =>
+        double width = 1180, double height = 760, Action<Hosted>? after = null) =>
+        MainShot(name, settings, width: width, height: height, after: after, prepare: w =>
         {
             var player = new PlayerWindow(null!, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", pinned, null,
                 PlayerWindow.DefaultWidth, PlayerWindow.DefaultHeight, presentation: view);
@@ -358,22 +369,29 @@ internal static class Program
             w.ApplySourceToolbarLayout(width);
         });
 
-    private static RenderTargetBitmap NewBitmap(double width, double height) => new(
-        (int)Math.Round(width * _scale), (int)Math.Round(height * _scale), 96 * _scale, 96 * _scale, PixelFormats.Pbgra32);
+    private static RenderTargetBitmap NewBitmap(double width, double height) => NewBitmap(width, height, _scale);
 
-    private static DrawingVisual Backdrop(double width, double height)
+    private static RenderTargetBitmap NewBitmap(double width, double height, double scale) => new(
+        (int)Math.Round(width * scale), (int)Math.Round(height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+
+    private static DrawingVisual Backdrop(double width, double height) => Backdrop(new Rect(0, 0, width, height));
+
+    private static DrawingVisual Backdrop(Rect area, Brush? fill = null)
     {
         var visual = new DrawingVisual();
         using var dc = visual.RenderOpen();
-        dc.DrawRectangle(Brushes.Black, null, new Rect(0, 0, width, height));
+        dc.DrawRectangle(fill ?? Brushes.Black, null, area);
         return visual;
     }
 
-    private static void Write(BitmapSource bitmap, string name)
+    private static void WriteRender(BitmapSource bitmap, string name) =>
+        Write(bitmap, Path.Combine(_outputDirectory, name + ".png"));
+
+    internal static void Write(BitmapSource bitmap, string path)
     {
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
-        using var stream = File.Create(Path.Combine(_outputDirectory, name + ".png"));
+        using var stream = File.Create(path);
         encoder.Save(stream);
     }
 
@@ -466,7 +484,7 @@ internal static class Program
     }
 
     internal static void PlayerShot(string name, double width = 960, double height = 540, AppSettings? settings = null,
-        Action<PlayerWindow>? prepare = null)
+        Action<PlayerWindow>? prepare = null, Action<Hosted>? after = null)
     {
         settings ??= Settings();
         var s = settings.Theme;
@@ -496,7 +514,8 @@ internal static class Program
         var hosted = Host(window, width, height);
         try
         {
-            Save(hosted.Content, name);
+            if (after is null) Save(hosted.Content, name);
+            else after(hosted);
         }
         finally
         {
@@ -613,6 +632,15 @@ internal static class Program
                     width: 760, height: 480)));
             }
         }
+        foreach (var theme in Themes)
+        {
+            var name = $"M26-main-{theme}-760-notice";
+            list.Add((name, () => MainShot(name, Settings(themeId: theme), width: 760, height: 480, prepare: w =>
+            {
+                w.ApplySourceToolbarLayout(760);
+                w.ShowSourceNotice(MainWindow.ProfileDidNotPopOut);
+            })));
+        }
         list.Add(("M17-main-minimal-active-amber", () => MainShot("M17-main-minimal-active-amber",
             Settings(themeId: "minimal", profiles: SampleProfiles(), activeProfile: "Ambient playlist"))));
         list.Add(("M18-main-softglass-active-green", () => MainShot("M18-main-softglass-active-green",
@@ -684,6 +712,21 @@ internal static class Program
                     prepare: p => p.SetStageTitle("BEST OF 1990s UK GARAGE: two hours of old school classics"))));
             }
         }
+        // The line about something that does not work: the longest one with its button, and one without.
+        foreach (var theme in Themes)
+        {
+            foreach (var width in new[] { 320, 640 })
+            {
+                var name = $"P13-popout-{theme}-{width}-line";
+                list.Add((name, () => PlayerShot(name, width: width, height: 180, settings: Settings(themeId: theme), prepare: p =>
+                {
+                    p.StartBrowserForTests = () => Task.FromException(new InvalidOperationException("No browser here."));
+                    _ = p.InitializePlayerAsync();
+                })));
+            }
+        }
+        list.Add(("P14-popout-sharp-line-without-button", () => PlayerShot("P14-popout-sharp-line-without-button", width: 480, height: 270,
+            prepare: p => p.HandlePlayerProcessFailedForTests(CoreWebView2ProcessFailedKind.RenderProcessExited))));
 
         // Dialogs, each under all three presets.
         DialogShots("sharp-dark", "D-sharp");

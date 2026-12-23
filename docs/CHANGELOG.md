@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A jump or speed you pick while a video comes back stays put. A late page load no longer takes you back again. The sound returns even if PiPlay checks the page between restoring sound and starting playback.
+- Closing the Popout keeps a paused stream at the place you chose. Changing speed works even while the main window waits for the stream to catch up.
+- If Focused loses a button or cannot move the window, Standard comes back with a way to retry. The card in the main window shows which view is open.
+- A button pressed with Space releases when it loses focus. Settings keeps the last complete color while you type.
+
 - Saving a profile suggests a short name and lets you pick its color. With a Popout open, you choose whether to remember its window and pin.
 - You can point the active profile at the page you are on with "Update instead", keeping its color and settings.
 - Edit profile shows each Popout choice as buttons, names your default, and can delete the profile.
@@ -17,7 +22,8 @@
 - A selected card stays readable when the accent is a very pale color of your own.
 - The hide delay can be set while Focused is chosen. It times the Focused view's buttons, but Settings had it greyed out.
 - Popping out a Short stops it in the main window and keeps its position. It could keep playing there, with sound.
-- Bringing a video back no longer seeks while YouTube shows an ad; after a pre-roll ad, the video starts from its beginning.
+- Bringing a video back while YouTube shows an ad leaves the ad alone. When it is over, the video goes on where the Popout was.
+- What you pick while a video comes back stays: a time, a speed, the sound or a pause, also by keyboard and before the page has finished loading.
 - The Popout title no longer starts with YouTube's unread notification count.
 - Focused view works again. YouTube blocked the way PiPlay added its controls, so a Focused Popout kept the top bar.
 - Focused view now adds only the video title and one row of window buttons: Save as profile, Settings, Standard view, Pin, Expand and Close. Play, seek, volume, captions and next are YouTube's own.
@@ -37,12 +43,53 @@
 - In Settings, moving Intensity after choosing a theme keeps the accent of that theme. The app showed the old accent until Done.
 - Text in the address box and in dialog fields starts one theme padding from the edge. It was two.
 - The color picker marks the color in use. A color of your own gets its own swatch, and the hex field sits beside R, G and B.
+- A video no longer starts at the time of the one before it. With Auto on, that happened to nearly every video you picked. It also happened when you picked another video in the Popout and closed it at once, and after a Short opened there.
+- With Auto on, a video whose link names a start time pops out at that time. It often started from the beginning.
+- A live stream pops out at the moment you were watching, and comes back to the Popout's. On a stream that had run for more than 13 hours the Popout opened 12 hours behind. The main window could stand still, or come back behind by as long as the Popout had been open.
+- An ad no longer hides where the video stood. Popping out or closing the Popout during an ad took the ad's own time.
+- The first pause in a Popout holds. PiPlay started the video again.
+- The main window stays silent while the Popout has the video. YouTube sometimes started the video there again, with sound for up to a second.
+- Pop out video tries for about a second to stop the video in the main window. It gave up after one attempt, and Auto then skipped that video.
+- When PiPlay finds no video on a profile's page, a line above the page says why nothing popped out. PiPlay now waits five seconds for the video, instead of two.
+- Pop out video works on a clip. It opens the whole video where the clip is, and closing the Popout shows that video in the main window.
+- With very large Windows text and a very small Popout, the Focused view keeps only Standard view, Pin and Close. Its six buttons covered all of YouTube's progress bar.
+- Screen readers read the error under a field in the profile dialogs when it appears.
+- On YouTube Music, Pop out video takes the song that is playing, also after you closed its page. It could open the song before. On the page of a playlist it opens that playlist.
 - Your profiles and settings are no longer lost when another program has the settings file open as PiPlay starts. PiPlay waits a moment, then asks whether to try again or go on without them. PiPlay keeps a valid file you put back or edit while it runs. It warns once for each version. Restart to use that file, or remove it to resume saving a previously loaded copy. A session running without a readable copy stays read-only until restart or a confirmed reset.
 - PiPlay can recover a complete save left beside a missing or damaged file, even after a failed reset. A profile change that failed to save stays undone after a restart. If another damaged file immediately replaces the first, PiPlay asks how to continue.
 - Editing or deleting a profile, Done in Settings and Reset app state say so when PiPlay cannot save. They looked done.
 - A message or question of PiPlay no longer opens behind a pinned Popout.
+- When a video does not come back as it was in the Popout, a line above the page says so and names the time. It only stood in the log.
+- When the browser does not start, PiPlay says what to do about it. It showed the browser's own error text.
 - The Settings button works again right after Reset app state.
 - Clear browser data no longer keeps a theme you were only trying out in Settings.
+- The Popout's view button and the card in the main window name the view you see. They said Focused also when YouTube's page did not let it open.
+- When the Focused view does not open, or goes away, the Popout's top bar comes back and a line offers to try again. The next video tries by itself.
+- The Focused view's buttons no longer stay over the video when the top bar is back.
+- When the Popout cannot play, a line says why, with a button to reload or to bring the video back. That covers a page that does not load, crashes or hangs, YouTube not answering, and a browser that does not start.
+- Bring video back is quick when the Popout's page does not answer. It waited five seconds for it.
+- The Popout's top bar hides one hide delay after the pointer stops. It took up to twice as long.
+- After a click on a button in the Popout's top bar, the bar hides again. It stayed until you clicked the video.
+- A double click on the Popout's view button switches once. Its second click could switch back, or turn off Fade.
+- The Pin button in the Focused view follows the pin of a profile that you open.
+- Accent intensity above 50% now has an effect you can see. The accent spreads over the title bar, the frame around the page, the card in the main window, the head of Settings and the Popout's top bar. Up to 50% nothing changes.
+- The Settings tabs, the buttons on the Privacy tab and the Dismiss button above the page have the size of the chosen theme.
+- The thin line before the Settings button can be seen.
+- At a display scale of 125, 150 or 175%, the lines along title bars, messages and rows of buttons and around the Popout are sharp.
+- A color you have only half typed no longer switches Done or Save off. The last whole color stays in use, and the field shows it again when you leave it.
+- The color picker names what is wrong with a typed color. It also says when PiPlay paints a very dark color lighter, and shows that color.
+- The arrow keys move the mark on the color disc, with Ctrl in bigger steps. A screen reader says where it is.
+- Every button, card and switch gets a little smaller while you press it, by mouse, Space or Enter.
+- You can see which control has the keyboard. On theme and view cards, choices in a row, the top-bar switch, Custom and an empty profile panel it hardly showed.
+- Settings, questions and messages open with the keyboard on a control. A question starts on Cancel, and the close button comes last.
+- Questions and messages have their buttons in a footer, like the profile dialogs.
+- After a dialog the keyboard is back on the button that opened it. Reset app state, Clear browser data and a pop-out that failed lost it.
+- Holding Enter a moment too long no longer answers the dialog it just opened, and holding Escape no longer closes Settings behind a question.
+- A double click on the star in Focused view opens Edit profile once. It opened twice.
+- An opacity slider put back on the theme's value follows the theme again.
+- When the idle opacity is above the one in use, Settings says which value applies.
+- The note on the card in the main window has the theme's text color. It was amber in every theme.
+- Once all suggested profile colors are taken, PiPlay suggests the one the fewest profiles have.
 
 ## 0.16.3 — 2026-12-03 (build 47)
 

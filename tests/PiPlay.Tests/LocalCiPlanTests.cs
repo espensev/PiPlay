@@ -36,7 +36,9 @@ public class LocalCiPlanTests
         AssertStep(steps[0], "node", "--version");
         AssertStep(steps[1], "dotnet", "--info");
         AssertStep(steps[2], "dotnet", "restore", "PiPlay.sln", "-p:BuildInParallel=false");
-        AssertStep(steps[3], "dotnet", "test", "PiPlay.sln", "--configuration", "Debug", "--no-restore");
+        AssertStep(steps[3], "dotnet", "test", "PiPlay.sln", "--configuration", "Debug", "--no-restore",
+            "--blame-hang-timeout", "120s", "--blame-hang-dump-type", "none",
+            "--results-directory", firstRoot);
         Assert.Equal(firstRoot,
             steps[3].GetProperty("environment").GetProperty("PIPLAY_DATA_ROOT").GetString());
 

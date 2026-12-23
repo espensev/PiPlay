@@ -5,9 +5,12 @@ using Microsoft.Web.WebView2.Core;
 
 namespace PiPlay.Services;
 
-/// <summary>A snapshot of the YouTube &lt;video&gt; element. Duration is nullable (live/unknown).</summary>
+/// <summary>
+/// A snapshot of the YouTube &lt;video&gt; element. Duration is nullable (live/unknown). While an ad shows,
+/// time and speed are the video's own where the player tells them, and null where it does not.
+/// </summary>
 public sealed record PlayerState(
-    int CurrentTime,
+    int? CurrentTime,
     bool Paused,
     int? Duration,
     double? Volume,
@@ -16,6 +19,85 @@ public sealed record PlayerState(
 {
     // Captured in the same script evaluation as the media state. Never persisted or logged.
     internal string? DocumentUrl { get; init; }
+
+    /// <summary>The video YouTube's player says it has loaded, or null when it does not say.</summary>
+    internal string? VideoId { get; init; }
+
+    /// <summary>The player's word for it, unchanged by <see cref="Settle"/>. A write asks for the same again.</summary>
+    internal string? InPlayer { get; init; }
+
+    /// <summary>Whether any of it has played yet. A pause after that is somebody's own.</summary>
+    internal bool HasPlayed { get; init; }
+
+    /// <summary>The first continuous range played from zero reaches the current picture.</summary>
+    internal bool PlayedFromStart { get; init; }
+
+    /// <summary>Whether YouTube has started it. Until then the page still changes time and speed by itself.</summary>
+    internal bool IsStarted { get; init; }
+
+    /// <summary>A live stream. One that cannot be rewound has no place.</summary>
+    internal bool IsLive { get; init; }
+
+    /// <summary>Known seekable end on the player's clock. Only launch in second zero needs it.</summary>
+    internal int? LiveEdge { get; init; }
+
+    /// <summary>Whether someone used YouTube's own controls to move this video, to change its speed, or to
+    /// play or pause it, since PiPlay began to listen.</summary>
+    internal bool TimePicked { get; init; }
+    internal bool SpeedPicked { get; init; }
+    internal bool PlayPicked { get; init; }
+
+    /// <summary>A reload can start counting looks from one again during the same wait.</summary>
+    internal string? WaitDocument { get; init; }
+
+    /// <summary>The number of this look in its document. A retime rests on the last one.</summary>
+    internal int Look { get; init; }
+
+    /// <summary>Whether this look was the first one at its document. What an earlier one told does not
+    /// lead up to it.</summary>
+    internal bool NewDocument { get; init; }
+
+    /// <summary>
+    /// Whether this is a snapshot of that video. YouTube changes its address first and lets the player
+    /// go on with the video before, for up to half a second, so the player's word comes before the address.
+    /// </summary>
+    internal bool IsOf(string? videoId) =>
+        (VideoId ?? VideoIn(DocumentUrl)) is not { } own || own == videoId;
+
+    /// <summary>
+    /// YouTube Music can name a song differently in the player. Only accept the same pair seen ten
+    /// seconds apart in the same document. A player that says nothing cannot establish a pair.
+    /// </summary>
+    internal PlayerState Settle(string? address, TimeSpan pairedFor) =>
+        VideoId is not null && pairedFor >= FollowsWithin && DocumentUrl == address
+            && IsMusic(address) && VideoIn(address) is { } named
+            ? this with { VideoId = named }
+            : this;
+
+    internal static bool IsMusic(string? address) =>
+        Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Host == "music.youtube.com";
+
+    internal static readonly TimeSpan FollowsWithin = TimeSpan.FromSeconds(10);   // slow lines included
+
+    private static string? VideoIn(string? address) =>
+        YouTubeUrlHelper.TryParse(address, out var target) ? target.VideoId : null;
+}
+
+/// <summary>
+/// What the page says to a write of a returned video's time and speed. Whether they stayed, only the next
+/// look tells: an answer says nothing about what YouTube or somebody does a moment later.
+/// </summary>
+/// <param name="Refused">Why nothing was written, or null. It is still owed then.</param>
+/// <param name="Error">What the page threw while it was written.</param>
+/// <param name="From">Where the video stood before.</param>
+/// <param name="Aim">The place asked for, or the nearest one that the page can play.</param>
+/// <param name="FromRate">Its speed before.</param>
+/// <param name="WaitForEdge">No time was written while waiting for the live edge to advance.</param>
+internal sealed record RetimeResult(
+    string? Refused = null, string? Error = null, double? From = null, double? Aim = null, double? FromRate = null,
+    bool WaitForEdge = false)
+{
+    internal static readonly RetimeResult NoAnswer = new("the page did not answer");
 }
 
 /// <summary>
@@ -35,26 +117,212 @@ public static class YouTubeDomBridge
         "||document.querySelector('video.html5-main-video')" +
         "||document.querySelector('video'))";
 
-    // Moving or speeding up playback can skip an ad. Scripts that write either first ask the video's
-    // player; with an ad showing, or no player to ask, they leave time and speed alone.
-    private const string MayRetime =
-        "const player = v.closest('#movie_player,.html5-video-player');" +
-        "const mayRetime = !!player && !player.classList.contains('ad-showing') && !player.classList.contains('ad-interrupting');";
+    private const string PlayerSelector = "'#movie_player,.html5-video-player'";
+
+    private const string AskForAd =
+        "const player = v.closest(" + PlayerSelector + ");" +
+        "const adShowing = !!player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));";
+
+    // YouTube starts a video by moving it to its first second itself. Until something has played, the
+    // element may still tell zero, and a time set from outside is undone or hangs the video. One that was
+    // paused before it played can take a time once it has a picture.
+    //
+    // The element's clock is not always the video's. An ad plays in the same element on a clock of its own,
+    // a zero before the start says nothing, and for a live stream each page counts from its own
+    // start: after 13 hours of stream the two are hours apart. The player's clock is the same in every page,
+    // and it is the one that a t in the address means. A stream that cannot be rewound has no place at all.
+    // While an ad shows nobody can tell: the player's progress is the ad's then, and an ad cannot be rewound.
+    private const string AskPlayer = AskForAd +
+        "const ask = question => { try { return question(); } catch (e) { return null; } };" +
+        "const inPlayer = ask(() => player.getVideoData().video_id) || null, live = ask(() => player.getVideoData().isLive) === true;" +
+        "const played = v.played.length > 0, started = played || !live && v.paused && v.readyState > 1;" +
+        "const told = live && !adShowing && ask(() => player.getProgressState().allowSeeking) === false ? null" +
+        " : played && !adShowing && !live ? v.currentTime" +
+        " : adShowing || v.readyState > 0 ? ask(() => player.getCurrentTime()) : null;" +
+        "const place = Number.isFinite(told) && (told > 0 || started && !adShowing) ? told : null;";
 
     internal static readonly string ReadStateScript = $@"
 (() => {{
   const v = {VideoSelector};
   if (!v) return null;
+  {AskPlayer}
+  const edge = live && played && !adShowing && place !== null && place < 1
+    ? ask(() => player.getProgressState().seekableEnd) : null;
   return {{
+    liveEdge: Number.isFinite(edge) && edge >= 1 ? Math.floor(edge) : null,
     documentUrl: location.href,
-    currentTime: Math.floor(v.currentTime || 0),
+    videoId: inPlayer,
+    currentTime: place === null ? null : Math.floor(place),
+    place,
     paused: !!v.paused,
+    hasPlayed: played,
+    playedFromStart: played && !live && !adShowing && ask(() =>
+      v.played.start(0) < 1 && v.played.end(0) >= v.currentTime - 0.25) === true,
+    started,
+    isLive: live,
     duration: Number.isFinite(v.duration) ? Math.floor(v.duration) : null,
     volume: Number.isFinite(v.volume) ? v.volume : null,
     muted: typeof v.muted === 'boolean' ? v.muted : null,
-    playbackRate: Number.isFinite(v.playbackRate) ? v.playbackRate : null
+    playbackRate: !adShowing && Number.isFinite(v.playbackRate) ? v.playbackRate : null
   }};
 }})()";
+
+    /// <summary>
+    /// From the first look of a wait on, note when someone uses YouTube's controls:
+    /// for the time, the speed, the sound, or to play and pause. Numbers alone cannot tell that from
+    /// YouTube's own start. It only listens, and <see cref="BuildEndWaitScript"/> takes it out again.
+    /// </summary>
+    private static string BuildWaitListener(string wait, string? documentToken = null) => $$"""
+  const id = {{JsonSerializer.Serialize(wait)}}, isNew = !window.__piplayWait || window.__piplayWait.id !== id;
+  if (isNew) {
+    if (window.__piplayWait) window.__piplayWait.end();
+    const menu = '.ytp-settings-menu,.ytp-popup', volume = '.ytp-volume-area,.ytp-volume-panel,.ytp-mute-button';
+    const bar = '.ytp-progress-bar-container,.ytPlayerProgressBarHost,#progress-bar';
+    // A press on the picture or on one of these plays and pauses, and LIVE plays. The player's other controls do not.
+    const plays = '.ytp-play-button,.ytp-large-play-button,#play-pause-button';
+    const others = 'button,a,.ytp-button,.ytp-chrome-top,.ytp-chrome-bottom,.caption-window,' + bar;
+    const live = '.ytp-live-badge';
+    let speedAt = -Infinity, menuIsHeld = false;
+    const mark = { id, documentToken: {{JsonSerializer.Serialize(documentToken ?? Guid.NewGuid().ToString("N"))}},
+      unread: true, looks: 0, time: false, speed: false, sound: false, play: false };
+    const adShowing = () => { const v = {{VideoSelector}}; if (!v) return false; {{AskForAd}} return adShowing; };
+    const at = (event, places) => !!event.target && !!event.target.closest && !!event.target.closest(places);
+    const press = event => {
+      if (!event.isTrusted) return;
+      // The menu's slider sets the speed for as long as it is held, wherever the pointer is by then.
+      if (event.type === 'pointerdown') menuIsHeld = at(event, menu) && !adShowing();
+      if ((menuIsHeld || at(event, menu)) && !adShowing()) speedAt = performance.now();
+      if (event.type !== 'pointerdown') menuIsHeld = false;
+      if (event.button !== 0 || event.type === 'pointercancel' || at(event, menu)) return;
+      if (at(event, volume)) { mark.sound = true; return; }
+      // During an ad YouTube's bar and keys do not move the video. A link that names a time still does.
+      const ad = adShowing();
+      if (!ad && (at(event, plays + ',' + live) || at(event, {{PlayerSelector}}) && !at(event, others))) mark.play = true;
+      if (event.type !== 'click') {
+        if (at(event, bar + ',' + live) && !ad) mark.time = true;
+        return;
+      }
+      const link = at(event, 'a[href]') && event.target.closest('a[href]');
+      try {
+        const start = link && new URL(link.href, location.href).searchParams;
+        if (start && (start.has('t') || start.has('start'))) mark.time = true;
+      } catch (e) { /* no address */ }
+    };
+    // YouTube asks which key it is, not what it writes. That depends on the keyboard.
+    const [enter, space, pageUp, end, home, left, up, right, down, J, K, L, M, comma, period] =
+      [13, 32, 33, 35, 36, 37, 38, 39, 40, 74, 75, 76, 77, 188, 190];
+    const key = event => {
+      if (!event.isTrusted || document.hidden) return;   // behind the Popout nobody means this video
+      const code = event.keyCode, digit = !event.shiftKey && (code >= 48 && code <= 57 || code >= 96 && code <= 105);
+      const moves = code >= pageUp && code <= down, presses = code === space || code === enter;
+      if (at(event, menu)) { if (!adShowing()) speedAt = performance.now(); return; }
+      if (event.ctrlKey || event.altKey || event.metaKey) return;
+      if (at(event, volume) && (moves || presses)) { mark.sound = true; return; }
+      if (at(event, 'input,textarea,select,[contenteditable]')) return;
+      const inPlayer = at(event, {{PlayerSelector}}), onBar = at(event, bar);
+      if (event.shiftKey && (code === comma || code === period) && !adShowing()) speedAt = performance.now();
+      else if (code === M || inPlayer && !onBar && (code === up || code === down)) mark.sound = true;
+      else if (adShowing()) return;
+      else if (presses && at(event, live)) mark.time = mark.play = true;   // YouTube's button plays too
+      else if (code === K || code === space && !at(event, 'button,a') || presses && at(event, plays)) mark.play = true;
+      else if (digit || [J, L, left, right].includes(code) || onBar && moves || inPlayer && (code === home || code === end)) mark.time = true;
+    };
+    const speed = event => {
+      if ((menuIsHeld || performance.now() - speedAt < 1000) && event.target === {{VideoSelector}} && !adShowing()) mark.speed = true;
+    };
+    const listen = [['pointerdown', press], ['pointerup', press], ['pointercancel', press], ['click', press], ['keydown', key]];
+    for (const [type, listener] of listen) window.addEventListener(type, listener, true);
+    document.addEventListener('ratechange', speed, true);
+    mark.end = () => {
+      for (const [type, listener] of listen) window.removeEventListener(type, listener, true);
+      document.removeEventListener('ratechange', speed, true);
+      if (window.__piplayWait === mark) window.__piplayWait = undefined;
+    };
+    window.__piplayWait = mark;
+  }
+""";
+
+    // ContentLoading starts a new document. Install its listeners immediately, even while an old
+    // document's script still holds the gate. Only a regular look may read or write playback state.
+    internal static Task ListenOnReloadAsync(CoreWebView2 webView, string wait) =>
+        ExecuteRawAsync(webView, $"(() => {{ {BuildWaitListener(wait)} }})()", "listen on reload", documentStart: true);
+
+    internal static string BuildWaitingLookScript(string wait, string? documentToken = null) => $$"""
+(() => {
+  {{BuildWaitListener(wait, documentToken)}}
+  const state = {{ReadStateScript}};
+  const mark = window.__piplayWait, newDocument = !!mark.unread;
+  mark.unread = !state;
+  mark.looks++;
+  mark.seen = state && { place: state.place, paused: state.paused, rate: state.playbackRate, at: performance.now() };
+  return state && { ...state, timePicked: mark.time, speedPicked: mark.speed, playPicked: mark.play,
+    newDocument, waitDocument: mark.documentToken, look: mark.looks };
+})()
+""";
+
+    internal static string BuildEndWaitScript(string wait) =>
+        $"(() => {{ const mark = window.__piplayWait; if (mark && mark.id === {JsonSerializer.Serialize(wait)}) mark.end(); }})()";
+
+    /// <summary>
+    /// The one script that writes time and speed, and pauses. Looking and writing are two scripts, and a busy
+    /// page can put seconds between them. So this one asks again, in the same breath as it writes: same
+    /// document, address and video as in <paramref name="seen"/>, nobody has picked anything, no ad shows
+    /// (moving, speeding up or stopping playback touches it), YouTube has started the video, and only playing
+    /// has moved it since.
+    /// </summary>
+    internal static string BuildRetimeScript(
+        string wait, PlayerState seen, int? seconds, double? playbackRate, bool pause = false) => $$"""
+(() => {
+  const v = {{VideoSelector}};
+  const refuse = why => ({ refused: why });
+  if (!v) return refuse('no video');
+  {{AskPlayer}}
+  if (!player) return refuse('no player');
+  const mark = window.__piplayWait, seconds = {{seconds?.ToString(CultureInfo.InvariantCulture) ?? "null"}}, rate = {{(playbackRate is { } r ? Js(r) : "null")}}, pause = {{(pause ? "true" : "false")}};
+  if ({{PageChanged(wait, seen)}} || mark.looks !== {{seen.Look.ToString(CultureInfo.InvariantCulture)}}) return refuse('the page has moved on');
+  if (seconds !== null && mark.time || rate !== null && mark.speed || pause && mark.play) return refuse('someone has picked another');
+  if (adShowing) return refuse('an ad is showing');
+  if (!started) return refuse('the video is still starting');
+  if (seconds !== null && live && place === null) return refuse('the stream tells no place');
+  // A line of the transcript or a media key moves the video without a press that is known here.
+  const canHavePlayed = (performance.now() - mark.seen.at) / 1000 * Math.max(2, v.playbackRate), moved = place - mark.seen.place;
+  const jumped = v.paused && mark.seen.paused
+    ? Math.floor(place) !== Math.floor(mark.seen.place)
+    : moved < -1 || moved > canHavePlayed + 1;
+  if (seconds !== null && ((place === null) !== (mark.seen.place === null) || jumped)) return refuse('the video has jumped');
+  if (rate !== null && v.playbackRate !== mark.seen.rate) return refuse('the speed has changed');
+  // A stream runs on while its page stands still behind the Popout, and the page does not notice. YouTube cuts
+  // every jump at the end that the page knows of. There it gets the next piece and learns the new end (measured:
+  // after 0.1 s). A page that stands there already learns it by playing on (after 2.5 s).
+  const knownEnd = live ? ask(() => player.getProgressState().seekableEnd) : null;
+  const goal = seconds !== null && knownEnd > 0 ? Math.min(seconds, knownEnd) : seconds;
+  // The first look precedes Play. If still paused on the next one, seek to the old edge to fetch
+  // that piece. Waiting for play would leave a paused stream there forever. Speed need not wait.
+  const atEdge = seconds !== null && goal < seconds && goal - place < 1;
+  const waitForEdge = atEdge && (!v.paused || mark.waitedAt !== knownEnd);
+  mark.waitedAt = atEdge ? knownEnd : null;
+  const errors = [], reach = v.seekable, last = reach.length - 1, fromRate = v.playbackRate, ahead = live ? place - v.currentTime : 0;
+  // The element reaches an hour past the furthest place its page has been. Beyond that only the player gets
+  // there, as YouTube's own bar does.
+  const far = goal !== null && live && last >= 0 && goal - ahead > reach.end(last) && typeof player.seekTo === 'function';
+  const aim = goal === null ? null : far || last < 0 ? goal : Math.min(Math.max(goal, reach.start(0) + ahead), reach.end(last) + ahead);
+  if (aim !== null && !waitForEdge) { try { if (far) player.seekTo(aim, true); else v.currentTime = aim - ahead; } catch (e) { errors.push(String(e)); } }
+  if (rate !== null) { try { v.playbackRate = rate; } catch (e) { errors.push(String(e)); } }
+  if (pause) v.pause();
+  return { error: errors.length ? errors.join('; ') : null, from: place, aim, fromRate, waitForEdge };
+})()
+""";
+
+    // Sound and Play check the user's choices directly. A timer look can change the number between
+    // the two calls without changing the document or the video. Only retiming relies on that look's clock.
+    private static string PageChanged(string wait, PlayerState seen) => $$"""
+!mark || mark.id !== {{JsonSerializer.Serialize(wait)}} || mark.documentToken !== {{JsonSerializer.Serialize(seen.WaitDocument)}} || !mark.seen
+    || location.href !== {{JsonSerializer.Serialize(seen.DocumentUrl)}} || !inPlayer || inPlayer !== {{JsonSerializer.Serialize(seen.InPlayer)}}
+""";
+
+    private static string GuardReturn((string Wait, PlayerState Seen)? after) => after is { } look
+        ? $"{AskPlayer} if ({PageChanged(look.Wait, look.Seen)}) return false;"
+        : "";
 
     private const string CanonicalUrlScript = @"
 (() => {
@@ -78,11 +346,23 @@ public static class YouTubeDomBridge
   return null;
 })()";
 
-    internal static readonly string SuppressPlaybackScript = $@"
+    /// <summary>Keeps the video silent while the Popout is open.</summary>
+    internal static readonly string SuppressPlaybackScript = SilenceScript("");
+
+    /// <summary>
+    /// Silences the video for the pop-out, and forgets what was pressed before: from here on the silence is
+    /// PiPlay's, and so is ending it. Only this one forgets. The other can reach a busy page after the
+    /// Popout has closed, and somebody may have pressed something there by then.
+    /// </summary>
+    internal static readonly string SilenceForPopoutScript =
+        SilenceScript("const mark = window.__piplayWait; if (mark) mark.sound = mark.play = false;");
+
+    private static string SilenceScript(string first) => $@"
 (() => {{
   const v = {VideoSelector};
   if (!v) return false;
   try {{
+    {first}
     v.muted = true;
     v.pause();
     return v.muted === true && v.paused === true;
@@ -97,17 +377,24 @@ public static class YouTubeDomBridge
     private static readonly ConditionalWeakTable<CoreWebView2, DomFailureState> FailureStates = new();
 
     /// <summary>Read current time / paused / duration, or null if no video or the read failed.</summary>
-    public static async Task<PlayerState?> ReadPlayerStateAsync(CoreWebView2 webView)
+    /// <param name="wait">The wait whose marks the page should keep, see <see cref="BuildWaitingLookScript"/>.</param>
+    public static async Task<PlayerState?> ReadPlayerStateAsync(CoreWebView2 webView, string? wait = null)
     {
-        var raw = await ExecuteAsync(webView, ReadStateScript, "player-state read");
-        if (raw is null) return null;
+        var raw = await ExecuteAsync(webView, wait is null ? ReadStateScript : BuildWaitingLookScript(wait), "player-state read");
+        return raw is null ? null : ParsePlayerState(raw);
+    }
+
+    internal static PlayerState? ParsePlayerState(string raw)
+    {
         try
         {
             using var doc = JsonDocument.Parse(raw);
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return null;
 
-            var currentTime = root.GetProperty("currentTime").GetInt32();
+            int? currentTime = root.TryGetProperty("currentTime", out var t) && t.ValueKind == JsonValueKind.Number
+                ? t.GetInt32()
+                : null;
             var paused = root.GetProperty("paused").GetBoolean();
             int? duration = root.TryGetProperty("duration", out var d) && d.ValueKind == JsonValueKind.Number
                 ? d.GetInt32()
@@ -123,8 +410,26 @@ public static class YouTubeDomBridge
                 : null;
             return new PlayerState(currentTime, paused, duration, volume, muted, playbackRate)
             {
-                DocumentUrl = root.GetProperty("documentUrl").GetString()
+                DocumentUrl = root.GetProperty("documentUrl").GetString(),
+                VideoId = root.TryGetProperty("videoId", out var id) && id.ValueKind == JsonValueKind.String
+                    && YouTubeUrlHelper.IsVideoId(id.GetString())
+                    ? id.GetString()
+                    : null,
+                InPlayer = root.TryGetProperty("videoId", out var name) && name.ValueKind == JsonValueKind.String ? name.GetString() : null,
+                HasPlayed = root.GetProperty("hasPlayed").GetBoolean(),
+                PlayedFromStart = Says("playedFromStart"),
+                IsStarted = root.GetProperty("started").GetBoolean(),
+                IsLive = Says("isLive"),
+                LiveEdge = root.TryGetProperty("liveEdge", out var edge) && edge.ValueKind == JsonValueKind.Number
+                    && edge.TryGetInt32(out var end) && end > 0 ? end : null,
+                TimePicked = Says("timePicked"),
+                SpeedPicked = Says("speedPicked"),
+                PlayPicked = Says("playPicked"),
+                NewDocument = Says("newDocument"),
+                WaitDocument = root.TryGetProperty("waitDocument", out var token) ? token.GetString() : null,
+                Look = root.TryGetProperty("look", out var look) ? look.GetInt32() : 0,
             };
+            bool Says(string what) => root.TryGetProperty(what, out var it) && it.GetBoolean();
         }
         catch (Exception ex)
         {
@@ -133,88 +438,86 @@ public static class YouTubeDomBridge
         }
     }
 
-    public static Task PauseAsync(CoreWebView2 webView) =>
-        ExecuteVoidAsync(webView, $"(() => {{ const v = {VideoSelector}; if (v) v.pause(); }})()", "pause");
-
     /// <summary>
     /// Mute and pause Source playback. True means the script found a video and observed both
     /// post-command states; false means no video, script refusal, or host execution failure.
     /// </summary>
-    public static Task<bool> SuppressPlaybackAsync(CoreWebView2 webView) =>
+    /// <param name="forPopout">The pop-out itself, see <see cref="SilenceForPopoutScript"/>.</param>
+    public static Task<bool> SuppressPlaybackAsync(CoreWebView2 webView, bool forPopout = false) =>
         SuppressPlaybackAsync(async script =>
-            (await ExecuteRawAsync(webView, script, "source suppression")).Value ?? string.Empty);
+            (await ExecuteRawAsync(webView, script, "source suppression")).Value ?? string.Empty, forPopout: forPopout);
 
     /// <summary>Injected executor seam for the suppression acknowledgement contract.</summary>
     internal static async Task<bool> SuppressPlaybackAsync(
         Func<string, Task<string>> executeScriptAsync,
-        TimeSpan? executionTimeout = null)
+        TimeSpan? executionTimeout = null, bool forPopout = false)
     {
         ArgumentNullException.ThrowIfNull(executeScriptAsync);
         try
         {
             var value = await AsyncOperationDeadline.RunAsync(
-                _ => executeScriptAsync(SuppressPlaybackScript),
+                _ => executeScriptAsync(forPopout ? SilenceForPopoutScript : SuppressPlaybackScript),
                 executionTimeout ?? ExecutionTimeout);
             return IsTrue(value);
         }
         catch { return false; }
     }
 
-    public static Task PlayAsync(CoreWebView2 webView) =>
-        ExecuteVoidAsync(webView,
-            $"(() => {{ const v = {VideoSelector}; if (v) {{ const p = v.play(); if (p && p.catch) p.catch(() => {{}}); }} }})()",
-            "play");
+    /// <summary>Plays the video, unless a returned one was played or paused by someone meanwhile.</summary>
+    /// <param name="unlessPlayed">A new page starts its video itself. If it has played and stands still by
+    /// now, somebody paused it.</param>
+    /// <returns>True once Play was issued or a user choice or previous playback superseded it.</returns>
+    public static async Task<bool> PlayAsync(CoreWebView2 webView, bool unlessPlayed = false, (string Wait, PlayerState Seen)? after = null) =>
+        IsTrue(await ExecuteAsync(webView, $$"""
+(() => {
+  const v = {{VideoSelector}}, mark = window.__piplayWait;
+  if (!v) return false;
+  {{GuardReturn(after)}}
+  if (mark && mark.play{{(unlessPlayed ? " || v.played.length" : "")}}) return true;
+  const p = v.play();
+  if (p && p.catch) p.catch(() => {});
+  return true;
+})()
+""", "play"));
 
-    public static Task SeekAsync(CoreWebView2 webView, int seconds) =>
-        ExecuteVoidAsync(webView, BuildSeekScript(seconds), "seek");
+    /// <summary>Sets a returned video's time and speed and pauses it, if its page is still the one in
+    /// <paramref name="seen"/>.</summary>
+    internal static async Task<RetimeResult> RetimeAsync(
+        CoreWebView2 webView, string wait, PlayerState seen, int? seconds, double? playbackRate, bool pause) =>
+        ParseRetimeResult(await ExecuteAsync(webView, BuildRetimeScript(wait, seen, seconds, playbackRate, pause), "retime"));
 
-    public static Task SeekAndPauseAsync(CoreWebView2 webView, int seconds) =>
-        ExecuteVoidAsync(webView, BuildSeekAndPauseScript(seconds), "seek-and-pause");
-
-    public static Task SeekAndPlayAsync(CoreWebView2 webView, int seconds) =>
-        ExecuteVoidAsync(webView, BuildSeekAndPlayScript(seconds), "seek-and-play");
-
-    internal static string BuildSeekScript(int seconds) =>
-        $"(() => {{ const v = {VideoSelector}; if (v) {{ {BuildGuardedSeek(seconds)} }} }})()";
-
-    internal static string BuildSeekAndPauseScript(int seconds) =>
-        $"(() => {{ const v = {VideoSelector}; if (v) {{ {BuildGuardedSeek(seconds)} v.pause(); }} }})()";
-
-    internal static string BuildSeekAndPlayScript(int seconds) =>
-        $"(() => {{ const v = {VideoSelector}; if (v) {{ {BuildGuardedSeek(seconds)} const p = v.play(); if (p && p.catch) p.catch(() => {{}}); }} }})()";
-
-    private static string BuildGuardedSeek(int seconds) =>
-        $"{MayRetime} if (mayRetime) {{ try {{ v.currentTime = {seconds}; }} catch (e) {{}} }}";
-
-    public static Task ApplyPlaybackSettingsAsync(
-        CoreWebView2 webView, double? volume, bool? muted, double? playbackRate)
+    internal static RetimeResult ParseRetimeResult(string? raw)
     {
-        if (volume is null && muted is null && playbackRate is null) return Task.CompletedTask;
-        return ExecuteVoidAsync(webView,
-            BuildApplyPlaybackSettingsScript(volume, muted, playbackRate), "playback-settings apply");
+        try
+        {
+            return raw is null ? RetimeResult.NoAnswer
+                : JsonSerializer.Deserialize<RetimeResult>(raw, JsonSerializerOptions.Web) ?? RetimeResult.NoAnswer;
+        }
+        catch (JsonException ex)
+        {
+            Log.Error("Failed to parse the answer to a retime.", ex);
+            return RetimeResult.NoAnswer;
+        }
     }
 
-    internal static string BuildApplyPlaybackSettingsScript(double? volume, bool? muted, double? playbackRate)
-    {
-        static string Js(double value) => value.ToString("R", CultureInfo.InvariantCulture);
-        var volumeScript = volume is null
-            ? string.Empty
-            : $"const volume = {Js(Math.Clamp(volume.Value, 0.0, 1.0))}; if (Number.isFinite(volume)) v.volume = volume;";
-        var mutedScript = muted is null
-            ? string.Empty
-            : $"v.muted = {(muted.Value ? "true" : "false")};";
-        var rateScript = playbackRate is null
-            ? string.Empty
-            : $"{MayRetime} const rate = {Js(playbackRate.Value)}; if (mayRetime && Number.isFinite(rate) && rate > 0) {{ try {{ v.playbackRate = rate; }} catch (e) {{}} }}";
+    internal static Task EndWaitAsync(CoreWebView2 webView, string wait) =>
+        ExecuteVoidAsync(webView, BuildEndWaitScript(wait), "end of wait");
 
-        return $@"
-(() => {{
-  const v = {VideoSelector};
-  if (!v) return;
-  {volumeScript}
-  {mutedScript}
-  {rateScript}
-}})()";
+    private static string Js(double value) => value.ToString("R", CultureInfo.InvariantCulture);
+
+    /// <summary>Give the Source its sound back, unless someone has set it meanwhile. The speed goes with the
+    /// position, see <see cref="RetimeAsync"/>.</summary>
+    /// <returns>False when the page has no video, or did not answer.</returns>
+    public static async Task<bool> ApplySoundAsync(CoreWebView2 webView, double? volume, bool? muted,
+        (string Wait, PlayerState Seen)? after = null) =>
+        volume is null && muted is null
+            || IsTrue(await ExecuteAsync(webView, BuildApplySoundScript(volume, muted, after), "sound apply"));
+
+    internal static string BuildApplySoundScript(double? volume, bool? muted, (string Wait, PlayerState Seen)? after = null)
+    {
+        var volumeScript = volume is null ? string.Empty : $"v.volume = {Js(Math.Clamp(volume.Value, 0.0, 1.0))};";
+        var mutedScript = muted is null ? string.Empty : $"v.muted = {(muted.Value ? "true" : "false")};";
+        return $"(() => {{ const v = {VideoSelector}, mark = window.__piplayWait; if (!v) return false; {GuardReturn(after)} if (!mark || !mark.sound) {{ {volumeScript} {mutedScript} }} return true; }})()";
     }
 
     /// <summary>Read the page's canonical URL (or location.href) for the currently playing item.</summary>
@@ -241,6 +544,9 @@ public static class YouTubeDomBridge
         catch { return null; }
     }
 
+    private const string DragRetireEvent = "piplay-drag-retire";
+    private const string FocusedWithdrawEvent = "piplay-focused-withdraw";
+
     /// <summary>
     /// Build the document-created script used by <see cref="PlayerSurfaceDragBridge"/>. Kept here
     /// with every other YouTube DOM selector (Q-3): the bridge owns WebView lifecycle/security,
@@ -258,8 +564,7 @@ public static class YouTubeDomBridge
         return $$"""
 (() => {
   "use strict";
-  if (window.top !== window || window.__piplaySurfaceDragInstalled) return;
-  window.__piplaySurfaceDragInstalled = true;
+  if (window.top !== window || window.__piplaySurfaceDrag) return;
 
   const nonce = {{nonceJson}};
   const thresholdX = {{horizontal}};
@@ -279,13 +584,19 @@ public static class YouTubeDomBridge
   let suppressClick = false;
   let documentToken = null;
 
-  window.__piplaySurfaceDrag = {
+  // A page that does not keep this gets no listeners either.
+  const surface = {
     authorizeDocument(nextToken) {
       documentToken = typeof nextToken === "string" && nextToken.length > 0 ? nextToken : null;
       clearGesture();
       clearSuppression();
     }
   };
+  window.__piplaySurfaceDrag = surface;
+  if (window.__piplaySurfaceDrag !== surface) return;
+  // One that lost it and gets it again must not have the older listeners take the gesture.
+  window.dispatchEvent(new Event("{{DragRetireEvent}}"));
+  window.addEventListener("{{DragRetireEvent}}", () => surface.authorizeDocument(null));
 
   function pathFor(event) {
     return typeof event.composedPath === "function" ? event.composedPath() : [event.target];
@@ -423,6 +734,7 @@ public static class YouTubeDomBridge
   let surfaceActive = null;
   let documentToken = null;
   let lastPointerRevealAt = 0;
+  let cameUpAt = -Infinity;
 
   // YouTube enforces Trusted Types (CSP require-trusted-types-for 'script'): assigning an HTML
   // string to innerHTML throws there. Every overlay node is created with DOM calls instead.
@@ -510,7 +822,7 @@ public static class YouTubeDomBridge
       .piplay-focused-button svg { width: 17px; max-width: 100%; height: 17px; min-width: 0; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
       .piplay-focused-overlay.is-visible .piplay-focused-plate,
       .piplay-focused-overlay.is-visible .piplay-focused-button { pointer-events: auto; }
-      /* This overlay replaces the native strip, so every button, Close included, must stay on screen
+      /* This overlay replaces the native strip, so its buttons, Close above all, must stay on screen
          in the smallest Popout. Windows text scaling shrinks the page further: the buttons shrink
          with it, and the title gives up its room first. */
       @media (max-width: 360px) {
@@ -526,6 +838,12 @@ public static class YouTubeDomBridge
         .piplay-focused-top { top: 2px; }
         .piplay-focused-plate { padding: 1px; }
         .piplay-focused-button { height: 22px; }
+      }
+      /* Shorter still, that bar lies under the plate. Three narrow buttons leave part of it free:
+         Standard view, which has the other three, Pin and Close. */
+      @media (max-height: 90px) {
+        .piplay-focused-button { flex-basis: 22px; }
+        .piplay-focused-button:is([data-action="saveProfile"], [data-action="settings"], [data-action="fullscreenToggle"]) { display: none; }
       }
     `;
     document.head.appendChild(style);
@@ -612,6 +930,9 @@ public static class YouTubeDomBridge
     controls = root ? {
       title: root.querySelector(".piplay-focused-title"),
       save: root.querySelector('[data-action="saveProfile"]'),
+      settings: root.querySelector('[data-action="settings"]'),
+      view: root.querySelector('[data-action="togglePresentation"]'),
+      close: root.querySelector('[data-action="close"]'),
       pin: root.querySelector('[data-action="pinToggle"]'),
       fullscreenToggle: root.querySelector('[data-action="fullscreenToggle"]')
     } : null;
@@ -729,8 +1050,14 @@ public static class YouTubeDomBridge
     }
   }
 
+  // These buttons come up where the window's own bar was. The second click of a double click on that bar is
+  // not meant for them.
+  function isLeftOver(event) {
+    return !!event.pointerType && performance.now() - cameUpAt < 600;
+  }
+
   function handleAction(event) {
-    if (!event.isTrusted) return;
+    if (!event.isTrusted || isLeftOver(event)) return;
     const control = event.target && event.target.closest ? event.target.closest("[data-action]") : null;
     if (!control || !root || !root.contains(control)) return;
     revealControls();
@@ -769,9 +1096,29 @@ public static class YouTubeDomBridge
     postSurfaceState(false);
   }
 
+  // The window is in Standard view: nothing of the surface stays in the page, whatever state it is in.
+  function withdraw() {
+    enabled = false;
+    try { deactivateSurface(); }
+    catch (_) { /* it goes all the same */ }
+    for (const id of [ROOT_ID, STYLE_ID]) {
+      const left = document.getElementById(id);
+      if (left) left.remove();
+    }
+    root = null;
+    controls = null;
+    documentToken = null;
+  }
+
+  // YouTube's page may refuse a part of this. Half a surface must not replace the native strip.
   function install() {
     mutationQueued = false;
     if (!enabled) return;
+    try { show(); }
+    catch (_) { deactivateSurface(); }
+  }
+
+  function show() {
     if (!document.documentElement || !document.body) return;
     ensureStyle();
     const player = playerElement();
@@ -784,9 +1131,13 @@ public static class YouTubeDomBridge
     document.documentElement.classList.add(ACTIVE_CLASS);
     boundPlayer = player;
     let created = false;
-    if (!root || !document.contains(root)) {
-      root = document.getElementById(ROOT_ID) || buildRoot();
-      if (!root.parentNode) document.body.appendChild(root);
+    if (!hasControls()) {
+      // The page can empty the overlay or replace a single button while leaving the root in place.
+      const leftover = document.getElementById(ROOT_ID);
+      if (leftover) leftover.remove();
+      root = buildRoot();
+      document.body.appendChild(root);
+      cacheControls();
       root.addEventListener("mousedown", keepFocusInPlace);
       root.addEventListener("click", handleAction);
       root.addEventListener("focusin", revealControls);
@@ -794,14 +1145,27 @@ public static class YouTubeDomBridge
       root.addEventListener("keyup", keepPressKeys);
       created = true;
     }
-    if (created || !controls || !controls.pin || !controls.pin.isConnected) cacheControls();
     const wasHidden = root.hidden;
     root.hidden = false;
     setAccent();
-    if (becameActive || created || wasHidden) revealControls();
+    if (becameActive || created || wasHidden) {
+      cameUpAt = performance.now();
+      revealControls();
+    }
     watchTitle();
     updateControls();
-    postSurfaceState(true);
+    if (isWhole()) postSurfaceState(true);
+    else deactivateSurface();
+  }
+
+  function hasControls() {
+    return !!root && root.isConnected && !!controls &&
+      Object.values(controls).every(control => control && root.contains(control));
+  }
+
+  function isWhole() {
+    return isWatchPage() && hasControls() && !root.hidden &&
+      document.documentElement.classList.contains(ACTIVE_CLASS) && !!document.getElementById(STYLE_ID);
   }
 
   function queueInstall() {
@@ -822,39 +1186,24 @@ public static class YouTubeDomBridge
     if (surfaceActive === true && root && !root.hidden && event.isTrusted) revealControls();
   }
 
-  document.addEventListener("pointermove", revealControlsFromPointer, true);
-  document.addEventListener("pointerdown", revealControlsFromInput, true);
-  document.addEventListener("keydown", revealControlsFromInput, true);
-  window.addEventListener("yt-navigate-finish", queueInstall);
-  new MutationObserver(mutations => {
-    // Ignore our own overlay construction. While active, only reconnect when the tracked
-    // player/media/root is replaced; normal page churn is handled by its media events.
-    if (root && mutations.every(mutation => root.contains(mutation.target))) return;
-    if (surfaceActive === true) {
-      if (!isWatchPage() || !root || !root.isConnected || !boundPlayer || !boundPlayer.isConnected ||
-          !boundMedia || !boundMedia.isConnected) queueInstall();
-      return;
-    }
-    if (isWatchPage()) queueInstall();
-  }).observe(document.documentElement || document, { childList: true, subtree: true });
-
-  window.__piplayFocusedSurface = {
+  // A page that does not keep this gets no listeners either.
+  const surface = {
     authorizeDocument(nextToken) {
       documentToken = typeof nextToken === "string" && nextToken.length > 0 ? nextToken : null;
       surfaceActive = null;
     },
     reportState() {
-      postSurfaceState(!!(isWatchPage() && root && !root.hidden &&
-        document.documentElement.classList.contains(ACTIVE_CLASS)));
+      postSurfaceState(isWhole());
+    },
+    // A state message is lost when YouTube changes the address at that moment, so the host also asks.
+    isShown(token) {
+      if (!enabled || !documentToken || token !== documentToken) return false;
+      if (!isWhole()) install();
+      return isWhole();
     },
     activate() {
       enabled = true;
       install();
-    },
-    deactivate() {
-      enabled = false;
-      deactivateSurface();
-      documentToken = null;
     },
     configure(next) {
       const before = { ...config };
@@ -870,6 +1219,28 @@ public static class YouTubeDomBridge
       updateControls();
     }
   };
+  window.__piplayFocusedSurface = surface;
+  if (window.__piplayFocusedSurface !== surface) return;
+  // Not a part of the above: a page that loses it can still be told to take everything away.
+  window.addEventListener("{{FocusedWithdrawEvent}}", withdraw);
+
+  document.addEventListener("pointermove", revealControlsFromPointer, true);
+  document.addEventListener("pointerdown", revealControlsFromInput, true);
+  document.addEventListener("keydown", revealControlsFromInput, true);
+  window.addEventListener("yt-navigate-finish", queueInstall);
+  new MutationObserver(mutations => {
+    // Title and icon updates leave our controls intact. Rebuild if the page took any away.
+    if (root && mutations.every(mutation => root.contains(mutation.target))) {
+      if (surfaceActive === true && !hasControls()) queueInstall();
+      return;
+    }
+    if (surfaceActive === true) {
+      if (!isWatchPage() || !root || !root.isConnected || !boundPlayer || !boundPlayer.isConnected ||
+          !boundMedia || !boundMedia.isConnected) queueInstall();
+      return;
+    }
+    if (isWatchPage()) queueInstall();
+  }).observe(document.documentElement || document, { childList: true, subtree: true });
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", install, { once: true });
   else install();
@@ -904,14 +1275,27 @@ public static class YouTubeDomBridge
 })()
 """;
 
-    /// <summary>Withdraw the Focused surface on an already-loaded watch document (live switch back to Standard).</summary>
-    internal static string BuildDeactivatePlayerFirstSurfaceScript() =>
-        """
+    /// <summary>Ask whether the Focused surface is still whole in the document that holds this token.</summary>
+    internal static string BuildPlayerFirstShownScript(string token)
+    {
+        var tokenJson = JsonSerializer.Serialize(token);
+        return $$"""
 (() => {
   const surface = window.__piplayFocusedSurface;
-  if (!surface || typeof surface.deactivate !== "function") return false;
-  surface.deactivate();
-  return true;
+  return !!surface && typeof surface.isShown === "function" && surface.isShown({{tokenJson}}) === true;
+})()
+""";
+    }
+
+    /// <summary>
+    /// Withdraw the Focused surface from an already-loaded watch document: for Standard view, and for a
+    /// Focused view that did not open. Returns whether the page is free of it.
+    /// </summary>
+    internal static string BuildDeactivatePlayerFirstSurfaceScript() =>
+        $$"""
+(() => {
+  window.dispatchEvent(new Event("{{FocusedWithdrawEvent}}"));
+  return !document.getElementById("piplay-focused-overlay");
 })()
 """;
 
@@ -955,15 +1339,16 @@ public static class YouTubeDomBridge
     private static async Task<DomExecutionResult> ExecuteRawAsync(
         CoreWebView2 webView,
         string script,
-        string operation)
+        string operation,
+        bool documentStart = false)
     {
         var failureState = FailureStates.GetOrCreateValue(webView);
         try
         {
-            var value = await AsyncOperationDeadline.RunSingleFlightAsync(
-                failureState.ExecutionGate,
-                () => webView.ExecuteScriptAsync(script),
-                ExecutionTimeout);
+            var value = documentStart
+                ? await AsyncOperationDeadline.RunAsync(_ => webView.ExecuteScriptAsync(script), ExecutionTimeout)
+                : await AsyncOperationDeadline.RunSingleFlightAsync(
+                    failureState.ExecutionGate, () => webView.ExecuteScriptAsync(script), ExecutionTimeout);
             var suppressed = failureState.GateFor(operation).RecordSuccess();
             if (suppressed is int repeatCount)
                 Log.Info($"YouTube DOM {operation} recovered; {repeatCount} repeated failure(s) were suppressed.");
