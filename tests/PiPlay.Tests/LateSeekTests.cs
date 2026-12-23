@@ -435,6 +435,18 @@ public class LateSeekTests
     }
 
     [Fact]
+    public async Task A_jump_while_a_live_stream_buffers_is_a_pick_and_still_gets_the_speed()
+    {
+        var page = new Page { Live = true, At = 60, Started = false, TakesTime = false };
+        Assert.False(await page.Look());
+
+        (page.At, page.Started, page.TakesTime) = (900, true, true);
+        await page.Finish();
+        Assert.Equal((null, 1.5), page.Asked[^1]);
+        Assert.Equal((900, 1.5), (page.At, page.Speed));
+    }
+
+    [Fact]
     public async Task Someone_who_goes_to_the_live_picture_stays_there()
     {
         // YouTube's LIVE button is a press in the player that names no time. Only the jump tells.

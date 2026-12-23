@@ -326,6 +326,22 @@ public class ReturnedPickTests : IDisposable
         Assert.Empty(source.Page.Writes);
     });
 
+    [Theory]
+    [InlineData("page.pickSpeed(2)", 0, 2)]
+    [InlineData("page.press(['.ytp-progress-bar-container'])", 90, 1.5)]
+    public void A_pick_in_the_first_moment_of_a_reload_replaces_only_that_value(string pick, int at, double speed) =>
+        StaTestThread.Invoke(() =>
+        {
+            var source = ThatLoadsB(at: 0, startsAt: 340);
+            source.StartsLoadingAgain(B, at: 90);
+            source.Page.Does(pick);
+            source.HasLoaded();
+            WaitForReturn(source);
+
+            source.Expect(at, speed);
+            Assert.Single(source.Page.Writes);
+        });
+
     [Fact]
     public void A_page_that_loads_itself_again_is_no_jump_whoever_looks_first() => StaTestThread.Invoke(() =>
     {
@@ -762,6 +778,17 @@ public class ReturnedPickTests : IDisposable
         StaTestThread.PumpFor(150);
 
         source.Expect(200, stands);
+    });
+
+    [Theory]
+    [InlineData("(page.ad(true), page.key('>', { keyCode: 190, shiftKey: true }), page.ad(false), page.youTubeSetsSpeed(1.25))")]
+    [InlineData("(page.press(['.ytp-settings-menu']), page.document.emit('ratechange', { target: {} }))")]
+    public void A_rate_change_on_another_element_or_after_a_press_during_an_ad_is_no_pick(string action) => StaTestThread.Invoke(() =>
+    {
+        var source = ThatBuffers();
+        source.Page.Does(action);
+        Start(source);
+        source.Expect(200, 1.5);
     });
 
     [Fact]
