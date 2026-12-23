@@ -86,7 +86,13 @@ public sealed class SettingsService
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            using var access = Patiently(OwnStagingFiles, Remaining());
+            using var access = Patiently(LockForLoad, Remaining());
+            if (access is null)
+            {
+                // A read-only directory can still contain a readable settings file.
+                // Do not recover, quarantine or clean up without the staging lock.
+                return Read(Remaining()) is { } readable ? Parse(readable) : StandIn();
+            }
             foreach (var files in new[] { Damaged, Displaced })
                 DeleteFiles(files, f => File.GetLastWriteTime(f) < DateTime.Now.AddDays(-30));
 
@@ -239,6 +245,23 @@ public sealed class SettingsService
     private FileStream OwnStagingFiles() => new(_path + ".lock", FileMode.OpenOrCreate,
         FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
 
+    private FileStream? LockForLoad()
+    {
+        try { return OwnStagingFiles(); }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    // A new file takes precedence over this session’s defaults even if it stays locked.
+    // Give the UI a stable warning key until the actual version can be read.
+    private bool KeepNewFile(AppSettings settings, bool discardStage)
+    {
+        settings.IsStandIn = true;
+        ExternalVersion ??= "unreadable";
+        if (discardStage) File.Delete(Unfinished);
+        if (Read(TimeSpan.Zero) is { } version) ExternalVersion = Fingerprint(version);
+        return false;
+    }
+
     private static string Fingerprint(string text) =>
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
@@ -287,18 +310,8 @@ public sealed class SettingsService
             written = Patiently(() =>
             {
                 RecoverTransaction();
-                if (settings.HadNoFile && File.Exists(_path))
-                {
-                    // A locked file counts too. Never stage defaults over it, even if it
-                    // disappears while we wait for a readable version to describe.
-                    settings.IsStandIn = true;
-                    if (staged && !transactional) File.Delete(Unfinished);
-                }
-                if (HasOnlyDefaults(settings))
-                {
-                    if (Read(TimeSpan.Zero) is { } version) ExternalVersion = Fingerprint(version);
-                    return false;
-                }
+                if (settings.HadNoFile && (settings.IsStandIn || File.Exists(_path)))
+                    return KeepNewFile(settings, staged && !transactional);
                 if (!staged)
                 {
                     Stage(settings, json, transactional);
@@ -351,13 +364,7 @@ public sealed class SettingsService
         {
             // It may have appeared while we flushed the candidate. Retry via the same
             // read-only path even if it disappears before the next look.
-            if (settings.HadNoFile)
-            {
-                settings.IsStandIn = true;
-                if (stage == Unfinished) File.Delete(stage);
-                ExternalVersion = Fingerprint(File.ReadAllText(_path));
-                return false;
-            }
+            if (settings.HadNoFile) return KeepNewFile(settings, stage == Unfinished);
             // While it is open here, nobody can write into it between the comparison and the swap. The swap
             // needs FileShare.Delete, so other programs can still move or delete it: a gap in spec 12.6.
             var replacesAnything = settings is { OnDisk: null, HadNoFile: false };

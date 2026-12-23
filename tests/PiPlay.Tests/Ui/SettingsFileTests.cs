@@ -140,6 +140,31 @@ public class SettingsFileTests
     });
 
     [Fact]
+    public void A_missing_start_warns_once_even_if_the_new_file_stays_locked_until_removed() =>
+        StaTestThread.Invoke(() =>
+    {
+        Seed();
+        File.Delete(AppPaths.SettingsFile);
+        var window = new MainWindow(new SettingsService().Load());
+        var said = new List<string>();
+        window.WarnNotSaved = (_, why) => said.Add(why);
+        try
+        {
+            using (new FileStream(AppPaths.SettingsFile, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                Press(window, "PinToggle");
+                Press(window, "AutoToggle");
+                Assert.Equal([SettingsService.NotSavedThisSession], said);
+            }
+            File.Delete(AppPaths.SettingsFile);
+            Press(window, "PinToggle");
+            Assert.Single(said);
+        }
+        finally { window.Close(); }
+        Assert.False(File.Exists(AppPaths.SettingsFile));
+    });
+
+    [Fact]
     public void A_session_that_began_without_a_file_reports_new_versions_but_never_writes_defaults() =>
         StaTestThread.Invoke(() =>
     {
