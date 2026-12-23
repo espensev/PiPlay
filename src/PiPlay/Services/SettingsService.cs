@@ -321,11 +321,12 @@ public sealed class SettingsService
     /// <returns>False when somebody else's version is there; it stays.</returns>
     private bool AtomicWrite(AppSettings settings, bool wait, bool transactional)
     {
-        var json = JsonSerializer.Serialize(settings, Options);
         (_writeFailed, _unsettled) = (true, null);
         var elapsed = Stopwatch.StartNew();
         TimeSpan Remaining() => wait ? WritePatience - elapsed.Elapsed : TimeSpan.Zero;
         using var access = Patiently(OwnStagingFiles, Remaining());
+        var candidate = transactional ? settings.WithProfileRevision(NextProfileRevision(settings)) : settings;
+        var json = JsonSerializer.Serialize(candidate, Options);
         bool written;
         try
         {
@@ -337,7 +338,7 @@ public sealed class SettingsService
                     return KeepNewFile(settings, staged && !transactional);
                 if (!staged)
                 {
-                    if (!MayStage(settings, transactional)) return false;
+                    if (!MayStage(settings)) return false;
                     Stage(settings, json, transactional);
                     staged = true;
                 }
@@ -354,18 +355,43 @@ public sealed class SettingsService
             catch (Exception ex) { Log.Error("Settings recovery deferred.", ex); }
         }
         _writeFailed = false;
-        if (written) (settings.OnDisk, settings.HadNoFile, settings.KnownRecovery, ExternalVersion) = (json, false, null, null);
+        if (written)
+        {
+            settings.ProfileRevision = candidate.ProfileRevision;
+            (settings.OnDisk, settings.HadNoFile, settings.KnownRecovery, ExternalVersion) = (json, false, null, null);
+        }
         return written;
+    }
+
+    private long NextProfileRevision(AppSettings settings)
+    {
+        // Reset has no baseline and can replace even an unreadable file.
+        // Start with UTC ticks and advance past known revisions even if the
+        // clock moved backwards or two transactions share a clock tick.
+        var last = settings.ProfileRevision;
+        if (settings.OnDisk is null)
+        {
+            foreach (var path in new[] { _path, Unfinished })
+            {
+                try { if (File.Exists(path)) last = Math.Max(last, Parse(File.ReadAllText(path)).ProfileRevision); }
+                catch (Exception) { /* A damaged or locked file cannot veto Reset. */ }
+            }
+        }
+        return Math.Max(DateTime.UtcNow.Ticks, last == long.MaxValue ? 0 : last + 1);
     }
 
     // The lock serializes writers, but a session may predate somebody else's
     // entire save. If their only copy is now .tmp, leave it for restart.
-    private bool MayStage(AppSettings settings, bool transactional)
+    private bool MayStage(AppSettings settings)
     {
-        if (transactional && settings is { OnDisk: null, HadNoFile: false }) return true;  // Reset
+        if (settings is { OnDisk: null, HadNoFile: false }) return true;  // unconditional replacement, including Reset
         if (!File.Exists(Unfinished)) return true;
         var copy = File.ReadAllText(Unfinished);
-        if (copy == settings.KnownRecovery || copy == settings.OnDisk || !CanStartWith(copy)) return true;
+        if (copy == settings.KnownRecovery || copy == settings.OnDisk) return true;
+        AppSettings previous;
+        try { previous = Parse(copy); }
+        catch { return true; }   // An incomplete legacy write cannot be recovered.
+        if (settings.ProfileRevision > previous.ProfileRevision) return true;
         // A readable, unchanged live file still authorizes an ordinary update.
         // A locked file throws here and the save retries under the same lock.
         if (settings.OnDisk is not null && Read(TimeSpan.Zero) == settings.OnDisk) return true;

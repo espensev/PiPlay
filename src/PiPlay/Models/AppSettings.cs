@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using PiPlay.Theme;
 
 namespace PiPlay.Models;
@@ -24,6 +25,18 @@ public sealed class AppSettings
 
     /// <summary>The recovery copy seen alongside this file or staged by this session.</summary>
     internal string? KnownRecovery { get; set; }
+
+    // Only accepted profile edits and resets advance this value. Ordinary
+    // saves carry it unchanged, even if a different session closes later.
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    internal long ProfileRevision { get; set; }
+
+    internal AppSettings WithProfileRevision(long revision)
+    {
+        var candidate = (AppSettings)MemberwiseClone();
+        candidate.ProfileRevision = revision;
+        return candidate;
+    }
 
     /// <summary>There was no settings.json, and nothing is saved yet. Once a file turns up, nothing will be.</summary>
     internal bool HadNoFile { get; set; }

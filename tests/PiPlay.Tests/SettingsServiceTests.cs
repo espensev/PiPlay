@@ -993,11 +993,15 @@ public class SettingsServiceTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void An_older_session_cannot_lose_or_resurrect_profiles_in_another_sessions_save(bool reset, bool edit)
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    public void An_older_session_cannot_lose_or_resurrect_profiles_in_another_sessions_save(bool reset, bool edit, bool staleFirst)
     {
         if (reset) SaveProfile();
         else Assert.True(new SettingsService(_path).Save(new AppSettings()));
@@ -1012,17 +1016,26 @@ public class SettingsServiceTests : IDisposable
         }
 
         var latest = File.ReadAllBytes(_path);
+        var accepted = current.ProfileRevision;
+        Assert.True(accepted > stale.ProfileRevision);
+        current = other.Load();
+        Assert.Equal(accepted, current.ProfileRevision);
         using (new FileStream(_path, FileMode.Create, FileAccess.Write, FileShare.None))
         {
-            Assert.False(other.Save(current));
-            Assert.Equal(latest, File.ReadAllBytes(_path + ".tmp"));
+            if (!staleFirst)
+            {
+                Assert.False(other.Save(current));
+                Assert.Equal(latest, File.ReadAllBytes(_path + ".tmp"));
+            }
             var closing = new SettingsService(_path) { WritePatience = TimeSpan.Zero };
             if (edit)
             {
                 stale.Profiles.Add(new Profile { Name = "Rejected" });
                 Assert.False(closing.SaveProfiles(stale));
+                Assert.True(stale.ProfileRevision < accepted);
             }
             else Assert.False(closing.Save(stale));
+            if (staleFirst) Assert.False(other.Save(current));
         }
         var restarted = other.Load();
         Assert.Equal(reset ? [] : ["New"], restarted.Profiles.Select(p => p.Name));
