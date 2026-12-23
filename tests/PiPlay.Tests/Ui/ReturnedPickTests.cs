@@ -49,14 +49,7 @@ public class ReturnedPickTests : IDisposable
 
     // The dispatcher can be busy for the whole 150 ms while gates share the machine.
     // Keep the observation period and require the real return listener to finish too.
-    private static void WaitForReturn(Source source)
-    {
-        var deadline = Environment.TickCount64 + 2_000;
-        StaTestThread.PumpFor(150);
-        while (source.Page.Does("page.window.__piplayWait === undefined") != "true" && Environment.TickCount64 < deadline)
-            StaTestThread.PumpFor(20);
-        Assert.Equal("true", source.Page.Does("page.window.__piplayWait === undefined"));
-    }
+    private static void WaitForReturn(Source source) => source.WaitForReturn();
 
     [Theory]
     [InlineData("nobody picks", "0", 200)]
@@ -126,7 +119,7 @@ public class ReturnedPickTests : IDisposable
 
         source.StartsLoading(B);
         source.HasLoaded();
-        StaTestThread.PumpFor(150);
+        WaitForReturn(source);
 
         source.Expect(300, 1.5);
     });
@@ -228,7 +221,7 @@ public class ReturnedPickTests : IDisposable
     {
         var source = new Source();
         source.PopOut();
-        source.SlowWith = script => script == YouTubeDomBridge.SuppressPlaybackScript;
+        source.SlowWith = script => script.EndsWith(YouTubeDomBridge.SuppressPlaybackScript, StringComparison.Ordinal);
         StaTestThread.PumpFor(1200);   // PiPlay checks every second that the video is silent
         source.BringBack(at: 200);
 
@@ -305,7 +298,7 @@ public class ReturnedPickTests : IDisposable
         source.Page.Does("(page.media.paused = true, page.media.played.length = 0)");
 
         source.HasLoaded();
-        StaTestThread.PumpFor(150);
+        WaitForReturn(source);
 
         Assert.False(source.Page.Paused);
         source.Expect(200, 1.5);
@@ -378,7 +371,7 @@ public class ReturnedPickTests : IDisposable
             source.StartsLoadingAgain(B, at: 90);
             source.Page.Does("page.pickSpeed(2)");
         };
-        StaTestThread.PumpFor(100);
+        source.WaitUntil(() => source.AfterLook is null);
         Assert.Null(source.AfterLook);
         source.HasLoaded();
         WaitForReturn(source);
@@ -411,7 +404,7 @@ public class ReturnedPickTests : IDisposable
         var source = ThatLoadsB(at: 0, startsAt: at);
         source.Page.Does($"page.media.played = {{ length: 1, start: () => {began}, end: () => {at} }}");
         source.HasLoaded();
-        StaTestThread.PumpFor(150);
+        WaitForReturn(source);
         source.Expect(expected, 1.5);
         if (expected == at) Assert.Equal([$"{B} playbackRate=1.5"], source.Page.Writes);
     });
@@ -457,11 +450,11 @@ public class ReturnedPickTests : IDisposable
     public void A_paused_video_is_not_stopped_again_once_someone_plays_it() => StaTestThread.Invoke(() =>
     {
         var source = ThatLoadsB(paused: true);
-        StaTestThread.PumpFor(150);
+        source.WaitUntil(() => source.Page.Paused);
 
         source.Page.Does("page.media.paused = false");
         source.HasLoaded();
-        StaTestThread.PumpFor(150);
+        WaitForReturn(source);
 
         Assert.False(source.Page.Paused);
     });
@@ -708,7 +701,7 @@ public class ReturnedPickTests : IDisposable
         var source = ThatLoadsB();
 
         source.HasLoaded(succeeded: false);
-        StaTestThread.PumpFor(150);
+        WaitForReturn(source);
 
         Assert.Null(source.Window.PendingReturnReplayForTests);
         source.Expect(200, 1.5);
@@ -758,7 +751,7 @@ public class ReturnedPickTests : IDisposable
         source.AdEnds();
 
         source.AfterWrite = () => source.Page.Does("page.values.currentTime = 900");
-        StaTestThread.PumpFor(150);
+        WaitForReturn(source);
 
         source.Expect(900, 1.5);
         Assert.Equal([$"{A} currentTime=200", $"{A} playbackRate=1.5"], source.Page.Writes);
@@ -841,7 +834,7 @@ public class ReturnedPickTests : IDisposable
 
         void Change() => source.Page.Does($"page.youTubeSetsSpeed({to})");
         if (afterLook) source.AfterLook = Change; else source.AfterWrite = Change;
-        StaTestThread.PumpFor(150);
+        WaitForReturn(source);
 
         source.Expect(200, stands);
     });

@@ -181,6 +181,16 @@ public class SourcePlaybackTests : IDisposable
         public void Starts(int at) => Page.Does(
             $"(page.media.readyState = 4, page.media.played.length = 1, page.values.currentTime = {at}, page.videoTime = undefined)");
 
+        public void WaitForReturn() => WaitUntil(() => Page.Does("page.window.__piplayWait === undefined") == "true");
+
+        public void WaitUntil(Func<bool> ready)
+        {
+            var deadline = Environment.TickCount64 + 2_000;
+            StaTestThread.PumpFor(150);
+            while (!ready() && Environment.TickCount64 < deadline) StaTestThread.PumpFor(20);
+            Assert.True(ready(), "The page did not finish the expected playback step.");
+        }
+
         public void Expect(double at, double speed) => Assert.Equal((at, speed), (Page.At, Page.Speed));
     }
 
@@ -197,7 +207,8 @@ public class SourcePlaybackTests : IDisposable
         source.PopOut();
 
         Assert.Equal($"{Watch(A)}&t=60s", source.Popout!.CurrentUrlForTests);
-        Assert.Equal((YouTubeDomBridge.SilenceForPopoutScript, true), source.Ran[^1]);
+        Assert.EndsWith(YouTubeDomBridge.SilenceForPopoutScript, source.Ran[^1].Script);
+        Assert.True(source.Ran[^1].Silent);
         Assert.True(source.Muted);
         Assert.True(source.Page.Paused);
 
@@ -431,7 +442,7 @@ public class SourcePlaybackTests : IDisposable
     public void A_look_that_ends_after_the_pop_out_sets_nothing_any_more() => StaTestThread.Invoke(() =>
     {
         var source = Source.WithAPositionThatWaits();
-        source.SlowWith = script => script == YouTubeDomBridge.SilenceForPopoutScript;
+        source.SlowWith = script => script.EndsWith(YouTubeDomBridge.SilenceForPopoutScript, StringComparison.Ordinal);
         var launch = source.Window.StartVideoPopoutForTests();
         StaTestThread.PumpFor(150);   // the next look queues behind the launch
 
@@ -673,7 +684,7 @@ public class SourcePlaybackTests : IDisposable
         var source = Source.WithAPositionThatWaits();
 
         source.Window.NavigateTo(Watch(A));
-        StaTestThread.PumpFor(150);
+        source.WaitForReturn();
 
         source.Expect(200, 1.5);
     });
@@ -755,7 +766,7 @@ public class SourcePlaybackTests : IDisposable
     {
         var source = new Source();
         var button = (Button)source.Window.FindName("PopOutButton");
-        source.SlowWith = script => script == YouTubeDomBridge.SilenceForPopoutScript;
+        source.SlowWith = script => script.EndsWith(YouTubeDomBridge.SilenceForPopoutScript, StringComparison.Ordinal);
 
         _ = source.Window.StartVideoPopoutForTests();
 
@@ -884,7 +895,7 @@ public class SourcePlaybackTests : IDisposable
         Assert.Equal([$"{A} playbackRate=1.5"], source.Page.Writes);
 
         if (!paused) source.Page.Does("page.learnsTheEnd()");
-        StaTestThread.PumpFor(150);
+        source.WaitForReturn();
         source.Expect(54000, 1.5);
         Assert.Equal(paused, source.Page.Paused);
         Assert.Null(source.Notice);
@@ -928,7 +939,7 @@ public class SourcePlaybackTests : IDisposable
         source.AfterWrite = () => source.Page.Does("page.values.currentTime = 46800");
 
         source.BringBack(at: StreamToElement + 46800 + 120, rate: 1);
-        StaTestThread.PumpFor(150);
+        source.WaitForReturn();
 
         source.Expect(46800 + 120, 1);
         Assert.Equal(2, source.Page.Writes.Length);

@@ -64,6 +64,31 @@ public class RuntimeFailurePolicyTests
         Assert.False(acknowledged);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Expired_suppression_cannot_pause_or_mute_the_returned_video(bool forPopout)
+    {
+        var page = new YouTubePage("https://www.youtube.com/watch?v=AAAAAAAAAAA", "AAAAAAAAAAA", 45);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<string>? pending = null;
+        async Task<string> RunLate(string script)
+        {
+            await resume.Task;
+            return page.Run(script);
+        }
+
+        var acknowledged = await YouTubeDomBridge.SuppressPlaybackAsync(
+            script => pending = RunLate(script), TimeSpan.FromMilliseconds(25), forPopout);
+        Assert.False(acknowledged);
+        Assert.NotNull(pending);
+        page.Does("(page.media.muted = false, page.media.paused = false)");
+        resume.SetResult();
+        Assert.Equal("false", await pending.WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.False(page.Paused);
+        Assert.Equal("false", page.Does("page.media.muted"));
+    }
+
     [Fact]
     public async Task Runtime_deadline_keeps_a_non_cancellable_operation_single_flight()
     {
