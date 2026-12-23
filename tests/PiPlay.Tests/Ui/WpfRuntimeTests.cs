@@ -1598,6 +1598,33 @@ public class WpfRuntimeTests : IDisposable
     // --- Settings is bounded + scrollable ---
 
     [Fact]
+    public void SettingsWindow_repositions_at_load_after_owner_assignment() => StaTestThread.Invoke(() =>
+    {
+        var owner = new Window { Width = 240, Height = 200 };
+        var parent = new WindowInteropHelper(owner).EnsureHandle();
+        var w = new SettingsWindow(isBrowserReady: false) { Owner = owner };
+        try
+        {
+            var hwnd = new WindowInteropHelper(w).EnsureHandle();
+            var work = PrimaryMonitor().rcWork;
+            Assert.True(SetWindowPos(parent, IntPtr.Zero, work.Left, work.Top, 240, 200, SWP_NOACTIVATE | SWP_NOZORDER));
+            Assert.True(SetWindowPos(hwnd, IntPtr.Zero, work.Left + 100, work.Top + 100, 0, 0,
+                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER));
+            w.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+            Assert.True(GetWindowRect(hwnd, out var placed));
+            Assert.Equal(work.Left, placed.Left);
+            Assert.Equal(work.Top, placed.Top);
+            Assert.InRange(placed.Bottom, work.Top + 1, work.Bottom);
+            Assert.InRange(placed.Right, work.Left + 1, work.Right);
+        }
+        finally
+        {
+            w.Close();
+            owner.Close();
+        }
+    });
+
+    [Fact]
     public void SettingsWindow_height_is_bounded_by_the_work_area() => StaTestThread.Invoke(() =>
     {
         var w = new SettingsWindow(isBrowserReady: true);
