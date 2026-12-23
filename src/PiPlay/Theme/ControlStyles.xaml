@@ -55,7 +55,8 @@
               <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBorder}" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
-              <Setter Property="Opacity" Value="0.4" />
+              <Setter TargetName="bd" Property="Background" Value="{DynamicResource SurfaceRaised}" />
+              <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
               <Setter Property="Cursor" Value="Arrow" />
             </Trigger>
           </ControlTemplate.Triggers>

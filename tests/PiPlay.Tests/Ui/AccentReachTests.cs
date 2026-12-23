@@ -194,6 +194,35 @@ public class AccentReachTests : IDisposable
         }
     });
 
+    [Theory]
+    [InlineData("sharp-dark")]
+    [InlineData("minimal")]
+    [InlineData("soft-glass")]
+    public void Disabled_labels_remain_readable_on_the_title_bar_and_card(string themeId) => StaTestThread.Invoke(() =>
+    {
+        Use(themeId, 50);
+        var main = Source();
+        var profiles = Named<Button>(main, "ProfilesButton");
+        var save = Named<Button>(main, "PlaceholderSaveProfileButton");
+        profiles.IsEnabled = save.IsEnabled = false;
+        Lay(main, 1180, 760);
+        save.ApplyTemplate();
+
+        foreach (var intensity in new[] { 0, 25, 50, 75, 100 })
+        foreach (var accent in new[] { "#FF0000", "#FFFFFF", "#000000" })
+        {
+            Use(themeId, intensity, accent);
+            foreach (var button in new[] { profiles, save })
+            {
+                var text = button == profiles ? Named<TextBlock>(main, "ProfilesButtonText").Foreground : button.Foreground;
+                var body = Part<Border>(button, "bd");
+                var ratio = ThemeColors.ContrastRatio(Of(text), Of(body.Background));
+                Assert.True(button.Opacity == 1 && body.Opacity == 1 && ratio >= 4.5,
+                    $"{button.Name} at {intensity} has opacity {button.Opacity * body.Opacity} and label contrast {ratio}");
+            }
+        }
+    });
+
     // The bar is lighter there than at its end. AccentIntensityTests asks for the contrast of the button's fill at this place.
     [Theory]
     [InlineData("sharp-dark")]
