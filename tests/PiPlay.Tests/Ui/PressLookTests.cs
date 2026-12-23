@@ -88,6 +88,16 @@ public class PressLookTests : IDisposable
     public void A_press_makes_the_control_smaller_and_hover_and_focus_do_not(string style) => StaTestThread.Invoke(() =>
     {
         using var stage = new Stage(style);
+        // A hidden HWND's height depends on the desktop and its DPI. Exercise
+        // both an ordinary row and the stretched row from the Windows runner.
+        CheckPress(stage, 96);
+        CheckPress(stage, 749);
+    });
+
+    private static void CheckPress(Stage stage, int height)
+    {
+        stage.Row.Height = height;
+        stage.Row.UpdateLayout();
         var size = stage.Button.RenderSize;
         Assert.Equal(1, stage.Scale);
         stage.Force("IsMouseOverPropertyKey");
@@ -96,13 +106,23 @@ public class PressLookTests : IDisposable
 
         stage.Force("IsPressedPropertyKey");
 
-        Assert.InRange(stage.Scale, 0.85, 0.99);
+        var part = Assert.Single(UiInput.Descendants<FrameworkElement>(stage.Button),
+            e => e.RenderTransform is ScaleTransform { ScaleX: < 1 });
+        var scale = (ScaleTransform)part.RenderTransform;
+        var longest = Math.Max(part.ActualWidth, part.ActualHeight);
+        Assert.True(longest > 0);
+        Assert.Equal(scale.ScaleX, scale.ScaleY);
+        // Six DIP along the longest edge, capped at 14% on small controls.
+        Assert.Equal(Math.Min(6, longest * 0.14), longest * (1 - scale.ScaleX), 6);
+        if (height == 96) Assert.InRange(stage.Scale, 0.85, 0.99);
         stage.Button.UpdateLayout();
         Assert.Equal(size, stage.Button.RenderSize);             // nothing around it moves
 
         stage.Force("IsPressedPropertyKey", false);
         Assert.Equal(1, stage.Scale);
-    });
+        stage.Force("IsKeyboardFocusedPropertyKey", false);
+        stage.Force("IsMouseOverPropertyKey", false);
+    }
 
     [Theory]
     [InlineData("DarkButton", Key.Enter)]
