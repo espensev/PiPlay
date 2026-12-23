@@ -244,14 +244,14 @@ public partial class AccentColorPicker : UserControl
         e.Handled = true;
     }
 
-    private void HueSatDisc_MouseMove(object sender, MouseEventArgs e)
+    private void HueSatDisc_MouseMove(object sender, MouseEventArgs e) =>
+        MoveOnDisc(e.LeftButton, e.GetPosition(HueSatDisc));
+
+    internal void MoveOnDisc(MouseButtonState left, Point point)
     {
-        if (e.LeftButton != MouseButtonState.Pressed)
-        {
-            ReleaseHueSatCapture();
-            return;
-        }
-        SetHueSaturationFromPoint(e.GetPosition(HueSatDisc));
+        if (!HueSatDisc.IsMouseCaptured) return;
+        if (left == MouseButtonState.Pressed) SetHueSaturationFromPoint(point);
+        else ReleaseHueSatCapture();
     }
 
     private void ReleaseHueSatCapture()

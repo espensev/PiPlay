@@ -1339,6 +1339,7 @@ public partial class PlayerWindow : Window
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         _stripFocusFromMouse = false;
+        Prompt.IgnoreHeld(e);
         if (!e.Handled && e.Key == Key.Escape && TryRestoreFromEscape()) e.Handled = true;
         base.OnPreviewKeyDown(e);
     }
