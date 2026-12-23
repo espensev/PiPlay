@@ -36,9 +36,26 @@ pwsh -NoProfile -File .\scripts\Test-LocalCI.ps1
 
 Pass `-Plan` to preview prerequisite checks, restore, Debug tests and the Release build.
 
+## Commit CI on Windows
+
+Use PowerShell 7.4+, Git, Node 24+ and a .NET 10 SDK compatible with `global.json`. Review the commit first. The build executes its scripts and tests with your account's permissions, GitHub login included. Never feed public pull requests straight to a persistent machine.
+
+```powershell
+.\scripts\Invoke-CommitCI.ps1
+# After reviewing the displayed commit, use its full SHA and the current main.
+$main = (git ls-remote origin refs/heads/main).Split("`t")[0]
+.\scripts\Invoke-CommitCI.ps1 -Commit $reviewedCommit -Base $main -Run
+```
+
+The command exports the commit without working tree changes and runs the [local gate](#local-gate) in a fresh folder. The commit must contain `$main`. The script saves `result.json` and the gate output (`gate.log` when the gate runs) under `$env:MACHINE_WORKLOAD_ROOT\PiPlay\ci`. Use `-ResultsRoot` to choose another location. A pass requires exit code zero, the gate's final success message and at least one test, with none failed or skipped.
+
+For a separate Windows builder, run `-Export` in place of `-Run`. Transfer the ZIP to an authorized, isolated workspace. Use a trusted copy of the script there with `-Run -Commit $reviewedCommit -Base $main -Archive $zipPath -Sha256 $expectedHash`. Take all three values from the trusted export. Keep GitHub credentials off the builder. Arrange shared VM access separately. Results stay local.
+
+**A commit CI result does not satisfy the branch rules.** `main` requires `Build and test (Windows)` from GitHub Actions. Keep `.github/workflows/ci.yml` until another provider's check is required in its place. A pull request whose merge commit lacks that workflow gets no check.
+
 ## Development and promotion
 
-- **SND-HOST** — Branch from current `main` as `snd-<machine>/...`, run the local gate and open a pull request. Require the GitHub-hosted `Build and test (Windows)` check.
+- **SND-HOST** — Branch from current `main` as `snd-<machine>/...`, run commit CI and open a pull request. A merge still needs the `Build and test (Windows)` check. PiPlay permits GitHub-hosted Windows checks and restricts workflow actions to those owned by GitHub.
 - **SND-DESK** — Fast-forward a clean test worktree, use disposable test/UI data and promote merged releases through the Stable scripts.
 
 ## Stable acceptance
