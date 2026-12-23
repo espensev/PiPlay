@@ -181,12 +181,13 @@ public class SourcePlaybackTests : IDisposable
         public void Starts(int at) => Page.Does(
             $"(page.media.readyState = 4, page.media.played.length = 1, page.values.currentTime = {at}, page.videoTime = undefined)");
 
-        public void WaitForReturn() => WaitUntil(() => Page.Does("page.window.__piplayWait === undefined") == "true");
+        public void WaitForReturn(int observeMs = 150) =>
+            WaitUntil(() => Page.Does("page.window.__piplayWait === undefined") == "true", observeMs);
 
-        public void WaitUntil(Func<bool> ready)
+        public void WaitUntil(Func<bool> ready, int observeMs = 150)
         {
             var deadline = Environment.TickCount64 + 2_000;
-            StaTestThread.PumpFor(150);
+            StaTestThread.PumpFor(observeMs);
             while (!ready() && Environment.TickCount64 < deadline) StaTestThread.PumpFor(20);
             Assert.True(ready(), "The page did not finish the expected playback step.");
         }
@@ -491,7 +492,7 @@ public class SourcePlaybackTests : IDisposable
         Assert.Empty(source.Page.Writes);
 
         source.Page.Does($"(page.stream = null, page.setVideo('{A}', 60), page.media.muted = true, page.media.paused = true)");
-        StaTestThread.PumpFor(150);
+        source.WaitForReturn(150);
         Assert.Equal("[0.4,false,false]", source.Page.Does("[page.media.volume, page.media.muted, page.media.paused]"));
         source.Expect(200, 1.5);
     });
@@ -536,7 +537,7 @@ public class SourcePlaybackTests : IDisposable
         source.AdEnds();
 
         source.AfterLook = () => source.Page.Does("page.pickSpeed(2)");
-        StaTestThread.PumpFor(150);
+        source.WaitForReturn(150);
 
         source.Expect(200, 2);
     });
@@ -730,7 +731,7 @@ public class SourcePlaybackTests : IDisposable
         source.Page.Does($"page.refuses = '{how}'");
 
         source.BringBack(at: 200);
-        StaTestThread.PumpFor(250);
+        source.WaitForReturn(250);
 
         Assert.Equal(6, source.Page.Writes.Length);   // three times, both values
         Assert.False(source.Page.Paused);             // the video plays on where it is
@@ -913,7 +914,7 @@ public class SourcePlaybackTests : IDisposable
         source.Page.Does($"page.runsOn({oldEnd})");
 
         source.BringBack(at: StreamToElement + 46800 + 1200, rate: 1);
-        StaTestThread.PumpFor(200);
+        source.WaitForReturn(200);
 
         source.Expect(46800 + 1200, 1);
         Assert.Equal([$"{A} currentTime={oldEnd}", $"{A} currentTime={46800 + 1200}"], source.Page.Writes);
@@ -1004,7 +1005,7 @@ public class SourcePlaybackTests : IDisposable
 
         // The Popout closed during an ad. Then nobody can tell that the stream cannot be rewound, and it has a place.
         source.BringBack(at: StreamToElement + 46800 + 120);
-        StaTestThread.PumpFor(200);
+        source.WaitForReturn(200);
 
         Assert.Equal([$"{A} playbackRate=1.5"], source.Page.Writes);
         Assert.False(source.Page.Paused);
