@@ -55,7 +55,7 @@ For a separate Windows builder, run `-Export` in place of `-Run`. Transfer the Z
 
 ## Development and promotion
 
-- **SND-HOST** — Branch from current `main` as `snd-<machine>/...`, run commit CI and open a pull request. A merge still needs the `Build and test (Windows)` check. GitHub Actions stays off unless the owner turns it on.
+- **SND-HOST** — Branch from current `main` as `snd-<machine>/...`, run commit CI and open a pull request. A merge still needs the `Build and test (Windows)` check. PiPlay permits GitHub-hosted Windows checks and restricts workflow actions to those owned by GitHub.
 - **SND-DESK** — Fast-forward a clean test worktree, use disposable test/UI data and promote merged releases through the Stable scripts.
 
 ## Stable acceptance
