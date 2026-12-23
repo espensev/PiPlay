@@ -195,7 +195,7 @@ public class SourcePlaybackTests : IDisposable
         public void Expect(double at, double speed) => Assert.Equal((at, speed), (Page.At, Page.Speed));
     }
 
-    private static bool IsLook(string script) => script.Contains("documentUrl: location.href");
+    internal static bool IsLook(string script) => script.Contains("documentUrl: location.href");
     private static string StartIn(string uri) => uri.Split("t=") is [_, var start] ? start.TrimEnd('s') : "0";
 
     private static string Watch(string id) => $"https://www.youtube.com/watch?v={id}";

@@ -731,14 +731,32 @@ public class ReturnedPickTests : IDisposable
             Assert.Equal(afterLook ? [$"{A} playbackRate=1.5"] : [$"{A} currentTime=200", $"{A} playbackRate=1.5"], source.Page.Writes);
         });
 
-    [Fact]
-    public void A_jump_between_the_look_and_the_write_stays() => StaTestThread.Invoke(() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_jump_between_the_look_and_the_write_stays(bool delayNextLook) => StaTestThread.Invoke(() =>
     {
         var source = Source.WithAPositionThatWaits();
         source.AdEnds();
 
-        source.AfterLook = () => source.Page.Does("page.values.currentTime = 900");
-        StaTestThread.PumpFor(150);
+        // A jump invalidates the first write, including its speed. The next look
+        // must keep the jump and retry only the speed, even on a busy page.
+        var waiting = false;
+        source.AfterLook = () =>
+        {
+            source.Page.Does("page.values.currentTime = 900");
+            if (delayNextLook)
+                source.SlowWith = script => SourcePlaybackTests.IsLook(script) && (waiting = true);
+        };
+        if (delayNextLook)
+        {
+            source.WaitUntil(() => waiting);
+            source.Expect(900, 1);
+            Assert.Empty(source.Page.Writes);
+            source.SlowWith = _ => false;
+            source.AnswerNow();
+        }
+        WaitForReturn(source);
 
         source.Expect(900, 1.5);
         Assert.Equal([$"{A} playbackRate=1.5"], source.Page.Writes);
