@@ -50,6 +50,9 @@ public sealed class SettingsService
 
     internal Action BeforeSwap { get; init; } = () => { };   // tests act as another program here
 
+    internal Action? AfterQuarantine { get; init; }
+    internal string? ExternalVersion { get; private set; }
+
     private readonly string _path;
     private bool _writeFailed;
     private (string? Text, Stopwatch Since)? _unsettled;
@@ -78,34 +81,38 @@ public sealed class SettingsService
     /// <param name="patience">How long to keep trying a file that is there but does not open.</param>
     public AppSettings Load(TimeSpan patience = default)
     {
-        string? json;
+        var elapsed = Stopwatch.StartNew();
+        TimeSpan Remaining() => patience - elapsed.Elapsed;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             foreach (var files in new[] { Damaged, Displaced })
                 DeleteFiles(files, f => File.GetLastWriteTime(f) < DateTime.Now.AddDays(-30));
-            json = Read(patience) ?? Patiently(TakeUnfinished, patience);
+
+            // At most one quarantine per attempt. If another damaged file immediately takes
+            // its place, leave it alone and ask. Try Again starts a new budget.
+            for (var moved = false; ; moved = true)
+            {
+                var json = Read(Remaining()) ?? Patiently(TakeUnfinished, Remaining());
+                if (json is null)
+                {
+                    Log.Info("Settings file not found; starting with defaults.");
+                    return New();
+                }
+
+                try { return Parse(json); }
+                catch (Exception ex)
+                {
+                    Log.Error("Settings are damaged.", ex);
+                    if (moved || !Quarantine(json, Remaining())) return StandIn();
+                    AfterQuarantine?.Invoke();
+                }
+            }
         }
         catch (Exception ex)
         {
-            // Nothing is known about what is in it, so it is neither moved aside nor written over.
             Log.Error("Settings could not be read; using defaults that are not saved.", ex);
             return StandIn();
-        }
-
-        if (json is null)
-        {
-            Log.Info("Settings file not found; starting with defaults.");
-            return New();
-        }
-
-        try { return Parse(json); }
-        catch (Exception ex)
-        {
-            Log.Error("Settings are damaged; quarantining them.", ex);
-            // Not moved aside, the damaged file is still the only copy. Once it is out of the way, this is a
-            // start without a file, and a save that failed over it may lie beside it.
-            return Quarantine(json, patience) ? Load(patience) : StandIn();
         }
     }
 
@@ -206,12 +213,27 @@ public sealed class SettingsService
         {
             var dir = Path.GetDirectoryName(_path)!;
             Directory.CreateDirectory(dir);
-            AtomicWrite(fresh, wait: true);
+            // A failed close may have left the only intact profiles in .tmp. Stage the reset
+            // separately, so neither a failed swap nor a crash can turn that save into defaults.
+            var json = JsonSerializer.Serialize(fresh, Options);
+            Patiently(() =>
+            {
+                WriteFlushed(ResetFile, json);
+                BeforeSwap();
+                using var recovery = OpenRecoveryForReset();
+                if (File.Exists(_path)) File.Replace(ResetFile, _path, null);
+                else File.Move(ResetFile, _path);
+                File.Delete(Unfinished);
+                return true;
+            }, WritePatience);
+            ExternalVersion = null;
+            fresh.OnDisk = json;
+            _writeFailed = false;
         }
         catch (Exception ex)
         {
             Log.Error("Failed to reset app state.", ex);
-            try { File.Delete(Unfinished); } catch { /* the next save writes it anew */ }   // defaults nobody has got
+            try { File.Delete(ResetFile); } catch { /* only Reset reads this path */ }
             return null;
         }
 
@@ -220,9 +242,24 @@ public sealed class SettingsService
         return fresh;
     }
 
+    // Refuse a locked or read-only recovery file before replacing the live settings.
+    // Keep it closed to other readers and writers until its removal.
+    private FileStream? OpenRecoveryForReset()
+    {
+        try { return new FileStream(Unfinished, FileMode.Open, FileAccess.ReadWrite, FileShare.Delete); }
+        catch (FileNotFoundException) { return null; }
+    }
+
+    private static void WriteFlushed(string path, string json)
+    {
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        stream.Write(Encoding.UTF8.GetBytes(json));
+        stream.Flush(flushToDisk: true);
+    }
+
     /// <summary>
-    /// Atomic write (spec 26.4): temp file, durable flush, atomic same-volume swap. Shared by
-    /// <see cref="Save"/> and <see cref="Reset"/>. DO NOT use File.Copy or a direct overwrite — a
+    /// Atomic write (spec 26.4): temp file, durable flush, atomic same-volume swap.
+    /// DO NOT use File.Copy or a direct overwrite — a
     /// crash mid-write would leave settings.json half-written. The live file is always either the
     /// previous content or the new content, never partial. It is gone only for the moment of the swap;
     /// see <see cref="TakeUnfinished"/>.
@@ -234,17 +271,13 @@ public sealed class SettingsService
         (_writeFailed, _unsettled) = (true, null);
         var written = Patiently(() => WriteOnce(json, settings), wait ? WritePatience : TimeSpan.Zero);
         _writeFailed = false;
-        if (written) (settings.OnDisk, settings.HadNoFile) = (json, false);
+        if (written) (settings.OnDisk, settings.HadNoFile, ExternalVersion) = (json, false, null);
         return written;
     }
 
     private bool WriteOnce(string json, AppSettings settings)
     {
-        using (var stream = new FileStream(Unfinished, FileMode.Create, FileAccess.Write, FileShare.None))
-        {
-            stream.Write(Encoding.UTF8.GetBytes(json));
-            stream.Flush(flushToDisk: true);
-        }
+        WriteFlushed(Unfinished, json);
 
         string? found = null;
         if (File.Exists(_path))
@@ -264,6 +297,8 @@ public sealed class SettingsService
             // Somebody's version. Before the first save even the beginning of one is worth more than defaults.
             if (settings.HadNoFile || CanStartWith(found!))
             {
+                ExternalVersion = Convert.ToHexString(
+                    System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(found!)));
                 File.Delete(Unfinished);
                 return false;
             }
@@ -328,6 +363,7 @@ public sealed class SettingsService
 
     // What can lie beside the file.
     private const string Damaged = "*.corrupt.*.json";
+    private string ResetFile => _path + ".reset";
     private string Unfinished => _path + ".tmp";
     private string Displaced => Path.GetFileName(_path) + "~RF*.TMP";   // Windows' own name for it during a swap
 

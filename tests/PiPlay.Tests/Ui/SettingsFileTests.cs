@@ -119,6 +119,31 @@ public class SettingsFileTests
         Assert.Equal(restored, File.ReadAllBytes(AppPaths.SettingsFile));
     });
 
+    [Fact]
+    public void Each_version_that_somebody_puts_there_is_told_once() => StaTestThread.Invoke(() =>
+    {
+        Seed();
+        var window = new MainWindow(new SettingsService().Load());
+        var said = new List<string>();
+        window.WarnNotSaved = (_, why) => said.Add(why);
+        try
+        {
+            foreach (var (name, count) in new[] { ("B", 1), ("C", 2), ("B", 2) })
+            {
+                var text = $$"""{"schemaVersion":5,"profiles":[{"name":"{{name}}"}]}""";
+                File.WriteAllText(AppPaths.SettingsFile, text);
+                Press(window, "PinToggle");
+                Press(window, "PinToggle");
+                Assert.Equal(Enumerable.Repeat(SettingsService.NotSavedOverAnother, count), said);
+                Assert.Equal(text, File.ReadAllText(AppPaths.SettingsFile));
+            }
+            File.Delete(AppPaths.SettingsFile);
+            Press(window, "PinToggle");
+            Assert.Equal("Saved", Assert.Single(new SettingsService().Load().Profiles).Name);
+        }
+        finally { window.Close(); }
+    });
+
     [Theory]
     [InlineData("Auto")]
     [InlineData("open a profile")]

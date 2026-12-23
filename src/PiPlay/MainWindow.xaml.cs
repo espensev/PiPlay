@@ -48,7 +48,8 @@ public partial class MainWindow : Window
 
     private readonly SettingsService _settingsService = new();
     private AppSettings _settings;
-    private bool _saidNotSaved;   // that this session saves nothing any more
+    // Remember only fingerprints while saves are blocked, never copies of every settings file.
+    private readonly HashSet<string> _reportedVersions = [];
     // Header tier state: the channel tag only exists while a non-default channel is showing, and the
     // currently applied tier decides whether it (and the brand) are visible.
     private bool _channelTitled;
@@ -166,7 +167,6 @@ public partial class MainWindow : Window
         BorderlessWindowHelper.EnableExpandedResizeZones(this);
 
         _settings = initialSettings ?? _settingsService.Load();
-        _saidNotSaved = _settings.IsStandIn;   // the question at start said it
         // A saved placement decides where the window starts, so the XAML's CenterScreen start, which
         // follows the display the cursor is on, is switched off (spec 16.4).
         if (_settings.MainWindow.Placement is { Width: > 0, Height: > 0 })
@@ -1541,7 +1541,7 @@ public partial class MainWindow : Window
 
     private void SayNotSaved(Window asker, string why = SettingsService.NotWritten)
     {
-        _saidNotSaved = _settings.IsStandIn;
+        if (_settings.IsStandIn) RememberVersion();
         WarnNotSaved(ReferenceEquals(asker, _player) ? asker : this,   // a Popout can close behind its own dialog
             _settings.IsStandIn ? SettingsService.NotSaved(_settings) : why);
     }
@@ -1549,9 +1549,13 @@ public partial class MainWindow : Window
     private bool Save(bool wait = false)
     {
         var written = _settingsService.Save(_settings, wait);
-        if (written) _saidNotSaved = false;   // nobody else's version is there, and the next one is news
+        if (written) _reportedVersions.Clear();
         return written;
     }
+
+    // Continue already explained a session that never managed to read the file.
+    private bool RememberVersion() =>
+        _settingsService.ExternalVersion is { } version && _reportedVersions.Add(version);
 
     /// <summary>
     /// Write what changes without a dialog: Pin, Auto, the active profile, window places. The next save
@@ -1559,11 +1563,10 @@ public partial class MainWindow : Window
     /// </summary>
     private void SaveSettings()
     {
-        if (Save() || !_settings.IsStandIn || _saidNotSaved) return;
-        _saidNotSaved = true;
+        if (Save() || !_settings.IsStandIn || !RememberVersion()) return;
         Dispatcher.BeginInvoke(() =>
         {
-            if (!_mainWindowClosing) SayNotSaved(this);
+            if (!_mainWindowClosing && _settings.IsStandIn) WarnNotSaved(this, SettingsService.NotSaved(_settings));
         }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
     }
 
@@ -1819,7 +1822,7 @@ public partial class MainWindow : Window
     {
         if (_settingsService.Reset() is not { } fresh) return false;
         _settings = fresh;
-        _saidNotSaved = false;
+        _reportedVersions.Clear();
         ApplyTopmost(false);
         ApplyAuto(false);
         ApplyThemeResources();
