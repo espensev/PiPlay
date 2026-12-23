@@ -2801,6 +2801,7 @@ public partial class MainWindow : Window
         if (core is not null)
         {
             await YouTubeDomBridge.ApplySoundAsync(core, launchState?.Volume, launchState?.Muted);
+            if (!IsPopoutLaunchCurrent(core)) return false;
             if (_sourceWasPlayingAtPopout) await YouTubeDomBridge.PlayAsync(core);
         }
         return true;

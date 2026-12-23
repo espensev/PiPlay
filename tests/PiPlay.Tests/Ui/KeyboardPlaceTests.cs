@@ -139,14 +139,16 @@ public class KeyboardPlaceTests : IDisposable
     });
 
     /// <summary>The main window on a page, with what the app has there and no browser.</summary>
-    private static MainWindow MainAt(string address, params Profile[] profiles)
+    private static MainWindow MainAt(string address, params Profile[] profiles) => MainAt(address, out _, profiles);
+
+    private static MainWindow MainAt(string address, out StandInPage page, params Profile[] profiles)
     {
         var settings = new AppSettings { LastUrl = address };
         settings.Profiles.AddRange(profiles);
         var main = LiveWindow.Show(new MainWindow(settings));
         App.SharedWebViewEnvironment.EnvironmentForTests =
             (CoreWebView2Environment)RuntimeHelpers.GetUninitializedObject(typeof(CoreWebView2Environment));
-        new StandInPage
+        page = new StandInPage
         {
             Address = address,
             Answer = script =>
@@ -154,10 +156,11 @@ public class KeyboardPlaceTests : IDisposable
                 : script != YouTubeDomBridge.ReadStateScript ? "null"
                 : JsonSerializer.Serialize(new
                 {
-                    documentUrl = address, videoId = "trackAAAA01", currentTime = 60, paused = false, hasPlayed = true,
+                    documentUrl = address, videoId = "trackAAAA01", currentTime = 60, paused = false, hasPlayed = true, started = true,
                     duration = 635, volume = 0.4, muted = false, playbackRate = 1,
                 }),
-        }.OpenIn(main.Browser);
+        };
+        page.OpenIn(main.Browser);
         main.SetBrowserReadyForTests(true);
         ((UIElement)main.FindName("RuntimeErrorPanel")).Visibility = Visibility.Collapsed;
         main.SourceAddressChangedForTests(address);
@@ -231,6 +234,35 @@ public class KeyboardPlaceTests : IDisposable
         Assert.True(triedToShow);
         Assert.True(control.IsEnabled);
         Assert.Same(control, Keyboard.FocusedElement);
+    });
+
+    [Fact]
+    public Task Replacing_the_Source_during_a_failed_pop_out_leaves_the_old_page_alone() => StaTestThread.Get(async () =>
+    {
+        var main = MainAt(Video, out var page);
+        var button = Focus<Button>(main, "PopOutButton");
+        var told = false;
+        main.SayNotPoppedOut = (_, _) => told = true;
+        main.ShowPopout = _ =>
+        {
+            page.Answer = _ => null;   // the sound has not come back yet
+            throw new InvalidOperationException("No Popout.");
+        };
+
+        var launch = main.StartVideoPopoutForTests();
+        Assert.False(launch.IsCompleted);
+        Assert.False(button.IsEnabled);
+        new StandInPage { Address = Video }.OpenIn(main.Browser);
+
+        var calls = new List<string>();
+        page.Answer = script => { calls.Add(script); return "true"; };
+        page.AnswerNow();
+        await launch;
+
+        Assert.Equal([YouTubeDomBridge.BuildApplySoundScript(0.4, false)], calls);
+        Assert.False(told);
+        Assert.True(button.IsEnabled);
+        Assert.Same(button, Keyboard.FocusedElement);
     });
 
     [Fact]
