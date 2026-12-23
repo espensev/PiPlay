@@ -163,4 +163,27 @@ public class ReturnPolicyTests
         Assert.False(bothUnknown.Muted);     // forced un-mute: suppression is always undone
         Assert.Null(bothUnknown.PlaybackRate);
     }
+
+    [Theory]
+    [InlineData("BBBBBBBBBBB", "PL123")]
+    [InlineData("AAAAAAAAAAA", "PL456")]
+    [InlineData("AAAAAAAAAAA", null)]
+    public void An_index_never_follows_a_change_of_video_or_list(string video, string? list)
+    {
+        var state = new PiPlay.Models.PlayerReturnState();
+        state.TrackTarget(new() { VideoId = "AAAAAAAAAAA", PlaylistId = "PL123", PlaylistIndex = 5 });
+        state.TrackTarget(new() { VideoId = video, PlaylistId = list });
+        Assert.Null(state.PlaylistIndex);
+    }
+
+    [Theory]
+    [InlineData(3, 5, ReturnAction.Navigate)]
+    [InlineData(3, 3, ReturnAction.Seek)]
+    [InlineData(null, 5, ReturnAction.Seek)]
+    [InlineData(3, null, ReturnAction.Seek)]
+    public void Duplicate_playlist_entries_use_known_positions_only(int? from, int? to, ReturnAction expected)
+    {
+        Assert.Equal(expected, ReturnPolicy.Decide(12, false, true, "AAAAAAAAAAA", "AAAAAAAAAAA", false,
+            "PL123", "PL123", to, from));
+    }
 }

@@ -107,6 +107,7 @@ public partial class MainWindow : Window
     // The list the source was in at launch (null = none). A same-video return into a different list
     // (e.g. a Mix started in the popout) must navigate, not seek (spec 14).
     private string? _popoutSourcePlaylistId;
+    private int? _popoutSourcePlaylistIndex;
     // True when the popout launched from a playlist page (spec 13.1): even when the launch
     // resolved the page's first item to start, that id is the popout's, not the Source's — any
     // video the popout then reports is somewhere the source is not, so return must navigate.
@@ -2660,6 +2661,7 @@ public partial class MainWindow : Window
             _popoutSourceVideoId = target.IsPlaylistOnly ? null : target.VideoId;
             _sourcePlaybackRateAtPopout = launchState?.VideoId is { } id && id == _popoutSourceVideoId ? launchState.PlaybackRate : null;
             _popoutSourcePlaylistId = target.PlaylistId;
+            _popoutSourcePlaylistIndex = target.PlaylistIndex;
             _popoutLaunchedWithoutVideo = target.IsPlaylistOnly || string.IsNullOrEmpty(target.VideoId);
             _sourceWasPlayingAtPopout = PopoutTargetResolver.IsPlaying(target, launchState);
 
@@ -3216,17 +3218,19 @@ public partial class MainWindow : Window
             (state.VideoId is not null && state.VideoId != _popoutSourceVideoId);
         var sourceVideo = _popoutSourceVideoId;
         var sourceList = _popoutSourcePlaylistId;
+        var sourceIndex = _popoutSourcePlaylistIndex;
         var needsNavigation = _popoutLaunchedWithoutVideo;
         if (core?.Source is { } liveSource)
         {
             YouTubeUrlHelper.TryParse(liveSource, out var live);
             sourceVideo = live.VideoId;
             sourceList = live.PlaylistId;
+            sourceIndex = live.PlaylistIndex;
             needsNavigation = sourceVideo is null;
         }
         var action = ReturnPolicy.Decide(state.LastKnownSeconds, wasPlaying,
             state.Paused, state.VideoId, sourceVideo, needsNavigation,
-            state.PlaylistId, sourceList);
+            state.PlaylistId, sourceList, state.PlaylistIndex, sourceIndex);
         LastReturnActionForTests = action;
         LastRestoreForTests = null;
 
@@ -3255,7 +3259,7 @@ public partial class MainWindow : Window
                     state, wasPlaying,
                     _sourceVolumeAtPopout, _sourceMutedAtPopout, _sourcePlaybackRateAtPopout);
                 NavigateInternal(YouTubeUrlHelper.BuildWatchUrl(
-                    new YouTubeTarget { VideoId = state.VideoId, PlaylistId = state.PlaylistId },
+                    new YouTubeTarget { VideoId = state.VideoId, PlaylistId = state.PlaylistId, PlaylistIndex = state.PlaylistIndex },
                     state.LastKnownSeconds));
                 break;
             default:
@@ -3311,6 +3315,7 @@ public partial class MainWindow : Window
         {
             VideoId = state.VideoId,
             PlaylistId = state.PlaylistId,
+            PlaylistIndex = state.PlaylistIndex,
             LastKnownSeconds = state.LastKnownSeconds,
             Paused = state.Paused ?? !sourceWasPlayingAtPopout,
             Volume = volume,

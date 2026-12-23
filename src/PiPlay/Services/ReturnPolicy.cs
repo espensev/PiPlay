@@ -48,7 +48,8 @@ public static class ReturnPolicy
         int? lastKnownSeconds, bool sourceWasPlaying, bool? returnedPaused,
         string? returnedVideoId, string? sourceVideoIdAtPopout,
         bool popoutLaunchedWithoutVideo = false,
-        string? returnedPlaylistId = null, string? sourcePlaylistIdAtPopout = null)
+        string? returnedPlaylistId = null, string? sourcePlaylistIdAtPopout = null,
+        int? returnedIndex = null, int? sourceIndex = null)
     {
         // Playlist-page launch (spec 13.1): there was no source video id to compare against,
         // so ANY video the popout reports is somewhere the source's playlist page is not. Without
@@ -63,8 +64,11 @@ public static class ReturnPolicy
                 return ReturnAction.Navigate;
 
             // Same video, new queue: seeking would leave the Source on the bare video without it.
+            // The same video can occur twice in a queue. If either position is unknown,
+            // rely on the IDs as before rather than guessing that the queue moved.
             if (!string.IsNullOrEmpty(returnedPlaylistId) &&
-                !string.Equals(returnedPlaylistId, sourcePlaylistIdAtPopout, StringComparison.Ordinal))
+                (!string.Equals(returnedPlaylistId, sourcePlaylistIdAtPopout, StringComparison.Ordinal)
+                 || (returnedIndex is > 0 && sourceIndex is > 0 && returnedIndex != sourceIndex)))
             {
                 return ReturnAction.Navigate;
             }

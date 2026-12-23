@@ -2203,6 +2203,20 @@ public class WpfRuntimeTests : IDisposable
     });
 
     [Fact]
+    public void Return_uses_the_last_position_of_the_matching_video_and_list() => StaTestThread.Invoke(() =>
+    {
+        var w = new MainWindow();
+        w.SeedPopoutReturnForTests(sourceVideoId: "AAAAAAAAAAA");
+        var state = new PlayerReturnState { LastKnownSeconds = 42 };
+        state.TrackTarget(new YouTubeTarget { VideoId = "BBBBBBBBBBB", PlaylistId = "PL123", PlaylistIndex = 4 });
+        state.TrackTarget(new YouTubeTarget { VideoId = "BBBBBBBBBBB", PlaylistId = "PL123" });
+        w.ApplyReturnActionAsync(state).GetAwaiter().GetResult();
+
+        Assert.Equal("https://www.youtube.com/watch?v=BBBBBBBBBBB&list=PL123&index=4&t=42s", w.PendingUrlForTests);
+        Assert.Equal(4, w.PendingReturnReplayForTests!.PlaylistIndex);
+    });
+
+    [Fact]
     public void Return_on_the_same_video_into_a_new_list_navigates_with_that_list() => StaTestThread.Invoke(() =>
     {
         // Source on a bare video; in the popout the user started a Mix that begins with it. Spec 14:

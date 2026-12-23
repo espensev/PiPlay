@@ -141,6 +141,17 @@ public class PopoutTargetResolverTests
     }
 
     [Fact]
+    public void A_first_item_from_another_list_cannot_supply_a_queue_position()
+    {
+        var target = PopoutTargetResolver.WithFirstPlaylistItem(
+            Target("https://www.youtube.com/playlist?list=PLabc&index=3"),
+            "https://www.youtube.com/watch?v=AAAAAAAAAAA&list=PLother&index=7");
+
+        Assert.Equal("PLabc", target.PlaylistId);
+        Assert.Null(target.PlaylistIndex);
+    }
+
+    [Fact]
     public void An_adopted_first_item_never_inherits_a_playlist_or_miniplayer_timestamp()
     {
         var target = PopoutTargetResolver.WithFirstPlaylistItem(
@@ -152,7 +163,7 @@ public class PopoutTargetResolverTests
         Assert.Null(target.StartSeconds);
         Assert.Null(launchSeconds);
         Assert.Equal(
-            "https://www.youtube.com/watch?v=AAAAAAAAAAA&list=PLabc",
+            "https://www.youtube.com/watch?v=AAAAAAAAAAA&list=PLabc&index=1",
             YouTubeUrlHelper.BuildWatchUrl(target, launchSeconds));
     }
 

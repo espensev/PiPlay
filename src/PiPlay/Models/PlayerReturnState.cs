@@ -37,6 +37,20 @@ public sealed class PlayerReturnState
     /// </summary>
     public string? PlaylistId { get; set; }
 
+    /// <summary>A position belongs to one video in one playlist. A shortened address can
+    /// omit the index without changing either ID.</summary>
+    public int? PlaylistIndex { get; set; }
+
+    internal void TrackTarget(YouTubeTarget? target)
+    {
+        var same = VideoId == target?.VideoId && PlaylistId == target?.PlaylistId;
+        PlaylistIndex = target is { VideoId: not null, PlaylistId: not null }
+            ? target.PlaylistIndex ?? (same ? PlaylistIndex : null)
+            : null;
+        VideoId = target?.VideoId;
+        PlaylistId = target?.PlaylistId;
+    }
+
     public bool Topmost { get; set; }
 
     public PlacementData? Placement { get; set; }

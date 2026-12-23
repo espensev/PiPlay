@@ -180,8 +180,7 @@ public partial class PlayerWindow : Window
         _view = new PopoutViewState(presentation);
         _nudgePlayOnInitialPause = nudgePlayOnInitialPause;
         _currentTarget = fallbackTarget;
-        _returnState.VideoId = fallbackTarget?.VideoId;   // the launch video until navigation says otherwise
-        _returnState.PlaylistId = fallbackTarget?.PlaylistId;
+        _returnState.TrackTarget(fallbackTarget);
 
         // Minimum (spec 10.1 / 16.1): MinWidth/MinHeight set the floor and clamp the launch size
         // up (the Math.Max below). A saved sub-minimum placement is raised to the same floor via
@@ -499,8 +498,7 @@ public partial class PlayerWindow : Window
         _currentTarget = target;
         if (!profileSelection)
         {
-            _returnState.VideoId = target.VideoId;
-            _returnState.PlaylistId = target.PlaylistId;
+            _returnState.TrackTarget(target);
         }
         ResetReturnMediaStateForNewTarget();
         _nudgedPlay = false;
@@ -556,10 +554,7 @@ public partial class PlayerWindow : Window
         if (YouTubeUrlHelper.TryParse(source, out var t) && t.VideoId is not null)
         {
             if (t.VideoId != _returnState.VideoId) ResetReturnMediaStateForNewTarget();
-            _returnState.VideoId = t.VideoId;
-            // Follows the video, including to null: a video OUTSIDE the list (recommendation
-            // click) must not return wearing the stale playlist context.
-            _returnState.PlaylistId = t.PlaylistId;
+            _returnState.TrackTarget(t);
         }
     }
 
