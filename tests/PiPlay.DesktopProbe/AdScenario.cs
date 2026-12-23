@@ -16,9 +16,9 @@ internal static partial class Program
     }
     static async Task<string> SayNow(WebView2 v) => await Now(v) is { } n ? $"{n.Id} at {n.At:0.0}{(n.Ad ? $" (ad; the video at {n.Content:0.0})" : "")}{(n.Paused ? ", paused" : "")}" : "no video";
 
-    const string AdPlays = "(()=>{const p=document.querySelector('#movie_player'),v=p&&p.querySelector('video');return !!v&&p.classList.contains('ad-showing')&&!v.paused&&v.currentTime>1})()";
-    const string AdIsOver = "(()=>{const p=document.querySelector('#movie_player'),v=p&&p.querySelector('video');return !!v&&!p.classList.contains('ad-showing')&&v.readyState>0})()";
-    const string VideoPlays = "(()=>{const p=document.querySelector('#movie_player'),v=p&&p.querySelector('video');return !!v&&!v.paused&&v.currentTime>1&&!p.classList.contains('ad-showing')})()";
+    const string AdPlays = "(()=>{const p=document.querySelector('#movie_player'),v=p&&p.querySelector('video');return !!v&&p.matches('.ad-showing,.ad-interrupting')&&!v.paused&&v.currentTime>1})()";
+    const string AdIsOver = "(()=>{const p=document.querySelector('#movie_player'),v=p&&p.querySelector('video');return !!v&&!p.matches('.ad-showing,.ad-interrupting')&&v.readyState>0})()";
+    const string VideoPlays = "(()=>{const p=document.querySelector('#movie_player'),v=p&&p.querySelector('video');return !!v&&!v.paused&&v.currentTime>1&&!p.matches('.ad-showing,.ad-interrupting')})()";
 
     static async Task AdScenario() { await RealAdScenario(); await RealAdScenario(start: 60); }
 

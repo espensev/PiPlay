@@ -91,7 +91,7 @@ internal static class Prompt
         AutomationProperties.SetName(close, "Close dialog");
         // Title-bar close behaves as Cancel: set DialogResult=false (which auto-closes the modal)
         // so ShowDialog() returns false, matching the IsCancel button. (Was win.Close() -> null.)
-        close.Click += (_, _) => { win.DialogResult = false; };
+        close.Click += (_, _) => Answer(win, false);
         bar.Children.Add(close);
         DockPanel.SetDock(top, Dock.Top);
         root.Children.Add(top);
@@ -189,8 +189,14 @@ internal static class Prompt
         var confirm = new Button { Content = confirmText, Style = Style(danger ? "DangerButton" : "AccentButton") };
         var cancel = new Button { Content = "Cancel", Style = Style("DarkButton"), IsCancel = true, IsDefault = true };
         var win = BuildMessage(owner, title, message, startOn: cancel, confirm, cancel);
-        confirm.Click += (_, _) => win.DialogResult = true;
+        confirm.Click += (_, _) => Answer(win, true);
         return win.ShowDialog() == true;
+    }
+
+    // UI Automation can queue another answer before the first one closes the dialog.
+    private static void Answer(Window dialog, bool answer)
+    {
+        if (dialog.IsVisible) dialog.DialogResult = answer;
     }
 
     /// <summary>Themed dark message dialog with a single OK button (done / not-ready / failed notices).</summary>

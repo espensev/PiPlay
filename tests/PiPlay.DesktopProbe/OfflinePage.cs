@@ -146,6 +146,7 @@ internal static partial class Program
           return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
         }
         const mark = on => { for (const c of ['ad-showing', 'ad-interrupting']) P.classList.toggle(c, on); $('.ytp-skip-ad-button').hidden = !on; };
+        sim.inputAd = (marker, on) => P.classList.toggle(marker, on);
         sim.adStarts = () => { const on = !V.paused || !V.src; own = V.src ? told() : own; mark(ad = true); V.src = wav(60); if (on) play(); };
         sim.adEnds = (buffer, ahead = 0, lingers = 0) => { own += ahead; adsWord = performance.now() + lingers; if (buffer) sim.buffer = buffer; const on = !V.paused; V.removeAttribute('src'); V.load(); mark(ad = false); opens(on); };
 

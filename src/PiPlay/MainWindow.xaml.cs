@@ -939,6 +939,8 @@ public partial class MainWindow : Window
 
     private void UrlBox_KeyDown(object sender, KeyEventArgs e)
     {
+        Prompt.IgnoreHeld(e);
+        if (e.Handled) return;
         if (e.Key == Key.Escape)
         {
             ShowAddressInBox();
@@ -1378,10 +1380,11 @@ public partial class MainWindow : Window
         {
             if (e.NewValue is false) CloseProfilePanel();
         };
-        Deactivated += (_, _) => CloseProfilePanel();
-        LocationChanged += (_, _) => CloseProfilePanel();
-        SizeChanged += (_, _) => CloseProfilePanel();
-        StateChanged += (_, _) => CloseProfilePanel();
+        void ClosePanel() => CloseProfilePanel(focusButton: ProfilePanel.IsKeyboardFocusWithin);
+        Deactivated += (_, _) => ClosePanel();
+        LocationChanged += (_, _) => ClosePanel();
+        SizeChanged += (_, _) => ClosePanel();
+        StateChanged += (_, _) => ClosePanel();
     }
 
     // The popup's own IsOpen reads false until the window has loaded, so the button keeps the state.
@@ -1447,7 +1450,9 @@ public partial class MainWindow : Window
     // Also reached when a click elsewhere closes the panel.
     private void ProfilesPopup_Closed(object? sender, EventArgs e)
     {
-        if (!ProfilesPopup.IsOpen) ReleaseProfilesButton();
+        if (ProfilesPopup.IsOpen) return;
+        ReleaseProfilesButton();
+        if (ProfilePanel.IsKeyboardFocusWithin) ProfilesButton.Focus();
     }
 
     private void ReleaseProfilesButton()
@@ -2885,6 +2890,12 @@ public partial class MainWindow : Window
             PopoutActionState.Launching => "The Popout opens",
             _ => hasVideo ? "Pop out the current video" : "Open a video first",
         };
+        // KeyboardPlace can bring the keyboard back to the toolbar button after the transfer.
+        // The card and Show Popout disappear, so they cannot get it back themselves.
+        if ((state == PopoutActionState.Returning || _popoutInProgress) &&
+            (SourcePlaceholder.IsKeyboardFocusWithin || ShowPopoutButton.IsKeyboardFocused))
+            PopOutButton.Focus();
+
         PopOutButton.IsEnabled = state switch
         {
             PopoutActionState.Open => !_popoutInProgress && IsSourceWindowCurrent,

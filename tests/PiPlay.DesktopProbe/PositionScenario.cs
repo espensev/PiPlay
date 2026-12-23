@@ -11,7 +11,7 @@ internal static partial class Program
         const a = [...document.querySelectorAll('#related a[href*="/watch?v="], ytd-watch-next-secondary-results-renderer a[href*="/watch?v="]')].find(a => !a.href.includes('list=')
           && !/\b(live|watching)\b/i.test((a.closest('yt-lockup-view-model,ytd-compact-video-renderer') || a).textContent)); if (!a) return 'none'; a.click(); return a.href;
         """;
-    const string PressNext = "const b = document.querySelector('.ytp-next-button'); if (!b) return 'none'; b.click(); return 'pressed';";
+    const string PressNext = "const b = p.querySelector('.ytp-next-button'); if (!b || !b.getClientRects().length || b.disabled) return 'none'; b.click(); return 'pressed';";
     // Not every page links to a Short. YouTube's own router takes the same request without one.
     const string OpenShort = """
         const a = document.querySelector('a[href^="/shorts/"]'); if (a) { a.click(); return a.href; }
@@ -30,16 +30,30 @@ internal static partial class Program
         v.CoreWebView2.Navigate($"https://www.youtube.com/watch?v={Bunny}"); await Task.Delay(1500);
         await JsUntil(v, PlaysWithLinks, 20_000); await Clean(v);
         if (!await Seek(v, Bunny, 200)) { NotTested("what follows from 200 seconds of the first video"); return false; }
-        await Task.Delay(1800); return true;
+        await Task.Delay(1800);
+        var start = await LiveNow(v);
+        if (start is { Vod: true, Plays: true, At: >= 199 and < 210 } && start.Id == Bunny && start.DocumentId == Bunny) return true;
+        NotTested("unconfirmed starting point at 200 s", start);
+        return false;
     }
 
     static int? SecondsIn(string? address) => System.Text.RegularExpressions.Regex.Match(address ?? "", @"[?&]t=(\d+)") is { Success: true } m ? int.Parse(m.Groups[1].Value) : null;
 
     /// <summary>The time before leaks when another video starts with it. A stream is no such video: what counts there is that it plays the live picture.</summary>
-    static async Task CheckStart(string what, WebView2 page, string? address)
+    static async Task CheckStart(string what, WebView2 page, string? address, string picked)
     {
-        if (await LivePlays(page, 20_000) is { Live: true } s) { await Task.Delay(1500); s = await LiveSoon(page); Check($"{what}: a live stream, at the live picture", s.AtHead == true || s.Behind < 60, $"{address}; {s}"); }
-        else Check(what, SecondsIn(address) is null or < 60, address);
+        var expected = VideoIn(picked);
+        if (expected.Length == 0 || expected == Bunny) { NotTested(what, "no different target"); return; }
+        Check($"{what}: opened the chosen address", VideoIn(address) == expected, $"{picked} -> {address}");
+        if (await LivePlays(page, 20_000) is null) { NotTested(what, "playback did not start"); return; }
+        await Task.Delay(1500);
+        if (await LiveNow(page) is not { Plays: true } now) { NotTested(what, "playback unsettled"); return; }
+        Check($"{what}: the intended player", now.Id == expected && VideoIn(page.CoreWebView2.Source) == expected, now);
+        if (!now.Live && !now.Vod) { NotTested(what, "unknown timeline"); return; }
+        if (now.Live)
+            Check($"{what}: a live stream, at the live picture", now.AtHead == true || now.Head - now.Told is >= -2 and < 15, now);
+        else
+            Check(what, SecondsIn(address) is null or < 60 && now.At is >= 0 and < 60, $"{address}; {now}");
     }
 
     static async Task PositionScenario()
@@ -62,17 +76,29 @@ internal static partial class Program
             Case(how); held.Clear(); var from = p.ReturnVideoId; var pressed = Ms;
             if (await Send(page, Bunny, how, act, 5_000) is not ({ } went and not "none")) { NotTested($"the time after {how}", "nothing was pressed"); continue; }
             Say($"     {went}, from {from} at {p.ReturnSecondsForTests}"); await Task.Delay(6000); SayRecord(pressed);
-            Check($"{how} opens another video", p.ReturnVideoId != from, p.ReturnVideoId); var stream = await LiveNow(page) is { Live: true } s ? s : null;
-            // The fault: another video, with a time that only the one before it had reached. A stream's own time lies far beyond that.
-            var wrong = held.Where(h => h.Video != from && h.Seconds >= 150 && (stream is null || h.Seconds < 260)).Select(h => $"{h.At - pressed} ms: {h.Seconds}").ToList();
+            var observed = await LiveNow(page);
+            var chosen = how == "a recommendation" ? VideoIn(went) : VideoIn(page.CoreWebView2.Source);
+            Check($"{how} opens another video", chosen.Length > 0 && chosen != from && p.ReturnVideoId == chosen, p.ReturnVideoId);
+            if (observed is null || observed.Id != chosen || observed.DocumentId != chosen || !(observed.Live || observed.Vod))
+            { NotTested(how, $"no settled target timeline, {observed}"); continue; }
+            var stream = observed.Live ? observed : null;
+            // A young stream can itself be near 200. Compare its six seconds of samples to its own clock.
+            if (stream is not null && (!stream.Plays || stream.MaySeek is null || stream.MaySeek == true && stream.Told is null))
+            { NotTested(how, stream); continue; }
+            var wrong = held.Where(h => h.Video == chosen && h.Seconds is { } seconds &&
+                (stream is null ? seconds >= 150 : stream.MaySeek == false || Math.Abs(seconds - stream.Told!.Value) > 10))
+                .Select(h => $"{h.At - pressed} ms: {h.Seconds}").ToList();
             Check($"after {how}, PiPlay never holds the old time for the new video", wrong.Count == 0, string.Join("; ", wrong)); var time = p.ReturnSecondsForTests;
             if (stream is not null)
             {
-                bool Near(double? clock) => time is { } t && clock is { } c && Math.Abs(t - c) <= 3; Say("     that is a live stream: " + stream);
-                Check($"after {how}, PiPlay holds a time of the stream's", Near(stream.At) || Near(stream.Told), $"{time}, on {(stream.Offset == 0 ? "the one clock there is" : Near(stream.At) ? "the element's clock, which only this page has" : Near(stream.Told) ? "the stream's own clock" : "no clock of it")}"); continue;
+                Check($"after {how}, PiPlay uses the stream's own clock",
+                    stream.Id == chosen && (stream.MaySeek == false ? time is null :
+                    time is { } t && stream.Told is { } clock && Math.Abs(t - clock) <= 3),
+                    $"held {time}, stream {stream}"); continue;
             }
-            var ad = await Js(page, "!!document.querySelector('#movie_player.ad-showing')") == "true";   // then the video waits at its start
-            Check($"after {how}, PiPlay follows the new video's own time", ad ? time is null or 0 : time is > 0 and < 60, $"{time?.ToString() ?? "none"}{(ad ? ", an ad is showing" : "")}");
+            if (!observed.Plays) { NotTested(how, observed); continue; }
+            Check($"after {how}, PiPlay follows the new video's own time", time is > 0 and < 60 && observed.At is >= 0 and < 60,
+                $"held {time}, {observed}");
         }
 
         // 2. Pick another video and bring the video back at once, while the player still has the old one.
@@ -80,7 +106,7 @@ internal static partial class Program
         {
             Case("another video, and back at once"); var from = p.ReturnVideoId; var went = await Send(page, Bunny, "a recommendation", PickRecommendation, 5_000); await Until(() => p.ReturnVideoId != from, 2_000); var to = p.ReturnVideoId;
             p.Close(); Check("the Popout closes at once", await Until(() => Player is null, 8_000)); await Task.Delay(300);
-            var address = browser.CoreWebView2.Source; if (went is null or "none") NotTested("the main window after a quick return"); else { Check("the main window goes to the new video", address.Contains(to!), address); await CheckStart("and not to the old time", browser, address); }
+            var address = browser.CoreWebView2.Source; if (went is null or "none") NotTested("the main window after a quick return"); else { Check("the main window goes to the new video", address.Contains(to!), address); await CheckStart("and not to the old time", browser, address, went); }
         }
         watching = false; await watcher; if (Player is not null) { p.Close(); await Until(() => Player is null, 5_000); }
 
@@ -89,7 +115,7 @@ internal static partial class Program
         {
             Case("another video in the main window, and out at once"); var picked = await Send(browser, Bunny, "a recommendation", PickRecommendation, 5_000); await Until(() => !browser.CoreWebView2.Source.Contains(Bunny), 2_000); Press(popOut);
             if (picked is null or "none") NotTested("a quick pop-out");
-            else if (await Until(() => Player is { IsLoaded: true }, 12_000)) { await Mute(); var address = Player!.CurrentLiveUrl; await CheckStart("a quick pop-out starts the new video without the old time", PageOf(Player), address); await FirstPause(VideoIn(address)); }
+            else if (await Until(() => Player is { IsLoaded: true }, 12_000)) { await Mute(); var address = Player!.CurrentLiveUrl; await CheckStart("a quick pop-out starts the new video without the old time", PageOf(Player), address, picked); await FirstPause(VideoIn(address)); }
             else Check("a quick pop-out opens the Popout", false, WhyNoPopout());
             await Closed();
         }
@@ -100,7 +126,7 @@ internal static partial class Program
             await SetAuto(true); await Until(() => Player is { IsLoaded: true }, 12_000); await Closed();   // it takes the open video first
             await Task.Delay(1500); Case("another video in the main window, and Auto"); var pressed = Ms; var picked = await Send(browser, Bunny, "a recommendation", PickRecommendation, 5_000);
             if (picked is null or "none") NotTested("a pop-out by Auto");
-            else if (await Until(() => Player is { IsLoaded: true }, 12_000)) { await Mute(); var address = Player!.CurrentLiveUrl; Say($"     after {Ms - pressed} ms: {address}, picked {picked}"); await CheckStart("Auto starts the new video without the old time", PageOf(Player), address); }
+            else if (await Until(() => Player is { IsLoaded: true }, 12_000)) { await Mute(); var address = Player!.CurrentLiveUrl; Say($"     after {Ms - pressed} ms: {address}, picked {picked}"); await CheckStart("Auto starts the new video without the old time", PageOf(Player), address, picked); }
             else Check("Auto opens the Popout", false, WhyNoPopout());
             SayRecord(pressed, 30); await Closed();
         }

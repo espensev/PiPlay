@@ -17,7 +17,7 @@ static void get(const wchar_t *name, wchar_t *out, int max) {
 }
 int WINAPI wWinMain(HINSTANCE a, HINSTANCE b, PWSTR c, int d) {
   wchar_t real[1100], desk[256], full[300]; wchar_t *line = GetCommandLineW();
-  GetModuleFileNameW(0, base, 1000); *wcsrchr(base, L'\\') = 0; *(wcsrchr(base, L'\\') + 1) = 0; note(line);
+  GetModuleFileNameW(0, base, 1000); *wcsrchr(base, L'\\') = 0; *(wcsrchr(base, L'\\') + 1) = 0;
   get(L"runtime.txt", real, 900); wcscat(real, L"\\msedgewebview2.exe"); get(L"desktop.txt", desk, 256); wcscpy(full, L"WinSta0\\"); wcscat(full, desk);
   wchar_t *rest = line; if (*rest == L'"') { rest = wcschr(rest + 1, L'"'); rest = rest ? rest + 1 : L""; } else { rest = wcschr(rest, L' '); if (!rest) rest = L""; }
   size_t n = wcslen(real) + wcslen(rest) + 8; wchar_t *cmd = malloc(n * sizeof(wchar_t)); wcscpy(cmd, L"\""); wcscat(cmd, real); wcscat(cmd, L"\""); wcscat(cmd, rest);

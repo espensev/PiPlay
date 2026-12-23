@@ -1519,6 +1519,31 @@ scenario("The second click of a double click on the bar presses none of the butt
   equal(requests(), "settings,pinToggle,saveProfile", "coming up again is");
 });
 
+scenario("The Focused check repairs an empty overlay or a missing button before confirming it", () => {
+  for (const missing of ["all", "saveProfile", "settings", "togglePresentation", "pinToggle", "fullscreenToggle", "close"]) {
+    const environment = createEnvironment();
+    execute(environment, input.focusedOpenScript);
+    const { root, controls } = environment.document.focused;
+    if (missing === "all") root.replaceChildren();
+    else controls[missing].remove();
+    equal(execute(environment, input.focusedShownScript), true, missing + ": repaired");
+    equal(Object.keys(environment.document.focused.controls).length, 6, missing + ": all buttons are back");
+    assertPlaybackUntouched(environment, missing);
+  }
+});
+
+scenario("A page refusing replacement buttons gives the bar back until it accepts them", () => {
+  const environment = createEnvironment();
+  execute(environment, input.focusedOpenScript);
+  environment.document.focused.root.replaceChildren();
+  environment.document.body.appendChild = () => { throw new Error("No replacement"); };
+  equal(execute(environment, input.focusedShownScript), false, "no buttons means no Focused view");
+  equal(states(environment), "true,false", "the page tells the window");
+  delete environment.document.body.appendChild;
+  equal(execute(environment, input.focusedShownScript), true, "the next check restores it");
+  equal(states(environment), "true,false,true", "the window hears about the repair");
+});
+
 scenario("Half a surface is none, and the next question brings up the whole", () => {
   const refuse = () => { throw new Error("The page refuses it."); };
   for (const part of ["head", "body"]) {   // the style, and the buttons

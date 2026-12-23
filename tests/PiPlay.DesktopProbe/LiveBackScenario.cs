@@ -60,37 +60,51 @@ internal static partial class Program
         // F. What a time in the address does, for a main window at the head and for one that is ten minutes behind.
         foreach (var (what, time) in new (string, Func<Stream, double?>)[] { ("the element's time", s => s.At), ("the element's time ten minutes ago", s => s.At - 600), ("the player's time", s => s.Told), ("the player's time ten minutes ago", s => s.Told - 600) })
         {
-            var t = (long)time(await LiveSoon(pages[0]))!.Value; popout.CoreWebView2.Navigate("about:blank"); await Task.Delay(300); popout.CoreWebView2.Navigate($"{url}&t={t}s");
+            if (await LiveNow(pages[0]) is not { } source || !source.DvrSource(id) || time(source) is not (>= 0 and { } stamp))
+            { NotTested(what, "unconfirmed DVR timestamp"); continue; }
+            var t = (long)stamp; popout.CoreWebView2.Navigate("about:blank"); await Task.Delay(300); popout.CoreWebView2.Navigate($"{url}&t={t}s");
             if (await LivePlays(popout, 45_000) is null) NotTested($"&t={t}s, {what}", await LiveNow(popout)); else { await Task.Delay(1500); await SayLive($"&t={t}s, {what}", popout); }
         }
 
-        async Task Out(IEnumerable<int> which, Func<Task> popsOut, int ms)
+        async Task<bool> Out(IEnumerable<int> which, Func<Task<bool>> popsOut, int ms)
         {
             var silent = which.Where(i => ways[i].Pauses).ToList(); const string silence = "if (!v.muted || !v.paused) { v.muted = true; v.pause(); } return v.paused";
-            foreach (var i in silent) await Send(pages[i], id, "pauses and mutes, as PiPlay does", silence, stream: true);
-            await popsOut(); for (var end = Ms + ms; Ms < end; await Task.Delay(1000)) foreach (var i in silent) await Send(pages[i], id, "keeps it silent, as PiPlay does", silence, stream: true);
+            async Task<bool> PausePages()
+            {
+                foreach (var i in silent)
+                    if (await Send(pages[i], id, "pauses and mutes, as PiPlay does", silence, stream: true) != "true") return false;
+                return true;
+            }
+            if (!await PausePages() || !await popsOut()) return false;
+            for (var end = Ms + ms; Ms < end; await Task.Delay(1000)) if (!await PausePages()) return false;
+            return true;
         }
         async Task Back(IEnumerable<int> which, string title, int[] at)
         {
-            await SayLive("the Popout as it closes", popout); var there = await LiveSoon(popout); var wall = there.X.GetProperty("wall").GetDouble(); Say("  == " + title);
-            foreach (var i in which) if (await Send(pages[i], id, ways[i].Way, FormattableString.Invariant($"const T = {there.Told}, E = {Math.Floor(there.At!.Value)}; v.muted = false; {ways[i].Act} v.play(); {AfterReturn} return 'sent'"), stream: true) is null) NotTested(ways[i].Way);
+            var there = await SayLive("the Popout as it closes", popout);
+            if (there is null || !there.DvrSource(id)) { NotTested(title, "unconfirmed Popout clock"); return; }
+            var sent = new List<int>();
+            var wall = there.X.GetProperty("wall").GetDouble(); Say("  == " + title);
+            foreach (var i in which) if (await Send(pages[i], id, ways[i].Way, FormattableString.Invariant($"const T = {there.Told}, E = {Math.Floor(there.At!.Value)}; v.muted = false; {ways[i].Act} v.play(); {AfterReturn} return 'sent'"), stream: true) is "sent") sent.Add(i); else NotTested(ways[i].Way);
             popout.CoreWebView2.Navigate("about:blank"); await Task.Delay(at[^1] * 1000 + 500);
-            foreach (var i in which) await SayWayBack(pages[i], ways[i].Way, there.Told!.Value, wall, at);
+            foreach (var i in sent) await SayWayBack(pages[i], ways[i].Way, there.Told!.Value, wall, at);
         }
 
         await Until(() => Ms - opened > 120_000, 120_000); popout.CoreWebView2.Navigate("about:blank");
         for (var i = 0; i < ways.Length; i++) await SayLive($"page {i + 1} before the pop-out", pages[i]);
-        var all = Enumerable.Range(0, ways.Length).ToArray(); var from = (long)(await LiveSoon(pages[0])).Told!.Value;   // the element's time would open an old stream 12 hours back
-        await Out(all, async () => { popout.CoreWebView2.Navigate($"{url}&t={from}s"); await Task.Delay(200); }, 20_000); await SayLive("page 1, still paused", pages[0]);
+        if (await LiveNow(pages[0]) is not { Told: { } start } first || !first.DvrSource(id)) { NotTested("unconfirmed DVR source"); return; }
+        var all = Enumerable.Range(0, ways.Length).ToArray(); var from = (long)start;   // the element's time would open an old stream 12 hours back
+        if (!await Out(all, async () => { popout.CoreWebView2.Navigate($"{url}&t={from}s"); await Task.Delay(200); return true; }, 20_000)) { NotTested("could not prepare the return"); return; }
+        await SayLive("page 1, still paused", pages[0]);
         await Back(all, "back after 20 s, the Popout at the head", [1, 3, 8, 15, 30]);
 
         // E. A Popout that somebody has put ten minutes behind.
         if (locked) return;
-        await Out([1, 2], async () =>
+        if (!await Out([1, 2], async () =>
         {
             popout.CoreWebView2.Navigate(url); await Task.Delay(500); await LivePlays(popout, 45_000); await Task.Delay(1000);
-            if (await Send(popout, id, "goes back ten minutes", "p.seekTo(p.getCurrentTime() - 600, true); return 'sent'", 30_000, stream: true) is null) NotTested("a Popout ten minutes behind");
-        }, 15_000);
+            return await Send(popout, id, "goes back ten minutes", "p.seekTo(p.getCurrentTime() - 600, true); return 'sent'", 30_000, stream: true) is "sent";
+        }, 15_000)) { NotTested("a Popout ten minutes behind"); return; }
         await Back([1, 2], "back from a Popout ten minutes behind", [1, 3, 8, 15]);
     }
 }
