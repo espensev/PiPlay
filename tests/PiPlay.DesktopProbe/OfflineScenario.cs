@@ -62,8 +62,33 @@ internal static partial class Program
         Check("the browser starts", await Until(() => MainPage.CoreWebView2 is not null, 15_000)); await Cdp("Emulation.setFocusEmulationEnabled", new { enabled = true });
         Check("the probe's own page plays", await JsUntil(MainPage, "!!window.sim&&sim.played()", 10_000), MainPage.CoreWebView2.Source);
         await Js(MainPage, "{const s=new WebSocket('wss://example.com');s.onopen=()=>window.reached=true;s.onerror=()=>window.reached=false}"); Check("the browser reaches no other host", await JsUntil(MainPage, "window.reached===false", 5_000));
-        foreach (var (name, part) in new (string, Func<Task>)[] { ("presses", BeforeItPlays), ("jumps", Jumps), ("speeds", Speeds), ("loads", ReturnsThatLoad), ("pauses", PausesAndSound), ("ads", AdsInTheMainWindow), ("moves", Moves), ("streams", Streams), ("app", PagesThatResist) })
+        foreach (var (name, part) in new (string, Func<Task>)[] { ("inputs", GuardedInputs), ("presses", BeforeItPlays), ("jumps", Jumps), ("speeds", Speeds), ("loads", ReturnsThatLoad), ("pauses", PausesAndSound), ("ads", AdsInTheMainWindow), ("moves", Moves), ("streams", Streams), ("live", StreamPositions), ("edge", AdvancingStreams), ("app", PagesThatResist) })
             if (Wanted is "offline" || Wanted == "offline-" + name) await part();
+    }
+
+    // Exercise the same gate that permits a seek or Next on live pages. The action is
+    // a counter on the offline page, so a regression cannot touch a real player.
+    static async Task GuardedInputs()
+    {
+        await Opens();
+        if (!await JsUntil(MainPage, "!!window.sim && sim.played() && !document.querySelector('video').seeking", 5000))
+            throw new InvalidOperationException("The offline input fixture never started.");
+        const string count = "return ++window.sent";
+        await Js(MainPage, "window.sent=0");
+        Check("a known video admits an input", await Send(MainPage, One, "control", count, 3000) == "1");
+        Check("a missing expected identity blocks input", await Send(MainPage, null, "missing identity", count) is null);
+        Check("another target blocks input", await Send(MainPage, Two, "another target", count) is null);
+        await Js(MainPage, "sim.name='OFFLINE0002'");
+        Check("a stale player blocks input", await Send(MainPage, One, "stale player", count) is null);
+        Check("a stale document blocks input", await Send(MainPage, Two, "stale document", count) is null);
+        await Js(MainPage, "sim.name=null");
+        foreach (var marker in new[] { "ad-showing", "ad-interrupting" })
+        {
+            await Js(MainPage, $"sim.inputAd('{marker}', true)");
+            Check($"{marker} blocks input", await Send(MainPage, One, marker, count) is null);
+            await Js(MainPage, $"sim.inputAd('{marker}', false)");
+        }
+        Check("no rejected action ran", await Js(MainPage, "window.sent") == "1");
     }
 
     static async Task BeforeItPlays()

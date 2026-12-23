@@ -52,7 +52,7 @@ internal static partial class Program
     /// <summary>Streams in which viewers may go back, and which are old enough to tell their start from the live picture.</summary>
     static async Task<List<string>> StreamsWithAStart(WebView2 browser, int most)
     {
-        var found = new List<string>(); foreach (var channel in new[] { "@DWNews/live", "@SkyNews/live", "@aljazeeraenglish/live" }) if (found.Count < most && await StreamAt(browser, channel, s => s.Ad || s is { MaySeek: true, Told: > 4500 }, 40_000) is { } id) found.Add(id);
+        var found = new List<string>(); foreach (var channel in new[] { "@DWNews/live", "@SkyNews/live", "@aljazeeraenglish/live" }) if (found.Count < most && await StreamAt(browser, channel, s => s.Ad || s is { MaySeek: true, Head: > 4500 }, 40_000) is { } id) found.Add(id);
         if (found.Count == 0) NotTested("a live stream in which viewers may go back: none was found"); return found;
     }
 
@@ -98,13 +98,23 @@ internal static partial class Program
             var page = await OwnPage(place); page.CoreWebView2.Navigate($"https://www.youtube.com/watch?v={id}"); await Task.Delay(1000);
             if (await LivePlays(page, 40_000) is not { } s || s.Head - s.Told > 60) { NotTested(how, $"no page at the live picture: {await LiveNow(page)}"); return; } await Task.Delay(3000);
             if (back > 0) { if (await Send(page, id, $"goes back {back} s", $"p.seekTo(p.getCurrentTime() - {back}, true); return 'sent'", stream: true) is null) { NotTested(how); return; } await Task.Delay(12_000); }
-            var head = (await LiveSoon(page)).Head!.Value; var from = Ms; double Now() => head + (Ms - from) / 1000.0; if (await Send(page, id, "pauses and mutes, as PiPlay does", "v.muted = true; v.pause(); return v.paused", 5_000, stream: true) is not "true") { NotTested(how); return; }
+            if (await LiveNow(page) is not { Head: { } head } source || !source.DvrSource(id)) { NotTested(how, "unconfirmed DVR clock"); return; }
+             var from = Ms; double Now() => head + (Ms - from) / 1000.0; if (await Send(page, id, "pauses and mutes, as PiPlay does", "v.muted = true; v.pause(); return v.paused", 5_000, stream: true) is not "true") { NotTested(how); return; }
             page.Visibility = Visibility.Hidden; await Task.Delay(stands * 1000); page.Visibility = Visibility.Visible; var stood = await LiveSoon(page); var played = Ms;
             if (await Send(page, id, "plays", $"v.muted = false; v.play(); {Jump(Js2(Now()), "")}", stream: true) is null) { NotTested(how); return; } long? heard = null;
             for (var end = Ms + (waits ? 40_000 : 1); Ms < end && heard is null;) { await Task.Delay(250); if (await LiveNow(page) is { } now && now.Head > Now() - 8) heard = Ms - played; }
             Say(FormattableString.Invariant($"     {how}. It stood {Now() - stood.Told:0} s behind, with {stood.Loaded - stood.Told:0} s of its data ahead{(!waits ? "" : heard is { } ms ? $", and had heard of the live picture after {ms} ms of playing" : ", and did not hear of the live picture in 40 s of playing")}"));
-            if (!waits) { await Send(page, id, "to the live picture it knows", Jump("before.head", ByElement), stream: true); await Task.Delay(250); }
-            if (await Send(page, id, by, Jump(Js2(Now()), act), stream: true) is not null) await Task.Delay(10_500); await SayJump(page, "        the last jump"); page.CoreWebView2.Navigate("about:blank");
+            if (!waits)
+            {
+                if (await Send(page, id, "to the live picture it knows", Jump("before.head", ByElement), stream: true) is null)
+                { NotTested(how, "intermediate jump refused"); return; }
+                await Task.Delay(250);
+            }
+            if (await Send(page, id, by, Jump(Js2(Now()), act), stream: true) is null)
+            { NotTested(how, "last jump refused"); return; }
+            await Task.Delay(10_500);
+            await SayJump(page, "        the last jump");
+            page.CoreWebView2.Navigate("about:blank");
         }
         await Task.WhenAll(Try(0, 0, true, "by the element", ByElement), Try(1, 0, true, "by the player", ByPlayer), Try(2, 150, true, "by the element", ByElement), Try(3, 150, false, "by the element", ByElement));
     }

@@ -17,22 +17,23 @@ internal static partial class Program
     /// <param name="slideTo">Another of them, where the press is let go.</param>
     static async Task<bool> ClickInPage(WebView2 v, string action, string? slideTo = null)
     {
+        if (!Offline) throw new InvalidOperationException("Page clicks require the offline fixture.");
         async Task<Native.POINT?> Middle(string of)
         {
             var raw = await Js(v, $"(()=>{{const e={(of[0] == '#' ? $"document.querySelector('{of}')" : $"{Overlay}?.querySelector('[data-action={of}]')")};if(!e)return null;const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2,devicePixelRatio]}})()"); if (raw == "null") return null;
             var n = System.Text.Json.JsonSerializer.Deserialize<double[]>(raw)!; var o = v.PointToScreen(new Point(0, 0)); return new Native.POINT { X = (int)(o.X + n[0] * n[2]), Y = (int)(o.Y + n[1] * n[2]) };
         }
         if (await Middle(action) is not { } at) return false; await Hover(v, 0.5, 0.5); await Mouse(at, 0x200, 0, false); await Task.Delay(180); await Mouse(at, 0x200, 0, false);
-        s_ownButton = true;
-        try { await Mouse(at, 0x201, 1, true); if (slideTo is not null && await Middle(slideTo) is { } there) await Mouse(at = there, 0x200, 1, true); await Mouse(at, 0x202, 0, false); }
-        finally { s_ownButton = false; }
+        await Mouse(at, 0x201, 1, true);
+        if (slideTo is not null && await Middle(slideTo) is { } there) await Mouse(at = there, 0x200, 1, true);
+        await Mouse(at, 0x202, 0, false);
         await Task.Delay(250); return true;
     }
-    /// <summary>A key into the Popout's page. On a live page only Enter, for the button of PiPlay's that has the keyboard.</summary>
+    /// <summary>A key into the offline Popout's page.</summary>
     static async Task KeyToPage(Key key)
     {
         var h = Native.FocusSeenBy(Hwnd(Player!)); if (h == IntPtr.Zero) { Say("     no focus for " + key); return; }
-        if (key != Key.Enter && IsYouTubes(h, "the key " + key)) return;
+        if (!Offline) throw new InvalidOperationException("Page keys require the offline fixture.");
         var vk = (uint)KeyInterop.VirtualKeyFromKey(key); var scan = Native.MapVirtualKeyW(vk, 0);
         Native.PostMessageW(h, 0x100, (IntPtr)vk, (IntPtr)(1u | scan << 16));
         await Task.Delay(40); Native.PostMessageW(h, 0x101, (IntPtr)vk, unchecked((IntPtr)(int)(1u | scan << 16 | 0xC0000000))); await Task.Delay(200);
@@ -74,26 +75,37 @@ internal static partial class Program
         await Clean(page); await Hover(page, 0.5, 0.4); await Task.Delay(300); await PageShot(page, "popout-focused");
         Say("     title: " + await Js(page, "document.querySelector('.piplay-focused-title')?.textContent"));
 
-        Check("click: Pin", await ClickInPage(page, "pinToggle") && !p.Topmost, $"press went to {s_target}");
-        Check("the mouse leaves the keyboard alone", await Js(page, Active) is not "\"pinToggle\"", await Js(page, Active));
-        await ClickInPage(page, "close", slideTo: "settings"); Check("press Close, slide off: still open, and Settings too", Player is not null && Dialog() is null);
-        if (Offline)   // YouTube takes Space for play and pause
+        if (Offline)
         {
+            Check("click: Pin", await ClickInPage(page, "pinToggle") && !p.Topmost, $"press went to {s_target}");
+            Check("the mouse leaves the keyboard alone", await Js(page, Active) is not "\"pinToggle\"", await Js(page, Active));
+            await ClickInPage(page, "close", slideTo: "settings"); Check("press Close, slide off: still open, and Settings too", Player is not null && Dialog() is null);
             var before = await Js(page, "document.querySelector('#movie_player video').paused"); await KeyToPage(Key.Space); await Task.Delay(400);
             Check("Space then closes nothing", Player is not null, $"paused {before} -> {await Js(page, "document.querySelector('#movie_player video').paused")}");
+
+            // Keyboard: a dialog must not cost the user their place.
+            await Js(page, "document.querySelector('[data-action=settings]').focus()"); await Task.Delay(150);
+            await KeyToPage(Key.Enter);
+            Check("Enter on Settings opens the dialog", await Until(() => Dialog() is not null, 5_000), Dialog()?.Title);
+            await Task.Delay(3600);
+            Say($"     controls hidden behind the dialog: {await Js(page, $"!{Overlay}.classList.contains('is-visible')")}");
+            if (Dialog() is { } d) { Shot("popout-settings", d); d.Close(); }
+            await Task.Delay(700);
+            Check("closing it leaves the keyboard on Settings", await Js(page, Active) == "\"settings\"" && await Js(page, "document.hasFocus()") == "true", $"{await Js(page, Active)}, page focused {await Js(page, "document.hasFocus()")}, controls visible {await Js(page, $"{Overlay}.classList.contains('is-visible')")}");
+
+            Check("click: Standard view", await ClickInPage(page, "togglePresentation"));
+            Check("the native strip returns", await Until(() => Says("Standard") && BarShown, 5000));
+            await Task.Delay(700);
+            await PressView();
+            if (await OverlayShows()) await DoubleClicks(p, page);
+            else Check("Focused opens for the double-click checks", false, View());
+            await ClickInPage(page, "togglePresentation");
         }
-
-        // Keyboard: a dialog must not cost the user their place.
-        await Js(page, "document.querySelector('[data-action=settings]').focus()"); await Task.Delay(150);
-        await KeyToPage(Key.Enter);
-        Check("Enter on Settings opens the dialog", await Until(() => Dialog() is not null, 5_000), Dialog()?.Title);
-        await Task.Delay(3600);
-        Say($"     controls hidden behind the dialog: {await Js(page, $"!{Overlay}.classList.contains('is-visible')")}");
-        if (Dialog() is { } d) { Shot("popout-settings", d); d.Close(); }
-        await Task.Delay(700);
-        Check("closing it leaves the keyboard on Settings", await Js(page, Active) == "\"settings\"" && await Js(page, "document.hasFocus()") == "true", $"{await Js(page, Active)}, page focused {await Js(page, "document.hasFocus()")}, controls visible {await Js(page, $"{Overlay}.classList.contains('is-visible')")}");
-
-        Check("click: Standard view", await ClickInPage(page, "togglePresentation"));
+        else
+        {
+            Check("all six Focused controls are present", await Js(page, $"{Overlay}?.querySelectorAll('button[data-action]').length") == "6");
+            p.HandleFocusedActionForTests("togglePresentation");
+        }
         Check("the top bar is back", await JsUntil(page, $"(()=>{{const o={Overlay};return !o||o.hidden}})()", 5_000), $"press went to {s_target}; page {await Js(page, "location.pathname+' '+!!window.__piplayFocusedSurface")}");
         await Task.Delay(500);
         var at = await Js(page, "document.querySelector('#movie_player video').currentTime"); 

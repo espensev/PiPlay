@@ -105,8 +105,8 @@ internal static partial class Program
         ExternalLinks.Start = _ => throw new InvalidOperationException("no program for it");
         // One that goes there by itself cannot be told from a pressed one here: WebView2 takes each script that an app runs in a page for a press (IsUserInitiated, for
         // five seconds), and PiPlay looks four times a second.
-        await Js(page, "(()=>{const a=document.createElement('a');a.id='probe-link';a.href='https://example.com/pressed';a.textContent='link';a.style.cssText='position:fixed;left:35%;top:45%;width:30%;height:25%;background:#fff;z-index:2147483647';document.body.appendChild(a)})()");
-        await ClickInPage(page, "#probe-link"); Check("a pressed link that Windows cannot open: a line", await Tells("PiPlay cannot open this link.", null, 3_000), Told()); await Js(page, "document.getElementById('probe-link').remove()");
+        await Js(page, "location.href='https://example.com/pressed'");
+        Check("an external link that Windows cannot open: a line", await Tells("PiPlay cannot open this link.", null, 3_000), Told());
         ExternalLinks.Start = url => s_sentAway.Add(url);
 
         // No network.

@@ -26,12 +26,24 @@ internal static partial class Program
     /// <returns>Null when nothing was sent. What hangs on it is NOT TESTED then.</returns>
     static async Task<string?> Send(WebView2 page, string? video, string what, string act, int patience = 0, bool stream = false)
     {
+        if (video is null || !System.Text.RegularExpressions.Regex.IsMatch(video, "^[A-Za-z0-9_-]{11}$"))
+        {
+            Say($"     NOT SENT: unknown target   [{what}]");
+            return null;
+        }
         var script = $$"""
             (() => {
               {{Found}}
               const id = ask(() => p.getVideoData().video_id), live = ask(() => p.getVideoData().isLive), says = ask(() => { const s = p.getPlayerResponse().playabilityStatus; return s.status === 'OK' ? '' : `, and YouTube says ${s.status}: ${s.reason}`; }) || '';
-              const why = !v ? 'there is no player' : p.matches('.ad-showing,.ad-interrupting') ? 'an ad shows' : id !== {{JsonSerializer.Serialize(video)}} ? `the player has ${id}`
-                : live !== {{(stream ? "true" : "false")}} ? `live: ${live}` : v.played.length === 0 ? `nothing of it has played${says}` : null;
+              const expected = {{JsonSerializer.Serialize(video)}}, url = new URL(location.href);
+              const named = url.pathname === '/watch' ? url.searchParams.get('v') : url.pathname.startsWith('/shorts/') ? url.pathname.split('/')[2] : null;
+              const why = !v || !p.isConnected ? 'there is no player'
+                : id !== expected || named !== expected ? `document ${named}, player ${id}, expected ${expected}`
+                : live !== {{(stream ? "true" : "false")}} ? `live: ${live}`
+                : live && ask(() => p.getProgressState().allowSeeking === true && Number.isFinite(p.getProgressState().seekableEnd)
+                    && p.getProgressState().seekableEnd > 0 && Number.isFinite(p.getCurrentTime()) && p.getCurrentTime() >= 0) !== true ? 'no confirmed DVR'
+                : v.played.length === 0 || v.readyState < 2 || v.seeking || v.ended || v.error ? `playback is unsettled${says}`
+                : document.querySelector('.ad-showing,.ad-interrupting') ? 'an ad shows' : null;
               return why ? { why } : { did: String((() => { {{act}} })()) };
             })()
             """;
@@ -51,16 +63,16 @@ internal static partial class Program
     /// <summary>Opens a video from a list, on a page that plays none.</summary>
     static async Task<bool> OpenFromList(WebView2 page, string link) => await Js(page, $$"""
         (() => {
+          if (!/^\/(?:results$|@|channel\/|user\/|c\/)/.test(location.pathname)) return false;
           if (document.querySelector('.ad-showing,.ad-interrupting') || [...document.querySelectorAll('video')].some(v => !v.paused)) return false;
           const a = [...document.querySelectorAll({{JsonSerializer.Serialize(link)}})].find(a => a.getClientRects().length); if (a) a.click(); return !!a;
         })()
         """) == "true";
 
-    /// <summary>Whether a press or a key would land in a live page. PiPlay's own buttons in it are the exception, and <see cref="ClickInPage"/> knows them.</summary>
+    /// <summary>Whether a press or a key would land in a live page.</summary>
     static bool IsYouTubes(IntPtr window, string what)
     {
-        if (Offline || s_ownButton || !Native.ClassOf(window).StartsWith("Chrome")) return false;
+        if (Offline || !Native.ClassOf(window).StartsWith("Chrome")) return false;
         Say($"     NOT SENT: it would land in YouTube's page   [{what}]"); return true;
     }
-    static bool s_ownButton;
 }
