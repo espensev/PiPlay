@@ -875,6 +875,9 @@ public static class YouTubeDomBridge
     controls = root ? {
       title: root.querySelector(".piplay-focused-title"),
       save: root.querySelector('[data-action="saveProfile"]'),
+      settings: root.querySelector('[data-action="settings"]'),
+      view: root.querySelector('[data-action="togglePresentation"]'),
+      close: root.querySelector('[data-action="close"]'),
       pin: root.querySelector('[data-action="pinToggle"]'),
       fullscreenToggle: root.querySelector('[data-action="fullscreenToggle"]')
     } : null;
@@ -1073,9 +1076,13 @@ public static class YouTubeDomBridge
     document.documentElement.classList.add(ACTIVE_CLASS);
     boundPlayer = player;
     let created = false;
-    if (!root || !document.contains(root)) {
-      root = document.getElementById(ROOT_ID) || buildRoot();
-      if (!root.parentNode) document.body.appendChild(root);
+    if (!hasControls()) {
+      // The page can empty the overlay or replace a single button while leaving the root in place.
+      const leftover = document.getElementById(ROOT_ID);
+      if (leftover) leftover.remove();
+      root = buildRoot();
+      document.body.appendChild(root);
+      cacheControls();
       root.addEventListener("mousedown", keepFocusInPlace);
       root.addEventListener("click", handleAction);
       root.addEventListener("focusin", revealControls);
@@ -1083,7 +1090,6 @@ public static class YouTubeDomBridge
       root.addEventListener("keyup", keepPressKeys);
       created = true;
     }
-    if (created || !controls || !controls.pin || !controls.pin.isConnected) cacheControls();
     const wasHidden = root.hidden;
     root.hidden = false;
     setAccent();
@@ -1093,11 +1099,17 @@ public static class YouTubeDomBridge
     }
     watchTitle();
     updateControls();
-    postSurfaceState(true);
+    if (isWhole()) postSurfaceState(true);
+    else deactivateSurface();
+  }
+
+  function hasControls() {
+    return !!root && root.isConnected && !!controls &&
+      Object.values(controls).every(control => control && root.contains(control));
   }
 
   function isWhole() {
-    return isWatchPage() && !!root && root.isConnected && !root.hidden &&
+    return isWatchPage() && hasControls() && !root.hidden &&
       document.documentElement.classList.contains(ACTIVE_CLASS) && !!document.getElementById(STYLE_ID);
   }
 
@@ -1126,8 +1138,7 @@ public static class YouTubeDomBridge
       surfaceActive = null;
     },
     reportState() {
-      postSurfaceState(!!(isWatchPage() && root && !root.hidden &&
-        document.documentElement.classList.contains(ACTIVE_CLASS)));
+      postSurfaceState(isWhole());
     },
     // A state message is lost when YouTube changes the address at that moment, so the host also asks.
     isShown(token) {
@@ -1163,9 +1174,11 @@ public static class YouTubeDomBridge
   document.addEventListener("keydown", revealControlsFromInput, true);
   window.addEventListener("yt-navigate-finish", queueInstall);
   new MutationObserver(mutations => {
-    // Ignore our own overlay construction. While active, only reconnect when the tracked
-    // player/media/root is replaced; normal page churn is handled by its media events.
-    if (root && mutations.every(mutation => root.contains(mutation.target))) return;
+    // Title and icon updates leave our controls intact. Rebuild if the page took any away.
+    if (root && mutations.every(mutation => root.contains(mutation.target))) {
+      if (surfaceActive === true && !hasControls()) queueInstall();
+      return;
+    }
     if (surfaceActive === true) {
       if (!isWatchPage() || !root || !root.isConnected || !boundPlayer || !boundPlayer.isConnected ||
           !boundMedia || !boundMedia.isConnected) queueInstall();

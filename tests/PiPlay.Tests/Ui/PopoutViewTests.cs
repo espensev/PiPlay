@@ -756,6 +756,61 @@ public class PopoutViewTests
     }, page: browser => browser.TakesFocused = opens);
 
     [Fact]
+    public void A_playlist_profile_follows_the_video_picked_while_the_first_row_is_pending() => Run(p =>
+    {
+        const string list = "&list=PLtest0123456789";
+        Assert.True(YouTubeUrlHelper.TryParse("https://www.youtube.com/playlist?list=PLtest0123456789", out var target));
+        p.Window.RetargetInPlace(target, topmost: false, bounds: null, Focused);
+        p.Browser.FirstOfPlaylist = First + list;
+        p.Browser.HoldsAnswers = true;
+        p.Browser.Load();
+        p.Browser.MoveTo(Second + list);
+        p.Browser.HoldsAnswers = false;
+        p.Browser.Settle();
+        Assert.Null(p.Browser.NotStarted);   // a late answer cannot replace the choice
+        p.EndsIn(Focused);
+        p.Browser.Load(First);
+        p.EndsIn(Focused);
+    });
+
+    [Theory]
+    [InlineData(Standard, false)]
+    [InlineData(Focused, false)]
+    [InlineData(Focused, true)]
+    public void A_choice_before_the_list_finishes_loading_keeps_the_view_and_drag(PopoutPresentation view, bool overdue) => Run(p =>
+    {
+        Assert.True(YouTubeUrlHelper.TryParse("https://www.youtube.com/playlist?list=PLtest0123456789", out var target));
+        p.Window.RetargetInPlace(target, topmost: false, bounds: null, view);
+        p.Browser.Start();
+        p.Browser.ShowContent();
+        if (overdue) p.After(15_000);
+        p.Browser.MoveTo(Second + "&list=PLtest0123456789");
+        if (!overdue) p.Browser.Finish();
+        p.EndsIn(view);
+        Assert.True(p.Browser.CanDrag);
+        if (view == Standard) p.Press();
+        p.EndsIn(Focused);
+    });
+
+    [Fact]
+    public void The_list_redirects_to_sign_in_then_returns_to_its_first_video() => Run(p =>
+    {
+        const string list = "https://www.youtube.com/playlist?list=PLtest0123456789";
+        Assert.True(p.Window.TryRetargetForNewWindow(list));
+        p.Browser.Start();
+        p.Browser.Redirect("https://accounts.google.com/ServiceLogin?service=youtube");
+        p.Browser.ShowContent();
+        p.Browser.Finish();
+        p.EndsIn(Standard, NotOnThisPage);
+
+        p.Browser.FirstOfPlaylist = Second + "&list=PLtest0123456789";
+        p.Browser.Load(list);
+        p.Until(() => p.Browser.NotStarted == p.Browser.FirstOfPlaylist);
+        p.Browser.Load();
+        p.EndsIn(Focused);
+    }, asked: Focused);
+
+    [Fact]
     public void A_playlist_profile_shows_its_view_on_its_first_video() => Run(p =>
     {
         const string list = "&list=PLtest0123456789";

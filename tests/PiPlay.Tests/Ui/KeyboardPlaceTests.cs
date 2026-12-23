@@ -150,7 +150,7 @@ public class KeyboardPlaceTests : IDisposable
         {
             Address = address,
             Answer = script =>
-                script == YouTubeDomBridge.SuppressPlaybackScript ? "true"
+                script == YouTubeDomBridge.SilenceForPopoutScript ? "true"
                 : script != YouTubeDomBridge.ReadStateScript ? "null"
                 : JsonSerializer.Serialize(new
                 {
@@ -218,11 +218,17 @@ public class KeyboardPlaceTests : IDisposable
     public void After_a_failed_pop_out_the_keyboard_is_where_it_was(string name) => StaTestThread.Invoke(() =>
     {
         var main = MainAt(Video);
-        main.ShowPopout = _ => throw new InvalidOperationException("No Popout.");
+        var triedToShow = false;
+        main.ShowPopout = _ =>
+        {
+            triedToShow = true;
+            throw new InvalidOperationException("No Popout.");
+        };
         var control = Focus<UIElement>(main, name);
 
         LiveWindow.During(() => _ = main.StartVideoPopoutForTests(), message => LiveWindow.Press(Key.Enter));
 
+        Assert.True(triedToShow);
         Assert.True(control.IsEnabled);
         Assert.Same(control, Keyboard.FocusedElement);
     });
