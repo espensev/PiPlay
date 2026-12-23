@@ -257,8 +257,8 @@
           </Button>
         </StackPanel>
 
-        <!-- Caption buttons opt out of the draggable caption area and keep the outer 12 DIP resize band clear. -->
-        <StackPanel Grid.Column="5" Orientation="Horizontal" Margin="0,0,12,0" VerticalAlignment="Center"
+        <!-- Reserve the 12 DIP resize band until maximized. -->
+        <StackPanel x:Name="CaptionButtons" Grid.Column="5" Orientation="Horizontal" Margin="0,0,12,0" VerticalAlignment="Center"
                     WindowChrome.IsHitTestVisibleInChrome="True">
           <!-- Text color thinned out, so it shows on any tint of the bar. -->
           <Border x:Name="CaptionDivider" Width="1" Height="16" Background="{DynamicResource TextPrimary}" Opacity="0.3"
@@ -267,9 +267,8 @@
                   Content="&#xE713;" ToolTip="Settings" AutomationProperties.Name="Settings" />
           <Button x:Name="MinimizeButton" Style="{StaticResource IconButton}" Click="MinimizeButton_Click"
                   Content="&#xE921;" ToolTip="Minimize" AutomationProperties.Name="Minimize" />
-          <!-- State-neutral name: the glyph flips Maximize/Restore in code, the name must stay true. -->
           <Button x:Name="MaximizeButton" Style="{StaticResource IconButton}" Click="MaximizeButton_Click"
-                  Content="&#xE922;" ToolTip="Maximize" AutomationProperties.Name="Maximize or restore" />
+                  Content="&#xE922;" ToolTip="Maximize" AutomationProperties.Name="Maximize" />
           <Button x:Name="CloseButton" Style="{StaticResource CloseIconButton}" Click="CloseButton_Click"
                   Content="&#xE8BB;" ToolTip="Close" AutomationProperties.Name="Close" />
         </StackPanel>

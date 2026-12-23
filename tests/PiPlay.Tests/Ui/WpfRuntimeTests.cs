@@ -1983,6 +1983,59 @@ public class WpfRuntimeTests : IDisposable
         Assert.Equal(1, requests);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Caption_buttons_follow_maximize_and_restore_without_accumulating_resize_space(bool popout) =>
+        StaTestThread.Invoke(() =>
+        {
+            Window w = popout ? NewPlayer() : new MainWindow(new AppSettings());
+            var action = (Button)w.FindName(popout ? "ExpandButton" : "MaximizeButton");
+            var buttons = (StackPanel)action.Parent;
+            var peer = new System.Windows.Automation.Peers.ButtonAutomationPeer(action);
+            var content = (FrameworkElement)w.Content;
+            var close = (Button)w.FindName("CloseButton");
+            // At 450 DIP the Popout can fit the optional buttons only without its resize band.
+            double width = popout ? 450 : 1180;
+
+            void Check(bool expanded)
+            {
+                content.Measure(new Size(width, 760));
+                content.Arrange(new Rect(0, 0, width, 760));
+                content.UpdateLayout();
+                Assert.Equal(expanded ? WindowState.Maximized : WindowState.Normal, w.WindowState);
+                var right = expanded ? 0 : BorderlessResizeHitTestPolicy.ResizeBorderDip;
+                Assert.Equal(new Thickness(0, 0, right, 0), buttons.Margin);
+                // The floating Popout can have a separate accent border outside the strip.
+                var strip = (FrameworkElement)buttons.Parent;
+                var edge = close.TranslatePoint(new Point(close.ActualWidth, 0), strip).X;
+                Assert.InRange(strip.ActualWidth - edge, right - 0.5, right + 0.5);
+                if (expanded)
+                    Assert.InRange(close.TranslatePoint(new Point(close.ActualWidth, 0), content).X, width - 0.5, width + 0.5);
+                if (popout)
+                    Assert.Equal(expanded ? Visibility.Visible : Visibility.Collapsed,
+                        ((Button)w.FindName("SettingsButton")).Visibility);
+                var text = popout ? (expanded ? "Restore popout" : "Expand popout")
+                                  : (expanded ? "Restore" : "Maximize");
+                Assert.Equal(text, action.ToolTip);
+                Assert.Equal(text, peer.GetName());
+                if (!popout) Assert.Equal(expanded ? "\uE923" : "\uE922", action.Content);
+            }
+
+            try
+            {
+                Check(false);
+                for (int cycle = 0; cycle < 2; cycle++)
+                {
+                    action.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Check(true);
+                    action.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Check(false);
+                }
+            }
+            finally { w.Close(); }
+        });
+
     // --- Expand / restore affordance ---
 
     private static void ClickExpand(PlayerWindow w) =>

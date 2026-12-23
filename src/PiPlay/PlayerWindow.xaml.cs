@@ -1338,13 +1338,15 @@ public partial class PlayerWindow : Window
         RefreshFocusedSurfaceAppearance();
     }
 
-    /// <summary>Keep icon and tooltip truthful in both states; the UIA name stays state-neutral
-    /// ("Expand or restore popout", XamlInvariantTests pins it).</summary>
     private void UpdateExpandAffordance()
     {
         var maximized = WindowState == WindowState.Maximized;
+        ChromeButtons.Margin = maximized ? default : new Thickness(0, 0, BorderlessResizeHitTestPolicy.ResizeBorderDip, 0);
+        FitStripButtons(ChromeStrip.ActualWidth);
+        var label = maximized ? "Restore popout" : "Expand popout";
         ExpandButton.Content = FindResource(maximized ? "IconRestore" : "IconExpand");
-        ExpandButton.ToolTip = maximized ? "Restore popout" : "Expand popout";
+        ExpandButton.ToolTip = label;
+        System.Windows.Automation.AutomationProperties.SetName(ExpandButton, label);
     }
 
     /// <summary>Esc restores an expanded popout. Only reachable while WPF

@@ -38,8 +38,8 @@ internal enum SourceToolbarTier
 public partial class MainWindow : Window
 {
     // Segoe MDL2 caption glyphs (kept as escapes so the source stays plain ASCII).
-    private const string GlyphMaximize = "";
-    private const string GlyphRestore = "";
+    private const string GlyphMaximize = "\uE922";
+    private const string GlyphRestore = "\uE923";
     private const string GlyphPopOut = "\uE8A7";
     private const string GlyphBringBack = "\uE73F";
     private const double ProfilesFullWidth = 204;
@@ -192,12 +192,7 @@ public partial class MainWindow : Window
 
         Loaded += MainWindow_Loaded;
         Closing += MainWindow_Closing;
-        StateChanged += (_, _) =>
-        {
-            var maximized = WindowState == WindowState.Maximized;
-            MaximizeButton.Content = maximized ? GlyphRestore : GlyphMaximize;
-            MaximizeButton.ToolTip = maximized ? "Restore" : "Maximize";
-        };
+        StateChanged += (_, _) => UpdateMaximizeAffordance();
         SourceInitialized += (_, _) =>
         {
             // Theme-driven native corner shape (docs/Theme_Preset_Differences.md): explicit theme/override data,
@@ -3347,8 +3342,26 @@ public partial class MainWindow : Window
 
     private void MinimizeButton_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 
-    private void MaximizeButton_Click(object sender, RoutedEventArgs e) =>
+    private void MaximizeButton_Click(object sender, RoutedEventArgs e)
+    {
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        UpdateMaximizeAffordance();
+    }
+
+    private void UpdateMaximizeAffordance()
+    {
+        var maximized = WindowState == WindowState.Maximized;
+        var margin = maximized ? default : new Thickness(0, 0, BorderlessResizeHitTestPolicy.ResizeBorderDip, 0);
+        if (CaptionButtons.Margin != margin)
+        {
+            CaptionButtons.Margin = margin;
+            RefreshToolbarTier();
+        }
+        var label = maximized ? "Restore" : "Maximize";
+        MaximizeButton.Content = maximized ? GlyphRestore : GlyphMaximize;
+        MaximizeButton.ToolTip = label;
+        System.Windows.Automation.AutomationProperties.SetName(MaximizeButton, label);
+    }
 
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
 

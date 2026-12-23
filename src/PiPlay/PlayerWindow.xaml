@@ -225,7 +225,7 @@
           </Grid>
         </Border>
 
-        <!-- Reserve the outer resize band; otherwise Close consumes the entire top-right corner. -->
+        <!-- Reserve the 12 DIP resize band until expanded. -->
         <StackPanel x:Name="ChromeButtons" Grid.Column="1" Orientation="Horizontal" Margin="0,0,12,0"
                     WindowChrome.IsHitTestVisibleInChrome="True">
           <Button x:Name="SaveProfileButton" Style="{StaticResource StripButton}" Click="SaveProfileButton_Click"
@@ -253,11 +253,8 @@
                         ToolTip="Pin on top"
                         AutomationProperties.Name="Pin popout on top"
                         Content="{StaticResource IconPin}" />
-          <!-- Expand/restore: the one reliable expand path, native and
-               mode-agnostic. State-neutral UIA name (MaximizeButton precedent): the icon and
-               tooltip flip Expand/Restore in code, the name must stay true in both states. -->
           <Button x:Name="ExpandButton" Style="{StaticResource StripButton}" Click="ExpandButton_Click"
-                  ToolTip="Expand popout" AutomationProperties.Name="Expand or restore popout"
+                  ToolTip="Expand popout" AutomationProperties.Name="Expand popout"
                   Content="{StaticResource IconExpand}" FontSize="15" />
           <Button x:Name="CloseButton" Style="{StaticResource StripCloseButton}" Click="CloseButton_Click"
                   ToolTip="Close Popout (bring video back)"
