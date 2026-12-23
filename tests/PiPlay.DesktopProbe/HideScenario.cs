@@ -10,15 +10,38 @@ using PiPlay.Services;
 /// <summary>How long after the pointer stops the controls are gone, against the chosen delay: the Standard top bar and the Focused buttons (review L-8).</summary>
 internal static partial class Program
 {
-    /// <summary>Wanders over the video for a while and stops.</summary>
-    static async Task Wander(WebView2 page, int ms)
+    /// <summary>Time the last pointer move from when it is sent. Mouse waits after sending it.</summary>
+    static async Task<Stopwatch> Wander(WebView2 page, int ms)
     {
         var clock = Stopwatch.StartNew();
+        var move = new Stopwatch();
         for (var i = 0; i == 0 || clock.ElapsedMilliseconds < ms; i++)
         {
             var at = page.PointToScreen(new Point(page.ActualWidth * 0.3 + i % 40 * 4, page.ActualHeight * 0.5));
+            move.Restart();
             await Mouse(new Native.POINT { X = (int)at.X, Y = (int)at.Y }, 0x200, 0, false);
         }
+        return move;
+    }
+
+    // The next poll can run over 200 ms after the strip collapses.
+    // Take the time in the visibility event, before the dispatcher gets back to the probe.
+    static async Task<long?> TimeToHide(FrameworkElement bar, Stopwatch lastMove, int timeoutMs)
+    {
+        if (!bar.IsVisible) return 0;
+        var hidden = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Changed(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            if (!bar.IsVisible) hidden.TrySetResult(lastMove.ElapsedMilliseconds);
+        }
+        bar.IsVisibleChanged += Changed;
+        try
+        {
+            var elapsed = await hidden.Task.WaitAsync(TimeSpan.FromMilliseconds(timeoutMs));
+            return bar.IsVisible ? null : elapsed;
+        }
+        catch (TimeoutException) { return null; }
+        finally { bar.IsVisibleChanged -= Changed; }
     }
 
     static async Task HideScenario()
@@ -34,24 +57,26 @@ internal static partial class Program
 
         foreach (var delay in new[] { 700, 1200, 2200 })
         {
-            p.ApplyAppearance(null, delay, stripAutoHide: true); var took = new List<long>();
+            p.ApplyAppearance(null, delay, stripAutoHide: true); var took = new List<long?>();
             foreach (var wander in wanders)
             {
                 await Until(() => !bar.IsVisible, 8_000);
                 await Hover(page, 0.5, 0.0); await Hover(page, 0.5, 12 / page.ActualHeight);   // just below the edge: the bar comes
                 if (!await Until(() => bar.IsVisible, 1_500)) { Check("the bar comes at the top edge", false); continue; }
-                await Wander(page, wander); var stopped = Stopwatch.StartNew();
-                await Until(() => !bar.IsVisible, 9_000); took.Add(stopped.ElapsedMilliseconds);
+                var last = await Wander(page, wander);
+                took.Add(await TimeToHide(bar, last, 9_000));
             }
-            Check($"Standard, {delay} ms chosen: the bar goes in time after the pointer stops", took.All(t => t >= delay - 60 && t <= delay + Slack), string.Join(", ", took));
+            Check($"Standard, {delay} ms chosen: the bar goes in time after the pointer stops",
+                took.All(t => t >= delay - 60 && t <= delay + Slack), string.Join(", ", took.Select(t => t?.ToString() ?? "still visible")));
         }
 
         // A click on the bar must not keep it up for good.
         p.ApplyAppearance(null, 1200, stripAutoHide: true);
         await Hover(page, 0.5, 0.0); await Hover(page, 0.5, 12 / page.ActualHeight); await Until(() => bar.IsVisible, 1_500);
         var pin = (ToggleButton)p.FindName("PinToggle"); await Hover(pin); await Click(pin); await Click(pin);
-        await Wander(page, 300); var after = Stopwatch.StartNew(); var gone = await Until(() => !bar.IsVisible, 5_000);
-        Check("after a click on Pin the bar goes as well", gone && after.ElapsedMilliseconds <= 1200 + Slack, $"{(gone ? "gone" : "still there")} after {after.ElapsedMilliseconds} ms; keyboard on {Focused()}");
+        var after = await TimeToHide(bar, await Wander(page, 300), 5_000);
+        Check("after a click on Pin the bar goes as well", after <= 1200 + Slack,
+            $"{(after is null ? "still there" : $"gone after {after} ms")}; keyboard on {Focused()}");
 
         await Hover(page, 0.5, 0.0); await Hover(page, 0.5, 12 / page.ActualHeight); await Until(() => bar.IsVisible, 1_500); var view = (FrameworkElement)p.FindName("PresentationToggle"); await Hover(view); await Click(view);
         if (!await JsUntil(page, $"(()=>{{const o={Overlay};return !!o&&!o.hidden}})()", 8_000)) { Check("Focused view", false); return; }
