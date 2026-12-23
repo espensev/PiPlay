@@ -168,12 +168,11 @@ public static class YouTubeDomBridge
 }})()";
 
     /// <summary>
-    /// Reads the state and, from the first look of a wait on, notes when someone uses YouTube's controls:
+    /// From the first look of a wait on, note when someone uses YouTube's controls:
     /// for the time, the speed, the sound, or to play and pause. Numbers alone cannot tell that from
     /// YouTube's own start. It only listens, and <see cref="BuildEndWaitScript"/> takes it out again.
     /// </summary>
-    internal static string BuildWaitingLookScript(string wait, string? documentToken = null) => $$"""
-(() => {
+    private static string BuildWaitListener(string wait, string? documentToken = null) => $$"""
   const id = {{JsonSerializer.Serialize(wait)}}, isNew = !window.__piplayWait || window.__piplayWait.id !== id;
   if (isNew) {
     if (window.__piplayWait) window.__piplayWait.end();
@@ -185,7 +184,7 @@ public static class YouTubeDomBridge
     const live = '.ytp-live-badge';
     let speedAt = -Infinity, menuIsHeld = false;
     const mark = { id, documentToken: {{JsonSerializer.Serialize(documentToken ?? Guid.NewGuid().ToString("N"))}},
-      looks: 0, time: false, speed: false, sound: false, play: false };
+      unread: true, looks: 0, time: false, speed: false, sound: false, play: false };
     const adShowing = () => { const v = {{VideoSelector}}; if (!v) return false; {{AskForAd}} return adShowing; };
     const at = (event, places) => !!event.target && !!event.target.closest && !!event.target.closest(places);
     const press = event => {
@@ -241,11 +240,21 @@ public static class YouTubeDomBridge
     };
     window.__piplayWait = mark;
   }
+""";
+
+    // ContentLoading starts a new document. Install its listeners immediately, even while an old
+    // document's script still holds the gate. Only a regular look may read or write playback state.
+    internal static Task ListenOnReloadAsync(CoreWebView2 webView, string wait) =>
+        ExecuteRawAsync(webView, $"(() => {{ {BuildWaitListener(wait)} }})()", "listen on reload", documentStart: true);
+
+    internal static string BuildWaitingLookScript(string wait, string? documentToken = null) => $$"""
+(() => {
+  {{BuildWaitListener(wait, documentToken)}}
   const state = {{ReadStateScript}};
-  const mark = window.__piplayWait, newDocument = isNew || !!mark.unread;
+  const mark = window.__piplayWait, newDocument = !!mark.unread;
   mark.unread = !state;
   mark.looks++;
-  mark.seen = state && { place: state.place, rate: state.playbackRate, at: performance.now() };
+  mark.seen = state && { place: state.place, paused: state.paused, rate: state.playbackRate, at: performance.now() };
   return state && { ...state, timePicked: mark.time, speedPicked: mark.speed, playPicked: mark.play,
     newDocument, waitDocument: mark.documentToken, look: mark.looks };
 })()
@@ -277,7 +286,10 @@ public static class YouTubeDomBridge
   if (seconds !== null && live && place === null) return refuse('the stream tells no place');
   // A line of the transcript or a media key moves the video without a press that is known here.
   const canHavePlayed = (performance.now() - mark.seen.at) / 1000 * Math.max(2, v.playbackRate), moved = place - mark.seen.place;
-  if (seconds !== null && ((place === null) !== (mark.seen.place === null) || moved < -1 || moved > canHavePlayed + 1)) return refuse('the video has jumped');
+  const jumped = v.paused && mark.seen.paused
+    ? Math.floor(place) !== Math.floor(mark.seen.place)
+    : moved < -1 || moved > canHavePlayed + 1;
+  if (seconds !== null && ((place === null) !== (mark.seen.place === null) || jumped)) return refuse('the video has jumped');
   if (rate !== null && v.playbackRate !== mark.seen.rate) return refuse('the speed has changed');
   // A stream runs on while its page stands still behind the Popout, and the page does not notice. YouTube cuts
   // every jump at the end that the page knows of. There it gets the next piece and learns the new end (measured:
@@ -454,10 +466,19 @@ public static class YouTubeDomBridge
     /// <summary>Plays the video, unless a returned one was played or paused by someone meanwhile.</summary>
     /// <param name="unlessPlayed">A new page starts its video itself. If it has played and stands still by
     /// now, somebody paused it.</param>
-    public static Task PlayAsync(CoreWebView2 webView, bool unlessPlayed = false, (string Wait, PlayerState Seen)? after = null) =>
-        ExecuteVoidAsync(webView,
-            $"(() => {{ const v = {VideoSelector}, mark = window.__piplayWait; if (v && !(mark && mark.play){(unlessPlayed ? " && !v.played.length" : "")}) {{ {GuardReturn(after)} const p = v.play(); if (p && p.catch) p.catch(() => {{}}); }} }})()",
-            "play");
+    /// <returns>True once Play was issued or a user choice or previous playback superseded it.</returns>
+    public static async Task<bool> PlayAsync(CoreWebView2 webView, bool unlessPlayed = false, (string Wait, PlayerState Seen)? after = null) =>
+        IsTrue(await ExecuteAsync(webView, $$"""
+(() => {
+  const v = {{VideoSelector}}, mark = window.__piplayWait;
+  if (!v) return false;
+  {{GuardReturn(after)}}
+  if (mark && mark.play{{(unlessPlayed ? " || v.played.length" : "")}}) return true;
+  const p = v.play();
+  if (p && p.catch) p.catch(() => {});
+  return true;
+})()
+""", "play"));
 
     /// <summary>Sets a returned video's time and speed and pauses it, if its page is still the one in
     /// <paramref name="seen"/>.</summary>
@@ -1318,15 +1339,16 @@ public static class YouTubeDomBridge
     private static async Task<DomExecutionResult> ExecuteRawAsync(
         CoreWebView2 webView,
         string script,
-        string operation)
+        string operation,
+        bool documentStart = false)
     {
         var failureState = FailureStates.GetOrCreateValue(webView);
         try
         {
-            var value = await AsyncOperationDeadline.RunSingleFlightAsync(
-                failureState.ExecutionGate,
-                () => webView.ExecuteScriptAsync(script),
-                ExecutionTimeout);
+            var value = documentStart
+                ? await AsyncOperationDeadline.RunAsync(_ => webView.ExecuteScriptAsync(script), ExecutionTimeout)
+                : await AsyncOperationDeadline.RunSingleFlightAsync(
+                    failureState.ExecutionGate, () => webView.ExecuteScriptAsync(script), ExecutionTimeout);
             var suppressed = failureState.GateFor(operation).RecordSuccess();
             if (suppressed is int repeatCount)
                 Log.Info($"YouTube DOM {operation} recovered; {repeatCount} repeated failure(s) were suppressed.");
