@@ -38,7 +38,7 @@
 - Text in the address box and in dialog fields starts one theme padding from the edge. It was two.
 - The color picker marks the color in use. A color of your own gets its own swatch, and the hex field sits beside R, G and B.
 - Your profiles and settings are no longer lost when another program has the settings file open as PiPlay starts. PiPlay waits a moment, then asks whether to try again or go on without them. PiPlay keeps a valid file you put back or edit while it runs. It warns once for each version. Restart to use that file, or remove it to resume saving a previously loaded copy. A session running without a readable copy stays read-only until restart or a confirmed reset.
-- PiPlay can recover a complete save left beside a missing or damaged file, even after a failed reset. If another damaged file immediately replaces the first, PiPlay asks how to continue.
+- PiPlay can recover a complete save left beside a missing or damaged file, even after a failed reset. A profile change that failed to save stays undone after a restart. If another damaged file immediately replaces the first, PiPlay asks how to continue.
 - Editing or deleting a profile, Done in Settings and Reset app state say so when PiPlay cannot save. They looked done.
 - A message or question of PiPlay no longer opens behind a pinned Popout.
 - The Settings button works again right after Reset app state.

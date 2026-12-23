@@ -119,6 +119,51 @@ public class SettingsFileTests
         Assert.Equal(restored, File.ReadAllBytes(AppPaths.SettingsFile));
     });
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("{")]
+    [InlineData("{}")]
+    public void A_rejected_profile_deletion_is_not_recovered_on_restart(string? interrupted) => StaTestThread.Invoke(() =>
+    {
+        Seed();
+        if (interrupted != null) File.WriteAllText(AppPaths.SettingsFile + ".tmp", interrupted);
+        var settings = new SettingsService().Load();
+        var window = new MainWindow(settings);
+        try
+        {
+            using (new FileStream(AppPaths.SettingsFile, FileMode.Create, FileAccess.Write, FileShare.Read))
+                Assert.False(window.DeleteProfile(Assert.Single(settings.Profiles)));
+            // Simulate interruption before the window can save on close.
+            Assert.Equal("Saved", Assert.Single(new SettingsService().Load().Profiles).Name);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void A_session_that_began_without_a_file_reports_new_versions_but_never_writes_defaults() =>
+        StaTestThread.Invoke(() =>
+    {
+        Seed();
+        File.Delete(AppPaths.SettingsFile);
+        var window = new MainWindow(new SettingsService().Load());
+        var said = new List<string>();
+        window.WarnNotSaved = (_, why) => said.Add(why);
+        try
+        {
+            foreach (var text in new[] { "{}", "{ }", "{ }" })
+            {
+                File.WriteAllText(AppPaths.SettingsFile, text);
+                Press(window, "PinToggle");
+                Assert.Equal(text, File.ReadAllText(AppPaths.SettingsFile));
+            }
+            File.Delete(AppPaths.SettingsFile);
+            Press(window, "PinToggle");
+            Assert.Equal(Enumerable.Repeat(SettingsService.NotSavedThisSession, 2), said);
+        }
+        finally { window.Close(); }
+        Assert.False(File.Exists(AppPaths.SettingsFile));
+    });
+
     [Fact]
     public void Each_version_that_somebody_puts_there_is_told_once() => StaTestThread.Invoke(() =>
     {

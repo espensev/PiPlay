@@ -26,6 +26,44 @@ public class SettingsServiceTests : IDisposable
     }
 
     [Fact]
+    public void An_unreadable_file_that_arrives_after_a_missing_start_blocks_even_later_saves()
+    {
+        var service = new SettingsService(_path) { WritePatience = TimeSpan.Zero };
+        var mine = service.Load();
+        using (new FileStream(_path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+            Assert.False(service.Save(mine));
+            Assert.False(File.Exists(_path + ".tmp"));
+        }
+        File.Delete(_path);
+        Assert.False(service.Save(mine));
+        Assert.False(File.Exists(_path));
+    }
+
+    [Fact]
+    public void A_second_session_cannot_replace_the_candidate_during_a_swap()
+    {
+        SaveProfile();
+        var other = new SettingsService(_path) { WritePatience = TimeSpan.Zero };
+        File.WriteAllText(_path + ".lock", ""); // A power loss may leave the file without an owner.
+        var reset = new SettingsService(_path)
+        {
+            WritePatience = TimeSpan.Zero,
+            BeforeSwap = () =>
+            {
+                var edit = new AppSettings { AutoPopout = true };
+                Assert.False(other.SaveProfiles(edit));
+                Assert.True(other.Load().IsStandIn);
+            },
+        };
+        Assert.NotNull(reset.Reset());
+        var saved = other.Load();
+        Assert.False(saved.IsStandIn);
+        Assert.Empty(saved.Profiles);
+        Assert.False(saved.AutoPopout);
+    }
+
+    [Fact]
     public void Load_returns_defaults_when_file_missing()
     {
         var svc = new SettingsService(_path);
@@ -988,6 +1026,26 @@ public class SettingsServiceTests : IDisposable
         File.WriteAllText(_path, Theirs);
         Assert.False(svc.Save(fresh));
         Assert.Equal(Theirs, File.ReadAllText(_path));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Interruption_on_either_side_of_the_reset_swap_has_one_recovery_outcome(bool committed)
+    {
+        var original = SaveProfile();
+        File.Move(_path, _path + ".previous");
+        File.WriteAllText(_path + ".pending", "{}");
+        if (committed)
+        {
+            File.Move(_path + ".pending", _path);
+            File.Delete(_path); // even losing the new settings must not resurrect the old ones
+        }
+
+        var next = new SettingsService(_path).Load();
+        Assert.False(next.IsStandIn);
+        if (committed) Assert.Empty(next.Profiles);
+        else Assert.Equal(original, File.ReadAllBytes(_path));
     }
 
     [Fact]
