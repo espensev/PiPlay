@@ -643,6 +643,32 @@ public class RuntimeFailurePolicyTests
     }
 
     [Fact]
+    public void Later_aggregate_children_are_checked_even_inside_another_wrapper()
+    {
+        var recoverable = new COMException("disconnected");
+        var failed = new TargetInvocationException(new AggregateException(recoverable,
+            new AggregateException(recoverable, new OutOfMemoryException())));
+        var policy = new DispatcherFaultPolicy(() => TimeSpan.Zero);
+
+        Assert.False(policy.Evaluate(failed, isShuttingDown: false).Handled);
+        Assert.True(policy.Evaluate(new AggregateException(recoverable, new InvalidOperationException()),
+            isShuttingDown: false).Handled);
+        Assert.True(policy.Evaluate(failed, isShuttingDown: true).Handled);
+    }
+
+    [Fact]
+    public void Aggregate_traversal_keeps_the_depth_limit_without_hiding_a_shallower_path()
+    {
+        var shared = new AggregateException(new OutOfMemoryException());
+        Exception deep = shared;
+        for (var i = 0; i < 6; i++) deep = new AggregateException(deep);
+
+        var policy = new DispatcherFaultPolicy(() => TimeSpan.Zero);
+        Assert.True(policy.Evaluate(new AggregateException(deep), isShuttingDown: false).Handled);
+        Assert.False(policy.Evaluate(new AggregateException(deep, shared), isShuttingDown: false).Handled);
+    }
+
+    [Fact]
     public void Dispatcher_fault_during_shutdown_is_swallowed_without_a_dialog()
     {
         var policy = new DispatcherFaultPolicy(() => TimeSpan.Zero);
