@@ -279,7 +279,6 @@ public partial class App : Application
 
         if (!string.IsNullOrEmpty(url)) _launchUrl = url;
         // Only the question about the settings can be open now, perhaps behind another window.
-        using var self = Process.GetCurrentProcess();
-        WindowPlacementService.Raise(self.MainWindowHandle);
+        WindowPlacementService.Raise(WindowPlacementService.FindMessageBox());
     }
 }
