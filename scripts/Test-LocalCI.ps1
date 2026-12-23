@@ -77,7 +77,12 @@ function New-LocalCiPlan {
             [ordered]@{
                 name = "test"
                 filePath = "dotnet"
-                arguments = @("test", "PiPlay.sln", "--configuration", "Debug", "--no-restore")
+                # Identify a stalled test before the hosted job reaches its time limit.
+                # Keep diagnostics in the per-run directory and do not capture process memory.
+                arguments = @(
+                    "test", "PiPlay.sln", "--configuration", "Debug", "--no-restore",
+                    "--blame-hang-timeout", "120s", "--blame-hang-dump-type", "none",
+                    "--results-directory", $testDataRoot)
                 environment = [ordered]@{
                     PIPLAY_DATA_ROOT = $testDataRoot
                 }
