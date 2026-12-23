@@ -934,8 +934,9 @@ scenario("A write asks again whether the page is still the one that was looked a
 });
 
 scenario("A write goes only onto a video that has done nothing but play since the look", () => {
-  const after = (seconds, currentTime, playbackRate = 1, script = "retime") => {
+  const after = (seconds, currentTime, playbackRate = 1, script = "retime", paused = false) => {
     const environment = createEnvironment();
+    environment.document.media.paused = paused;
     let now = 1000;
     environment.context.performance.now = () => now;
     waitOn(environment);
@@ -947,9 +948,12 @@ scenario("A write goes only onto a video that has done nothing but play since th
     equal(media.writes.length > 0, refused === undefined, `${script} after ${seconds} s at ${currentTime}: a refusal writes nothing`);
     return refused ?? "written";
   };
-  equal(after(0, 12), "written", "it stands still");
+  equal(after(0, 12, 1, "retime", true), "written", "it stands still");
   equal(after(0.3, 12.3), "written", "it plays on");
   equal(after(4, 20), "written", "and at twice the speed, when the page was busy");
+  equal(after(4, 20, 1, "retime", true), "the video has jumped", "a paused video cannot have played on");
+  equal(after(4, 13, 1, "retime", true), "the video has jumped", "even one second while paused");
+  equal(after(4, 13, 1, "retimeSpeedOnly", true), "written", "the speed still comes back");
   equal(after(0, 900), "the video has jumped", "a line of the transcript");
   equal(after(4, 900), "the video has jumped", "a jump on a busy page");
   equal(after(0, 0), "the video has jumped", "back to the start");
