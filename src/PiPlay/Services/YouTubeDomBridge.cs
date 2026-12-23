@@ -35,6 +35,9 @@ public sealed record PlayerState(
     /// <summary>A live stream. One that cannot be rewound has no place.</summary>
     internal bool IsLive { get; init; }
 
+    /// <summary>Known seekable end on the player's clock. Only launch in second zero needs it.</summary>
+    internal int? LiveEdge { get; init; }
+
     /// <summary>Whether someone used YouTube's own controls to move this video, to change its speed, or to
     /// play or pause it, since PiPlay began to listen.</summary>
     internal bool TimePicked { get; init; }
@@ -132,7 +135,10 @@ public static class YouTubeDomBridge
   const v = {VideoSelector};
   if (!v) return null;
   {AskPlayer}
+  const edge = live && played && !adShowing && place !== null && place < 1
+    ? ask(() => player.getProgressState().seekableEnd) : null;
   return {{
+    liveEdge: Number.isFinite(edge) && edge >= 1 ? Math.floor(edge) : null,
     documentUrl: location.href,
     videoId: inPlayer,
     currentTime: place === null ? null : Math.floor(place),
@@ -370,6 +376,8 @@ public static class YouTubeDomBridge
                 HasPlayed = root.GetProperty("hasPlayed").GetBoolean(),
                 IsStarted = root.GetProperty("started").GetBoolean(),
                 IsLive = Says("isLive"),
+                LiveEdge = root.TryGetProperty("liveEdge", out var edge) && edge.ValueKind == JsonValueKind.Number
+                    && edge.TryGetInt32(out var end) && end > 0 ? end : null,
                 TimePicked = Says("timePicked"),
                 SpeedPicked = Says("speedPicked"),
                 PlayPicked = Says("playPicked"),

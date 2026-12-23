@@ -97,9 +97,14 @@ public static class PopoutTargetResolver
     /// playlist URL may be applied to the first item adopted for launch. Nor may the time of the video
     /// before, which the page still plays just after someone picked another.
     /// </summary>
-    public static int? ResolveLaunchSeconds(YouTubeTarget target, PlayerState? source) =>
-        target.IsPlaylistOnly ? null
-        : (source is not null && source.IsOf(target.VideoId) ? source.CurrentTime : null) ?? target.StartSeconds;
+    public static int? ResolveLaunchSeconds(YouTubeTarget target, PlayerState? source)
+    {
+        if (target.IsPlaylistOnly) return null;
+        if (source is null || !source.IsOf(target.VideoId)) return target.StartSeconds;
+        // A URL omits second zero. Without a time YouTube can start hours behind live.
+        if (source is { IsLive: true, HasPlayed: true, CurrentTime: 0, LiveEdge: > 0 }) return source.LiveEdge;
+        return source.CurrentTime ?? target.StartSeconds;
+    }
 
     /// <summary>
     /// Whether the video popped out plays in the Source. One that someone has just picked is about to,

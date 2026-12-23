@@ -156,6 +156,24 @@ public class PopoutTargetResolverTests
             YouTubeUrlHelper.BuildWatchUrl(target, launchSeconds));
     }
 
+    [Theory]
+    [InlineData(0, 7435)]
+    [InlineData(1, 1)]
+    [InlineData(165, 165)]
+    [InlineData(999, 999)]
+    [InlineData(1000, 1000)]
+    [InlineData(1001, 1001)]
+    public void Only_the_first_second_of_a_played_stream_opens_at_the_known_live_edge(int second, int expected)
+    {
+        var target = Target("https://www.youtube.com/watch?v=AAAAAAAAAAA&t=17s");
+        var stream = Source(second, inPlayer: "AAAAAAAAAAA") with { IsLive = true, LiveEdge = 7435, HasPlayed = true };
+        Assert.Equal(expected, PopoutTargetResolver.ResolveLaunchSeconds(target, stream));
+        Assert.Equal(second, PopoutTargetResolver.ResolveLaunchSeconds(target, stream with { LiveEdge = null }));
+        Assert.Equal(second, PopoutTargetResolver.ResolveLaunchSeconds(target, stream with { IsLive = false }));
+        Assert.Equal(17, PopoutTargetResolver.ResolveLaunchSeconds(target, stream with { VideoId = "BBBBBBBBBBB" }));
+        Assert.Equal(second, stream.CurrentTime);
+    }
+
     [Fact]
     public void An_ordinary_video_prefers_the_live_source_timestamp_then_its_url_timestamp()
     {

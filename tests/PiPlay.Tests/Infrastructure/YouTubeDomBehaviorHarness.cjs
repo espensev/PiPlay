@@ -1135,6 +1135,18 @@ scenario("The playback read tells whose position it is, and an ad's clock from t
   equal(stream(true, { getProgressState: undefined }), 17379081, "a player that does not say can be rewound");
   equal(stream(true, { getCurrentTime: undefined }), null, "never the element's clock instead");
 
+  const first = {
+    getVideoData: () => ({ video_id: "AAAAAAAAAAA", isLive: true }), getCurrentTime: () => 0.2,
+    getProgressState: () => ({ allowSeeking: true, seekableEnd: 7435.8 }),
+  };
+  const beginning = read({}, first);
+  equal(beginning.currentTime, 0, "return still sees second zero");
+  equal(beginning.liveEdge, 7435, "the Popout can name the live picture in its address");
+  equal(read({}, { ...first, getCurrentTime: () => 1 }).liveEdge, null, "one second has its own place");
+  equal(read({ adClass: "ad-showing" }, first).liveEdge, null, "never read the end of an ad as live");
+  equal(read({}, { ...first, getProgressState: () => ({ allowSeeking: false, seekableEnd: 7435 }) }).liveEdge, null,
+    "never name a place for a stream that cannot be rewound");
+
   // Just after a video was picked, wherever it is going to start.
   const early = (readyState, currentTime, paused, played, inPlayer, isLive) => {
     const environment = createEnvironment();

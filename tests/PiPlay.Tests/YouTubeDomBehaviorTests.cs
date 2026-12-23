@@ -136,6 +136,17 @@ public class YouTubeDomBehaviorTests
     private const string ReadState = """{"documentUrl":"https://www.youtube.com/watch?v=BBBBBBBBBBB","videoId":"AAAAAAAAAAA","currentTime":200,"paused":false,"hasPlayed":true,"started":true,"duration":635,"volume":0.4,"muted":true,"playbackRate":1.5}""";
 
     [Fact]
+    public void The_live_edge_and_the_actual_place_are_separate()
+    {
+        var raw = ReadState.Replace("200", """0,"isLive":true,"liveEdge":7435""");
+        var state = YouTubeDomBridge.ParsePlayerState(raw)!;
+        Assert.True(state.IsLive);
+        Assert.Equal(0, state.CurrentTime);
+        Assert.Equal(7435, state.LiveEdge);
+        Assert.Null(YouTubeDomBridge.ParsePlayerState(raw.Replace("7435", "1e15"))!.LiveEdge);
+    }
+
+    [Fact]
     public void Playback_state_is_read_with_the_video_it_belongs_to()
     {
         var state = YouTubeDomBridge.ParsePlayerState(ReadState)!;
