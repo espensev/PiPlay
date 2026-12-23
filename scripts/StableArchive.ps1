@@ -9,8 +9,9 @@ function Get-StableAsset {
         $Release.prerelease -or $Release.tag_name -cnotmatch '^stable-v\d+\.\d+\.\d+-b[1-9]\d*$') {
         throw 'Expected a published Stable release.'
     }
-    $assets = @($Release.assets | Where-Object { $_.name -clike 'PiPlay-*-stable.zip' })
-    if ($assets.Count -ne 1 -or $assets[0].state -cne 'uploaded') {
+    $assets = @($Release.assets | Where-Object { $_.name -like 'PiPlay-*-stable.zip' })
+    if ($assets.Count -ne 1 -or $assets[0].name -cnotmatch '^PiPlay-[a-zA-Z0-9_.-]+-stable\.zip$' -or
+        $assets[0].state -cne 'uploaded' -or [long]$assets[0].size -lt 1 -or [long]$assets[0].size -gt 512MB) {
         throw 'Expected exactly one uploaded PiPlay-*-stable.zip.'
     }
     $assets[0]
@@ -55,11 +56,13 @@ function Read-StableArchive {
             $files[$name] = $item
         }
         if (!$files['PiPlay.exe'] -or !$files['build-info.json']) { throw 'Missing root executable or manifest.' }
+        if ($files['build-info.json'].Length -gt 4MB) { throw 'Oversized manifest.' }
         $reader = [IO.StreamReader]::new($files['build-info.json'].Open())
         try { $info = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
         if ($Tag -cnotmatch '^stable-v\d+\.\d+\.\d+-b[1-9]\d*$' -or
             $Tag -cne "stable-v$($info.version)-b$($info.buildNumber)" -or
             $info.project -cne 'PiPlay' -or $info.channel -cne 'Stable' -or
+            $info.configuration -cne 'Release' -or
             $info.releaseEvidence -isnot [bool] -or !$info.releaseEvidence -or
             $info.sourceDirty -isnot [bool] -or $info.sourceDirty -or
             $info.sourceCommit -notmatch '^[a-f0-9]{40}$' -or ($Commit -and $Commit -ne $info.sourceCommit)) {

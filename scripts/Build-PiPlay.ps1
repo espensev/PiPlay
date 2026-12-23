@@ -76,7 +76,10 @@ $PublishExtras = @(
     "docs\PiPlay_Product_Engineering_Spec.md",
     "docs\DECISIONS.md",
     "docs\Theme_Preset_Differences.md",
-    "docs\AGENTS.md"
+    "docs\AGENTS.md",
+    "scripts\Install-PiPlay.ps1",
+    "scripts\PublishLock.ps1",
+    "scripts\StableArchive.ps1"
 )
 
 $script:Utf8NoBom = [System.Text.UTF8Encoding]::new($false)

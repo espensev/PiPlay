@@ -5,6 +5,7 @@ Run release and archive checks against a simulated API and synthetic files only.
 #>
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Publish-Release.ps1')
+. (Join-Path $PSScriptRoot 'Install-PiPlay.ps1')
 
 function Assert-Condition($Value, $Message) { if (!$Value) { throw $Message } }
 function Assert-Rejected([scriptblock]$Action, [string]$Pattern) {
@@ -14,18 +15,19 @@ function Assert-Rejected([scriptblock]$Action, [string]$Pattern) {
     }
     throw "Expected rejection matching '$Pattern'."
 }
-function New-Fixture([string]$Extra = '', [switch]$Broken, [switch]$Dirty, [int]$Build = 1) {
+function New-Fixture([string]$Extra = '', [switch]$Broken, [switch]$Dirty, [switch]$Diagnostic, [int]$Build = 1) {
     $buffer = [IO.MemoryStream]::new()
     $archive = [IO.Compression.ZipArchive]::new($buffer, 'Create', $true)
     $exe = [Text.Encoding]::UTF8.GetBytes("fixture-$Build")
     $sha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($exe))
     $meta = @{
-        project = 'PiPlay'; channel = 'Stable'; version = '1.0.0'; buildNumber = $Build
+        project = 'PiPlay'; channel = 'Stable'; configuration = 'Release'; version = '1.0.0'; buildNumber = $Build
         sourceCommit = $commitId; sourceDirty = [bool]$Dirty; releaseEvidence = $true; artifactCount = 1
         publishLabel = 'fixture'; archive = $assetName
         artifactHashes = @(@{ path = 'PiPlay.exe'; size = $exe.Length; sha256 = $sha })
     }
     if ($Broken) { $exe[0] = 0 }
+    if ($Diagnostic) { $meta.releaseEvidence = $false }
     $files = @{ 'PiPlay.exe' = $exe; 'build-info.json' = [Text.Encoding]::UTF8.GetBytes(($meta | ConvertTo-Json -Depth 5)) }
     if ($Extra) { $files[$Extra] = $exe }
     foreach ($f in $files.Keys) {
@@ -77,6 +79,7 @@ foreach ($extra in '../outside', 'dir/../../bad', 'C:/outside', 'foo:bar', 'PiPl
 Assert-Rejected { Read-StableArchive (New-Fixture -Extra 'unlisted.dll') $tagName } 'Unlisted'
 Assert-Rejected { Read-StableArchive (New-Fixture -Broken) $tagName } 'hash mismatch'
 Assert-Rejected { Read-StableArchive (New-Fixture -Dirty) $tagName } 'clean Stable'
+Assert-Rejected { Read-StableArchive (New-Fixture -Diagnostic) $tagName } 'clean Stable'
 Assert-Rejected { Read-StableArchive $fixture 'stable-v1.0.0-b2' } 'clean Stable'
 Assert-Rejected { Read-StableArchive $fixture $tagName -Digest 'sha256:bad' } 'digest mismatch'
 Assert-Rejected { Read-StableArchive $fixture $tagName -Commit ('b' * 40) } 'clean Stable'
@@ -98,6 +101,9 @@ Assert-Rejected { Get-StableAsset $record } 'exactly one'
 $record.assets = $oneAsset + $oneAsset
 Assert-Rejected { Get-StableAsset $record } 'exactly one'
 $record.assets = $oneAsset
+$record.prerelease = $true
+Assert-Rejected { Get-StableAsset $record } 'published Stable'
+$record.prerelease = $false
 $record.assets[0].digest = 'sha256:other'
 Assert-Rejected { Send-Fixture } 'Conflicting'
 $record.assets[0].digest = $good.Digest
@@ -105,3 +111,63 @@ $remoteCommit = 'b' * 40
 Assert-Rejected { Send-Fixture } 'Remote tag'
 Assert-Condition ($uploads -eq 2) 'Conflict uploaded new bytes.'
 Write-Output 'PASS archive integrity, unsafe paths, release identity, interrupted upload, retry, no-op and conflicts.'
+
+# Never enumerate or stop real processes in the fixture run.
+function Stop-PiPlayTarget([string]$Root) { $script:stops++ }
+$stops = 0
+$sandbox = [IO.Directory]::CreateTempSubdirectory('PiPlay-release-').FullName
+try {
+    $target = Join-Path $sandbox 'Stable'
+    $app = Join-Path $target 'PiPlay.exe'
+    $data = Join-Path $target 'PiPlayData'
+    $settings = Join-Path $data 'settings.json'
+    $null = Invoke-PiPlayInstall $target Check
+    $null = Invoke-PiPlayInstall $target Apply -WhatIf
+    Assert-Condition (!(Test-Path $target) -and !$stops) 'Preview wrote an installation.'
+    $null = Invoke-PiPlayInstall $target Apply
+    Assert-Condition ([IO.File]::ReadAllText($app) -eq 'fixture-1') 'First install failed.'
+    [void][IO.Directory]::CreateDirectory($data)
+    [IO.File]::WriteAllText($settings, 'keep')
+    $savedRecord = $record
+    $record = $null
+    Assert-Rejected { Invoke-PiPlayInstall $target Apply } '404'
+    $record = $savedRecord
+    $record.assets[0].digest = 'sha256:bad'
+    Assert-Rejected { Invoke-PiPlayInstall $target Apply } 'digest mismatch'
+    $fixture = New-Fixture -Broken
+    $record.assets[0].size = $fixture.Length
+    $record.assets[0].digest = $null
+    Assert-Rejected { Invoke-PiPlayInstall $target Apply } 'hash mismatch'
+    Assert-Condition ($stops -eq 1 -and [IO.File]::ReadAllText($app) -eq 'fixture-1') 'Failed check touched installation.'
+    $fixture = New-Fixture -Build 2
+    $record.assets[0].size = $fixture.Length
+    $record.tag_name = 'stable-v1.0.0-b2'
+    $null = Invoke-PiPlayInstall $target Apply
+    Assert-Condition ([IO.File]::ReadAllText($app) -eq 'fixture-2') 'Update failed.'
+    $before = $stops
+    $null = Invoke-PiPlayInstall $target Apply
+    Assert-Condition ($stops -eq $before) 'A matching installation stopped the player.'
+    Assert-Condition ([IO.File]::ReadAllText($settings) -eq 'keep') 'Data lost during update.'
+    $saved = [IO.File]::ReadAllBytes("$target.piplay-before/PiPlay.exe")
+    [IO.File]::WriteAllText("$target.piplay-before/PiPlay.exe", 'damaged')
+    Assert-Rejected { Invoke-PiPlayInstall $target Rollback } 'failed verification'
+    Assert-Condition ($stops -eq $before) 'A damaged backup stopped the player.'
+    [IO.File]::WriteAllBytes("$target.piplay-before/PiPlay.exe", $saved)
+    Invoke-PiPlayInstall $target Rollback
+    Assert-Condition ([IO.File]::ReadAllText($app) -eq 'fixture-1') 'Rollback failed.'
+    [IO.Directory]::Move("$target.piplay-before", "$target.piplay-next")
+    [IO.Directory]::Move($target, "$target.piplay-before")
+    [IO.Directory]::Move("$target.piplay-before/PiPlayData", "$target.piplay-next/PiPlayData")
+    Invoke-PiPlayInstall $target Recover
+    Assert-Condition ([IO.File]::ReadAllText($settings) -eq 'keep' -and [IO.File]::ReadAllText($app) -eq 'fixture-1') 'Recovery failed.'
+    [IO.Directory]::Move($target, "$target.piplay-next")
+    Invoke-PiPlayInstall $target Recover
+    Assert-Condition ([IO.File]::ReadAllText($settings) -eq 'keep' -and [IO.File]::ReadAllText($app) -eq 'fixture-1') 'First install recovery failed.'
+    Write-Output 'PASS check-only, preview, empty install, missing release, corrupt asset, update, data, rollback and interrupted swap.'
+}
+finally {
+    $resolved = (Resolve-Path -LiteralPath $sandbox).Path
+    if ([IO.Path]::GetDirectoryName($resolved) -ne [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath()) -or
+        [IO.Path]::GetFileName($resolved) -notlike 'PiPlay-release-*') { throw 'Unexpected fixture location.' }
+    Remove-Item -LiteralPath $resolved -Recurse -Force
+}

@@ -20,6 +20,15 @@ Download the Windows x64 Stable ZIP from the [latest release](https://github.com
 - Extract the ZIP into its own folder and run `PiPlay.exe`.
 - To update, close PiPlay and replace the application files. Keep `PiPlayData` for settings, profiles and YouTube sign-in. See the [changelog](docs/CHANGELOG.md).
 
+### Git-free maintenance
+
+On PowerShell 7.4 or later, run the bundled `scripts/Install-PiPlay.ps1` from outside the installation folder. Public release downloads need no credentials. For private access set `GH_TOKEN` with read access to repository contents. Older ZIPs without these scripts need a trusted copy of the three files `Install-PiPlay.ps1`, `StableArchive.ps1` and `PublishLock.ps1` together.
+
+- With no arguments or `-CheckOnly`, download and verify the latest published Stable ZIP without changing files. Use `-Apply -WhatIf` to preview the target.
+- For first install, run `./scripts/Install-PiPlay.ps1 -InstallRoot $env:PIPLAY_STABLE_ROOT -Apply` from an extracted bundle after setting the target to a dedicated absolute directory. The default is the containing installed copy, then `PIPLAY_STABLE_ROOT`, then the local application data folder under `PiPlay-Stable`.
+- Use `-Apply` to update. Close PiPlay first to save your session. Only the target executable is stopped. The updater keeps the previous copy beside the target under `.piplay-before` and carries `PiPlayData` forward. Older backups gain a unique suffix.
+- Use `-Rollback` to swap back. After an interrupted swap, use `-Recover` with the same explicit target from a separate copy of the scripts. Both operations work offline. A failed download leaves the installation untouched.
+
 ## Command line
 
 `PiPlay.exe <YouTube link>` opens the link in the running instance if present. For executable help in PowerShell, run
