@@ -226,7 +226,8 @@
         </Border>
 
         <!-- Reserve the outer resize band; otherwise Close consumes the entire top-right corner. -->
-        <StackPanel x:Name="ChromeButtons" Grid.Column="1" Orientation="Horizontal" Margin="0,0,12,0">
+        <StackPanel x:Name="ChromeButtons" Grid.Column="1" Orientation="Horizontal" Margin="0,0,12,0"
+                    WindowChrome.IsHitTestVisibleInChrome="True">
           <Button x:Name="SaveProfileButton" Style="{StaticResource StripButton}" Click="SaveProfileButton_Click"
                   ToolTip="Save as profile" AutomationProperties.Name="Save as profile"
                   Content="{x:Static theme:AppIcons.Star}" />

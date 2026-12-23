@@ -589,6 +589,36 @@ public class WpfRuntimeTests : IDisposable
         });
 
     [Fact]
+    public void Popout_controls_keep_their_upper_edge_in_the_resize_band() => StaTestThread.Invoke(() =>
+    {
+        var w = NewPlayer();
+        w.WindowStartupLocation = WindowStartupLocation.Manual;
+        w.Left = w.Top = -10000;
+        w.ShowActivated = w.ShowInTaskbar = false;
+        w.Opacity = 0;
+        w.StartBrowserForTests = () => Task.Delay(Timeout.Infinite);
+        try
+        {
+            var hwnd = new WindowInteropHelper(w).EnsureHandle();
+            w.Show();
+            w.UpdateLayout();
+            var corner = w.PointToScreen(new Point(w.ActualWidth - 4, 6));
+            Assert.Equal(BorderlessResizeHitTestPolicy.HTTOPRIGHT, SendMessage(hwnd, WM_NCHITTEST,
+                IntPtr.Zero, MakeLParam((int)corner.X, (int)corner.Y)).ToInt32());
+            foreach (var button in new ButtonBase[] { w.CloseButton, w.ExpandButton, w.PinToggle, w.FadeToggle,
+                         w.PresentationToggle, w.SettingsButton, w.SaveProfileButton })
+            {
+                Assert.True(button.IsVisible && button.IsEnabled);
+                var screen = button.PointToScreen(new Point(button.ActualWidth / 2, 2));
+                Assert.InRange(w.PointFromScreen(screen).Y, 0, BorderlessResizeHitTestPolicy.ResizeBorderDip);
+                var hit = SendMessage(hwnd, WM_NCHITTEST, IntPtr.Zero, MakeLParam((int)screen.X, (int)screen.Y));
+                Assert.True(hit.ToInt32() == 1, $"{button.Name} got hit code {hit}, expected HTCLIENT");
+            }
+        }
+        finally { w.Close(); }
+    });
+
+    [Fact]
     public void PlayerWindow_installs_the_full_monitor_expand_on_its_hwnd() => StaTestThread.Invoke(() =>
     {
         var w = NewPlayer();
