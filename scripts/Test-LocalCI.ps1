@@ -4,7 +4,7 @@
   Runs PiPlay's deterministic CI gate from one local command.
 
 .DESCRIPTION
-  Owns the command sequence shared by local development and commit CI:
+  Owns the command sequence shared by local development, commit CI and GitHub Actions:
   SDK diagnostics, solution restore, the Debug test suite, and the non-mutating
   Release build gate. Test data is redirected to a unique temporary root and
   cleaned even when a command fails.

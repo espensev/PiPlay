@@ -594,40 +594,75 @@ public class ReleaseScriptPolicyTests
     }
 
     [Fact]
-    public void Ci_does_not_register_github_workflows()
+    public void Ci_keeps_pull_requests_hosted_and_trusted_events_variable_routed()
     {
-        var directory = Path.Combine(RepoRoot, ".github", "workflows");
-        if (Directory.Exists(directory))
-            Assert.DoesNotContain(Directory.EnumerateFiles(directory), file =>
-                Path.GetExtension(file).ToLowerInvariant() is ".yml" or ".yaml");
+        var workflow = Script(".github/workflows/ci.yml");
+        var normalized = workflow.Replace("\r\n", "\n");
+
+        Assert.Contains("name: Build and test (Windows)", workflow);
+        Assert.Contains("case(github.event_name == 'pull_request', 'windows-latest'", workflow);
+        Assert.Contains("vars.PIPLAY_WINDOWS_RUNNER || 'windows-latest'", workflow);
+        Assert.Contains("push:\n    branches:\n      - main\n  workflow_dispatch:", normalized);
+        Assert.DoesNotContain("\n    tags:", normalized);
+        Assert.Contains("run: .\\scripts\\Test-LocalCI.ps1", workflow);
+        Assert.Contains("persist-credentials: false", workflow);
+        Assert.DoesNotContain("run: dotnet restore", workflow);
+        Assert.DoesNotContain("run: dotnet test", workflow);
+
+        var usesLines = normalized.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Trim())
+            .Where(line => line.StartsWith("uses: ", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(3, usesLines.Length);
+        Assert.All(usesLines, line => Assert.Matches(
+            new Regex(@"^uses: [^@\s]+@[0-9a-f]{40}(?:\s+#\s+.+)?$", RegexOptions.CultureInvariant),
+            line));
     }
 
     [Theory]
     [InlineData("bad-hash", false, false)]
     [InlineData("wrong-commit", false, false)]
     [InlineData("silent", true, false)]
+    [InlineData("not-last", true, false)]
     [InlineData("failed", true, false)]
+    [InlineData("no-tests", true, false)]
+    [InlineData("hidden-failure", true, false)]
+    [InlineData("skipped-test", true, false)]
+    [InlineData("skipped-project", true, false)]
     [InlineData("passed", true, true)]
     public async Task Commit_ci_verifies_source_before_running_and_requires_gate_success(
         string scenario, bool shouldRun, bool shouldPass)
     {
+        static string Summary(string outcome, int failed, int passed, int skipped) =>
+            $"Write-Host '{outcome}!  - Failed: {failed,5}, Passed: {passed,5}, Skipped: {skipped,5}, Total: {failed + passed + skipped,5}, Duration: 1 s - Fixture.dll (net10.0)'";
+
         var root = Directory.CreateTempSubdirectory("PiPlayCommitCI-");
         try
         {
             var commit = new string('a', 40);
+            var main = new string('c', 40);
             var package = Path.Combine(root.FullName, "source.zip");
             using (var zip = System.IO.Compression.ZipFile.Open(package, System.IO.Compression.ZipArchiveMode.Create))
             {
                 zip.Comment = scenario == "wrong-commit" ? new string('b', 40) : commit;
                 using var writer = new StreamWriter(zip.CreateEntry("scripts/Test-LocalCI.ps1").Open());
                 writer.WriteLine("Write-Host 'gate ran'");
+                writer.WriteLine(scenario switch
+                {
+                    "no-tests" => "",
+                    "hidden-failure" => Summary("Failed", 1, 2, 0),
+                    "skipped-test" => Summary("Passed", 0, 2, 1),
+                    "skipped-project" => Summary("Passed", 0, 3, 0) + "\n" + Summary("Skipped", 0, 0, 2),
+                    _ => Summary("Passed", 0, 3, 0),
+                });
                 if (scenario != "silent") writer.WriteLine("Write-Host 'LOCAL CI: PASS'");
+                if (scenario == "not-last") writer.WriteLine("Write-Host 'more output'");
                 if (scenario == "failed") writer.WriteLine("exit 7");
             }
             var digest = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(package)));
             var (code, output, error) = await RunPwshScriptAsync(
                 Path.Combine(RepoRoot, "scripts", "Invoke-CommitCI.ps1"),
-                "-Run", "-Commit", commit, "-Archive", package,
+                "-Run", "-Commit", commit, "-Base", main, "-Archive", package,
                 "-Sha256", scenario == "bad-hash" ? new string('0', 64) : digest,
                 "-ResultsRoot", root.FullName);
 
@@ -637,13 +672,73 @@ public class ReleaseScriptPolicyTests
             Assert.False(Directory.Exists(Path.Combine(run.FullName, "source")));
             using var result = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(run.FullName, "result.json")));
             Assert.Equal(commit, result.RootElement.GetProperty("commit").GetString());
+            Assert.Equal(main, result.RootElement.GetProperty("base").GetString());
             Assert.Equal(shouldPass, result.RootElement.GetProperty("passed").GetBoolean());
             if (scenario == "failed") Assert.Equal(7, result.RootElement.GetProperty("exitCode").GetInt32());
+            if (shouldPass) Assert.Equal(3, result.RootElement.GetProperty("tests").GetProperty("passed").GetInt32());
         }
         finally
         {
             root.Delete(recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task Commit_ci_exports_only_a_commit_that_contains_the_given_main()
+    {
+        var root = Directory.CreateTempSubdirectory("PiPlayCommitCI-");
+        try
+        {
+            var repo = root.CreateSubdirectory("repo").FullName;
+            var script = Path.Combine(root.CreateSubdirectory("repo/scripts").FullName, "Invoke-CommitCI.ps1");
+            File.Copy(Path.Combine(RepoRoot, "scripts", "Invoke-CommitCI.ps1"), script);
+            RunGit(repo, "init", "--quiet", "--template=");
+            var tree = RunGit(repo, "write-tree");
+            var oldMain = RunGit(repo, "commit-tree", tree, "-m", "old main");
+            var main = RunGit(repo, "commit-tree", tree, "-p", oldMain, "-m", "current main");
+            var current = RunGit(repo, "commit-tree", tree, "-p", main, "-m", "contains main");
+            var stale = RunGit(repo, "commit-tree", tree, "-p", oldMain, "-m", "lacks main");
+
+            async Task<(int Code, string Error, string[] Archives)> ExportAsync(string commit, params string[] with)
+            {
+                var results = Path.Combine(root.FullName, Guid.NewGuid().ToString("N"));
+                var (code, _, error) = await RunPwshScriptAsync(
+                    script, ["-Export", "-Commit", commit, "-ResultsRoot", results, .. with]);
+                return (code, error, Directory.Exists(results)
+                    ? Directory.GetFiles(results, "*.zip", SearchOption.AllDirectories) : []);
+            }
+
+            var good = await ExportAsync(current, "-Base", main);
+            Assert.True(good.Code == 0, good.Error);
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(Assert.Single(good.Archives)))
+                Assert.Equal(current, zip.Comment);
+
+            foreach (var refused in new[] { await ExportAsync(stale, "-Base", main), await ExportAsync(current) })
+            {
+                Assert.NotEqual(0, refused.Code);
+                Assert.Contains("main", refused.Error, StringComparison.Ordinal);
+                Assert.Empty(refused.Archives);
+            }
+        }
+        finally
+        {
+            // Git writes its objects read-only, and Windows does not delete those.
+            foreach (var file in root.EnumerateFiles("*", SearchOption.AllDirectories)) file.Attributes = FileAttributes.Normal;
+            root.Delete(recursive: true);
+        }
+    }
+
+    private static string RunGit(string repo, params string[] arguments)
+    {
+        var startInfo = new ProcessStartInfo("git") { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
+        string[] identity = ["-C", repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"];
+        foreach (var argument in identity.Concat(arguments))
+            startInfo.ArgumentList.Add(argument);
+        using var process = Process.Start(startInfo)!;
+        var output = process.StandardOutput.ReadToEnd().Trim();
+        process.WaitForExit();
+        Assert.True(process.ExitCode == 0, $"git {string.Join(' ', arguments)} exited with code {process.ExitCode}.");
+        return output;
     }
 
     [Theory]

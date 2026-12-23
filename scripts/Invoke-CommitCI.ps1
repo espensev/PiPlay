@@ -6,11 +6,17 @@
   With no arguments, show the local HEAD without building. Use the full reviewed
   commit ID to run the gate in a new folder or export a Git ZIP for another PC.
   On that PC use a trusted copy of this script and the digest from the exporter.
-  These checks identify the source. They do not sandbox untrusted code.
+  These checks identify the source. They do not sandbox untrusted code. The gate
+  runs as your account and can use its GitHub login.
+  The result is local evidence. It does not satisfy a required check on GitHub.
 .PARAMETER Commit
   Full Git commit ID. Required for -Run and -Export.
+.PARAMETER Base
+  Full commit ID of main at this moment. Required for -Run and -Export. The commit
+  must contain it, or the merge would be something nobody tested. A run from
+  -Archive only records it, because the export has checked it.
 .PARAMETER Export
-  Write the source archive and return its path, commit and SHA-256.
+  Write the source archive and return its path, commit, base and SHA-256.
 .PARAMETER Run
   Execute the local gate and save the log and result under the results root.
 .PARAMETER Archive
@@ -22,14 +28,15 @@
 .EXAMPLE
   .\scripts\Invoke-CommitCI.ps1
 .EXAMPLE
-  .\scripts\Invoke-CommitCI.ps1 -Commit $reviewedCommit -Run
+  .\scripts\Invoke-CommitCI.ps1 -Commit $reviewedCommit -Base $currentMain -Run
 .EXAMPLE
-  $package = .\scripts\Invoke-CommitCI.ps1 -Commit $reviewedCommit -Export
-  .\scripts\Invoke-CommitCI.ps1 -Commit $package.commit -Run -Archive $package.archive -Sha256 $package.sha256
+  $package = .\scripts\Invoke-CommitCI.ps1 -Commit $reviewedCommit -Base $currentMain -Export
+  .\scripts\Invoke-CommitCI.ps1 -Commit $package.commit -Base $package.base -Run -Archive $package.archive -Sha256 $package.sha256
 #>
 [CmdletBinding()]
 param(
     [ValidatePattern('^[0-9a-fA-F]{40}$')][string]$Commit,
+    [ValidatePattern('^[0-9a-fA-F]{40}$')][string]$Base,
     [switch]$Export,
     [switch]$Run,
     [string]$Archive,
@@ -57,6 +64,12 @@ if (!$Archive) {
     }
 }
 if (!$Commit) { throw 'Pass -Commit with the full reviewed SHA. Run without arguments to preview HEAD.' }
+if (!$Base) { throw 'Pass -Base with the full SHA of main at this moment.' }
+$Base = $Base.ToLowerInvariant()
+if (!$Archive) {
+    git --no-replace-objects -C $repo merge-base --is-ancestor $Base $Commit
+    if ($LASTEXITCODE -ne 0) { throw "Commit $Commit does not contain main $Base. Merge main into the branch first." }
+}
 if (!$ResultsRoot) {
     if (!$env:MACHINE_WORKLOAD_ROOT -or !(Test-Path -LiteralPath $env:MACHINE_WORKLOAD_ROOT -PathType Container)) {
         throw 'MACHINE_WORKLOAD_ROOT is missing or invalid. Specify -ResultsRoot for a standalone run.'
@@ -72,7 +85,7 @@ if (!$Archive) {
     if ($LASTEXITCODE -ne 0) { throw "Git could not export $Commit." }
     $Sha256 = (Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash
     if ($Export) {
-        return [pscustomobject]@{ commit = $Commit; sha256 = $Sha256; archive = $Archive }
+        return [pscustomobject]@{ commit = $Commit; base = $Base; sha256 = $Sha256; archive = $Archive }
     }
 }
 
@@ -80,10 +93,12 @@ $source = Join-Path $folder 'source'
 $log = Join-Path $folder 'gate.log'
 $result = [ordered]@{
     commit = $Commit
+    base = $Base
     sha256 = $Sha256
     startedUtc = [datetime]::UtcNow
     passed = $false
     exitCode = $null
+    tests = [ordered]@{ passed = 0; failed = 0; skipped = 0 }
     stage = 'verify'
 }
 Write-Host "PiPlay CI results in $folder"
@@ -112,6 +127,16 @@ try {
         $result.exitCode = $LASTEXITCODE
         if ($result.exitCode -ne 0 -or (Get-Content -LiteralPath $log -Tail 1) -cne 'LOCAL CI: PASS') {
             throw "PiPlay gate did not pass. See $log."
+        }
+        # The final message alone would also pass a gate that tested nothing. Each test project adds one line.
+        foreach ($line in Select-String -LiteralPath $log -Pattern '^\w+!\s+- Failed:\s+(\d+), Passed:\s+(\d+), Skipped:\s+(\d+),') {
+            $failed, $passed, $skipped = $line.Matches[0].Groups[1..3].Value
+            $result.tests.failed += [int]$failed
+            $result.tests.passed += [int]$passed
+            $result.tests.skipped += [int]$skipped
+        }
+        if ($result.tests.passed -eq 0 -or $result.tests.failed -ne 0 -or $result.tests.skipped -ne 0) {
+            throw "PiPlay gate reports $($result.tests.passed) passed, $($result.tests.failed) failed and $($result.tests.skipped) skipped tests. See $log."
         }
         $result.stage = 'complete'
         $result.passed = $true
