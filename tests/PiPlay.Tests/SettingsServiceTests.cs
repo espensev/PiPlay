@@ -993,6 +993,58 @@ public class SettingsServiceTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void An_older_session_cannot_lose_or_resurrect_profiles_in_another_sessions_save(bool reset, bool edit)
+    {
+        if (reset) SaveProfile();
+        else Assert.True(new SettingsService(_path).Save(new AppSettings()));
+        var stale = new SettingsService(_path).Load();
+        var other = new SettingsService(_path) { WritePatience = TimeSpan.Zero };
+        var current = other.Load();
+        if (reset) current = other.Reset()!;
+        else
+        {
+            current.Profiles.Add(new Profile { Name = "New" });
+            Assert.True(other.SaveProfiles(current));
+        }
+
+        var latest = File.ReadAllBytes(_path);
+        using (new FileStream(_path, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            Assert.False(other.Save(current));
+            Assert.Equal(latest, File.ReadAllBytes(_path + ".tmp"));
+            var closing = new SettingsService(_path) { WritePatience = TimeSpan.Zero };
+            if (edit)
+            {
+                stale.Profiles.Add(new Profile { Name = "Rejected" });
+                Assert.False(closing.SaveProfiles(stale));
+            }
+            else Assert.False(closing.Save(stale));
+        }
+        var restarted = other.Load();
+        Assert.Equal(reset ? [] : ["New"], restarted.Profiles.Select(p => p.Name));
+        Assert.Equal(latest, File.ReadAllBytes(_path));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_session_that_started_empty_cannot_replace_an_interrupted_first_save(bool edit)
+    {
+        var service = new SettingsService(_path);
+        var stale = service.Load();
+        var original = SaveProfile();
+        File.Move(_path, _path + ".tmp");
+        if (edit) stale.Profiles.Add(new Profile { Name = "Rejected" });
+        Assert.False(edit ? service.SaveProfiles(stale) : service.Save(stale));
+        Assert.Equal("Saved", OnlyProfile());
+        Assert.Equal(original, File.ReadAllBytes(_path));
+    }
+
+    [Theory]
     [InlineData("{")]
     [InlineData("{}")]
     public void Restart_ignores_even_a_complete_save_that_never_replaced_the_recovery_copy(string pending)

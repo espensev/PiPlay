@@ -111,13 +111,21 @@ public sealed class SettingsService
                     return New();
                 }
 
-                try { return Parse(json); }
+                AppSettings loaded;
+                try { loaded = Parse(json); }
                 catch (Exception ex)
                 {
                     Log.Error("Settings are damaged.", ex);
                     if (moved || !Quarantine(json, Remaining())) return StandIn();
                     AfterQuarantine?.Invoke();
+                    continue;
                 }
+
+                // The live file won. A leftover copy here predates this session.
+                // An unreadable side file must never quarantine a healthy live file.
+                try { if (File.Exists(Unfinished)) loaded.KnownRecovery = File.ReadAllText(Unfinished); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                return loaded;
             }
         }
         catch (Exception ex)
@@ -329,6 +337,7 @@ public sealed class SettingsService
                     return KeepNewFile(settings, staged && !transactional);
                 if (!staged)
                 {
+                    if (!MayStage(settings, transactional)) return false;
                     Stage(settings, json, transactional);
                     staged = true;
                 }
@@ -345,8 +354,23 @@ public sealed class SettingsService
             catch (Exception ex) { Log.Error("Settings recovery deferred.", ex); }
         }
         _writeFailed = false;
-        if (written) (settings.OnDisk, settings.HadNoFile, ExternalVersion) = (json, false, null);
+        if (written) (settings.OnDisk, settings.HadNoFile, settings.KnownRecovery, ExternalVersion) = (json, false, null, null);
         return written;
+    }
+
+    // The lock serializes writers, but a session may predate somebody else's
+    // entire save. If their only copy is now .tmp, leave it for restart.
+    private bool MayStage(AppSettings settings, bool transactional)
+    {
+        if (transactional && settings is { OnDisk: null, HadNoFile: false }) return true;  // Reset
+        if (!File.Exists(Unfinished)) return true;
+        var copy = File.ReadAllText(Unfinished);
+        if (copy == settings.KnownRecovery || copy == settings.OnDisk || !CanStartWith(copy)) return true;
+        // A readable, unchanged live file still authorizes an ordinary update.
+        // A locked file throws here and the save retries under the same lock.
+        if (settings.OnDisk is not null && Read(TimeSpan.Zero) == settings.OnDisk) return true;
+        ExternalVersion = Fingerprint(copy);
+        return false;
     }
 
     private void Stage(AppSettings settings, string json, bool transactional)
@@ -362,6 +386,7 @@ public sealed class SettingsService
         {
             WriteFlushed(Pending, recovery);
             File.Move(Pending, Unfinished, overwrite: true);
+            settings.KnownRecovery = recovery;
         }
         if (transactional) WriteFlushed(Pending, json);
     }
