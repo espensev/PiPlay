@@ -230,6 +230,8 @@ public partial class PlayerWindow : Window
         _idleTimer = new DispatcherTimer();
         _idleTimer.Tick += IdleTimer_Tick;
         ApplyAppearance(accentColor, fadeDelayMs, stripAutoHide);
+        // UI Automation can focus a faded button without a key press or a pointer move.
+        ChromeStrip.GotKeyboardFocus += (_, _) => OnUserActivity();
         MouseMove += (_, _) => OnUserActivity();
         MouseEnter += (_, _) => OnUserActivity();
         MouseLeave += (_, _) => SchedulePointerLeaveHide();

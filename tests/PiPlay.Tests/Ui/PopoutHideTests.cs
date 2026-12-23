@@ -139,6 +139,25 @@ public class PopoutHideTests
     }, autoHide: true);
 
     [Fact]
+    public void Screen_reader_focus_brings_back_a_faded_bar_without_a_mouse_or_key_press() => Run(p =>
+    {
+        LiveWindow.Show(p.Window);
+        var pin = p.Named<ToggleButton>("PinToggle");
+        p.Pass(1200);
+        p.Window.TriggerIdleTickForTests();
+        Assert.False(p.Window.IsIdleTimerRunningForTests);
+        p.Window.CompleteHideFadeForTests();
+        Assert.True(p.HasBar);   // the row remains while Hide the top bar is off
+        Assert.False(p.Window.IsChromeStripHitTestVisibleForTests);
+
+        UIElementAutomationPeer.CreatePeerForElement(pin).SetFocus();
+
+        Assert.True(pin.IsKeyboardFocused);
+        Assert.True(p.Window.IsChromeStripHitTestVisibleForTests);
+        Assert.True(p.Window.IsIdleTimerRunningForTests);
+    }, autoHide: false);
+
+    [Fact]
     public void A_line_brings_the_bar_up_and_keeps_it_until_it_goes() => Run(p =>
     {
         _ = new WindowInteropHelper(p.Window).EnsureHandle();
