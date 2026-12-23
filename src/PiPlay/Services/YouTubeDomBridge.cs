@@ -47,7 +47,10 @@ public sealed record PlayerState(
     internal bool SpeedPicked { get; init; }
     internal bool PlayPicked { get; init; }
 
-    /// <summary>The number of this look in its document. A write rests on the last one.</summary>
+    /// <summary>A reload can start counting looks from one again during the same wait.</summary>
+    internal string? WaitDocument { get; init; }
+
+    /// <summary>The number of this look in its document. A retime rests on the last one.</summary>
     internal int Look { get; init; }
 
     /// <summary>Whether this look was the first one at its document. What an earlier one told does not
@@ -169,7 +172,7 @@ public static class YouTubeDomBridge
     /// for the time, the speed, the sound, or to play and pause. Numbers alone cannot tell that from
     /// YouTube's own start. It only listens, and <see cref="BuildEndWaitScript"/> takes it out again.
     /// </summary>
-    internal static string BuildWaitingLookScript(string wait) => $$"""
+    internal static string BuildWaitingLookScript(string wait, string? documentToken = null) => $$"""
 (() => {
   const id = {{JsonSerializer.Serialize(wait)}}, isNew = !window.__piplayWait || window.__piplayWait.id !== id;
   if (isNew) {
@@ -181,7 +184,8 @@ public static class YouTubeDomBridge
     const others = 'button,a,.ytp-button,.ytp-chrome-top,.ytp-chrome-bottom,.caption-window,' + bar;
     const live = '.ytp-live-badge';
     let speedAt = -Infinity, menuIsHeld = false;
-    const mark = { id, looks: 0, time: false, speed: false, sound: false, play: false };
+    const mark = { id, documentToken: {{JsonSerializer.Serialize(documentToken ?? Guid.NewGuid().ToString("N"))}},
+      looks: 0, time: false, speed: false, sound: false, play: false };
     const adShowing = () => { const v = {{VideoSelector}}; if (!v) return false; {{AskForAd}} return adShowing; };
     const at = (event, places) => !!event.target && !!event.target.closest && !!event.target.closest(places);
     const press = event => {
@@ -240,7 +244,8 @@ public static class YouTubeDomBridge
   mark.unread = !state;
   mark.looks++;
   mark.seen = state && { place: state.place, rate: state.playbackRate, at: performance.now() };
-  return state && { ...state, timePicked: mark.time, speedPicked: mark.speed, playPicked: mark.play, newDocument, look: mark.looks };
+  return state && { ...state, timePicked: mark.time, speedPicked: mark.speed, playPicked: mark.play,
+    newDocument, waitDocument: mark.documentToken, look: mark.looks };
 })()
 """;
 
@@ -263,7 +268,7 @@ public static class YouTubeDomBridge
   {{AskPlayer}}
   if (!player) return refuse('no player');
   const mark = window.__piplayWait, seconds = {{seconds?.ToString(CultureInfo.InvariantCulture) ?? "null"}}, rate = {{(playbackRate is { } r ? Js(r) : "null")}}, pause = {{(pause ? "true" : "false")}};
-  if ({{LookExpired(wait, seen)}}) return refuse('the page has moved on');
+  if ({{PageChanged(wait, seen)}} || mark.looks !== {{seen.Look.ToString(CultureInfo.InvariantCulture)}}) return refuse('the page has moved on');
   if (seconds !== null && mark.time || rate !== null && mark.speed || pause && mark.play) return refuse('someone has picked another');
   if (adShowing) return refuse('an ad is showing');
   if (!started) return refuse('the video is still starting');
@@ -294,13 +299,15 @@ public static class YouTubeDomBridge
 })()
 """;
 
-    private static string LookExpired(string wait, PlayerState seen) => $$"""
-!mark || mark.id !== {{JsonSerializer.Serialize(wait)}} || mark.looks !== {{seen.Look.ToString(CultureInfo.InvariantCulture)}} || !mark.seen
+    // Sound and Play check the user's choices directly. A timer look can change the number between
+    // the two calls without changing the document or the video. Only retiming relies on that look's clock.
+    private static string PageChanged(string wait, PlayerState seen) => $$"""
+!mark || mark.id !== {{JsonSerializer.Serialize(wait)}} || mark.documentToken !== {{JsonSerializer.Serialize(seen.WaitDocument)}} || !mark.seen
     || location.href !== {{JsonSerializer.Serialize(seen.DocumentUrl)}} || !inPlayer || inPlayer !== {{JsonSerializer.Serialize(seen.InPlayer)}}
 """;
 
     private static string GuardReturn((string Wait, PlayerState Seen)? after) => after is { } look
-        ? $"{AskPlayer} if ({LookExpired(look.Wait, look.Seen)}) return false;"
+        ? $"{AskPlayer} if ({PageChanged(look.Wait, look.Seen)}) return false;"
         : "";
 
     private const string CanonicalUrlScript = @"
@@ -405,6 +412,7 @@ public static class YouTubeDomBridge
                 SpeedPicked = Says("speedPicked"),
                 PlayPicked = Says("playPicked"),
                 NewDocument = Says("newDocument"),
+                WaitDocument = root.TryGetProperty("waitDocument", out var token) ? token.GetString() : null,
                 Look = root.TryGetProperty("look", out var look) ? look.GetInt32() : 0,
             };
             bool Says(string what) => root.TryGetProperty(what, out var it) && it.GetBoolean();

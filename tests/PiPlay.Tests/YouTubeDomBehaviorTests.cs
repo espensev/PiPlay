@@ -40,7 +40,7 @@ public class YouTubeDomBehaviorTests
 
     private static readonly PlayerState Seen = new(12, false, 120, 1, false, 1)
     {
-        DocumentUrl = "https://www.youtube.com/watch?v=AAAAAAAAAAA", InPlayer = "AAAAAAAAAAA", Look = 1,
+        DocumentUrl = "https://www.youtube.com/watch?v=AAAAAAAAAAA", InPlayer = "AAAAAAAAAAA", WaitDocument = DocumentToken, Look = 1,
     };
 
     [Fact]
@@ -86,7 +86,7 @@ public class YouTubeDomBehaviorTests
             titleCases = TitleCases.Select(row => new[] { (string)((object[])row)[0], (string)((object[])row)[1] }),
             suppressScript = YouTubeDomBridge.SuppressPlaybackScript,
             readStateScript = YouTubeDomBridge.ReadStateScript,
-            waitingLookScript = YouTubeDomBridge.BuildWaitingLookScript("wait-1"),
+            waitingLookScript = YouTubeDomBridge.BuildWaitingLookScript("wait-1", DocumentToken),
             returnScripts = new
             {
                 retime = YouTubeDomBridge.BuildRetimeScript("wait-1", Seen, 95, 1.5),

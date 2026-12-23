@@ -274,6 +274,30 @@ public class ReturnedPickTests : IDisposable
         source.Expect(200, 1.5);
     });
 
+    [Theory]
+    [InlineData("0", false, "[0.4,false]")]
+    [InlineData("page.key('k')", true, "[0.4,false]")]
+    [InlineData("page.key('m')", false, "[0.7,true]")]
+    [InlineData("page.load(page.address, page.video, 200)", true, "[0.7,true]")]
+    public void A_timer_look_during_replay_keeps_play_and_sound_on_the_same_page(string meanwhile, bool paused, string sound) =>
+        StaTestThread.Invoke(() =>
+        {
+            var source = ThatLoadsB();
+            const string setup = "(page.media.paused = true, page.media.played.length = 0, page.media.volume = 0.7, page.media.muted = true)";
+            source.Page.Does(setup);
+            source.AfterLook = () =>
+            {
+                var wait = source.Page.Does("page.window.__piplayWait.id").Trim('"');
+                source.Page.Does($"({meanwhile}, {setup})");
+                source.Page.Run(YouTubeDomBridge.BuildWaitingLookScript(wait));
+            };
+
+            source.HasLoaded();
+
+            Assert.Equal(paused, source.Page.Paused);
+            Assert.Equal(sound, source.Page.Does("[page.media.volume, page.media.muted]"));
+        });
+
     [Fact]
     public void A_page_that_loads_itself_again_does_not_bring_back_what_a_pick_replaced() => StaTestThread.Invoke(() =>
     {
