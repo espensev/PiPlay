@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A jump or speed you pick while a video comes back stays put. A late page load no longer takes you back again. The sound returns even if PiPlay checks the page between restoring sound and starting playback.
+- Closing the Popout keeps a paused stream at the place you chose. Changing speed works even while the main window waits for the stream to catch up.
+- If Focused loses a button or cannot move the window, Standard comes back with a way to retry. The card in the main window shows which view is open.
+- A button pressed with Space releases when it loses focus. Settings keeps the last complete color while you type.
+
 - Saving a profile suggests a short name and lets you pick its color. With a Popout open, you choose whether to remember its window and pin.
 - You can point the active profile at the page you are on with "Update instead", keeping its color and settings.
 - Edit profile shows each Popout choice as buttons, names your default, and can delete the profile.

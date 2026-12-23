@@ -185,6 +185,21 @@ public class ReturnedPickTests : IDisposable
     });
 
     [Fact]
+    public void A_waiting_volume_and_play_do_not_move_to_another_video_as_the_page_loads() => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB();
+        StaTestThread.PumpFor(100);
+        source.AfterLook = () => source.PageIsNow($"{Watch}{A}",
+            $"(page.address = '{Watch}{A}', page.setVideo('{A}', 12), page.media.volume = 0.7, page.media.muted = true, page.media.paused = true, page.media.played.length = 0)");
+        source.HasLoaded();
+        StaTestThread.PumpFor(150);
+
+        Assert.Equal("[0.7,true]", source.Page.Does("[page.media.volume, page.media.muted]"));
+        Assert.True(source.Page.Paused);
+        source.Expect(12, 1);
+    });
+
+    [Fact]
     public void A_sound_picked_just_before_PiPlay_sets_it_stays() => StaTestThread.Invoke(() =>
     {
         var source = ThatLoadsB();
@@ -259,6 +274,30 @@ public class ReturnedPickTests : IDisposable
         source.Expect(200, 1.5);
     });
 
+    [Theory]
+    [InlineData("0", false, "[0.4,false]")]
+    [InlineData("page.key('k')", true, "[0.4,false]")]
+    [InlineData("page.key('m')", false, "[0.7,true]")]
+    [InlineData("page.load(page.address, page.video, 200)", true, "[0.7,true]")]
+    public void A_timer_look_during_replay_keeps_play_and_sound_on_the_same_page(string meanwhile, bool paused, string sound) =>
+        StaTestThread.Invoke(() =>
+        {
+            var source = ThatLoadsB();
+            const string setup = "(page.media.paused = true, page.media.played.length = 0, page.media.volume = 0.7, page.media.muted = true)";
+            source.Page.Does(setup);
+            source.AfterLook = () =>
+            {
+                var wait = source.Page.Does("page.window.__piplayWait.id").Trim('"');
+                source.Page.Does($"({meanwhile}, {setup})");
+                source.Page.Run(YouTubeDomBridge.BuildWaitingLookScript(wait));
+            };
+
+            source.HasLoaded();
+
+            Assert.Equal(paused, source.Page.Paused);
+            Assert.Equal(sound, source.Page.Does("[page.media.volume, page.media.muted]"));
+        });
+
     [Fact]
     public void A_page_that_loads_itself_again_does_not_bring_back_what_a_pick_replaced() => StaTestThread.Invoke(() =>
     {
@@ -288,6 +327,21 @@ public class ReturnedPickTests : IDisposable
         StaTestThread.PumpFor(100);
 
         source.Expect(0, 1.5);
+    });
+
+    [Theory]
+    [InlineData(1, 0, 1)]
+    [InlineData(3, 0, 3)]
+    [InlineData(6, 0, 6)]
+    [InlineData(6, 5, 0)]   // YouTube resumed elsewhere
+    public void A_video_already_playing_from_zero_is_not_started_over(int at, int began, int expected) => StaTestThread.Invoke(() =>
+    {
+        var source = ThatLoadsB(at: 0, startsAt: at);
+        source.Page.Does($"page.media.played = {{ length: 1, start: () => {began}, end: () => {at} }}");
+        source.HasLoaded();
+        StaTestThread.PumpFor(150);
+        source.Expect(expected, 1.5);
+        if (expected == at) Assert.Equal([$"{B} playbackRate=1.5"], source.Page.Writes);
     });
 
     [Theory]

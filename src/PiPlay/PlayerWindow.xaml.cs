@@ -516,6 +516,10 @@ public partial class PlayerWindow : Window
     private void GoToCurrentUrl()
     {
         _activeNavigationId = null;
+        // A reload or retarget can stall before WebView2 even raises NavigationStarting.
+        _waitingForPageSince = Clock();
+        _unfinishedSince = null;
+        UpdateWatch();
         Player.CoreWebView2?.Navigate(_currentUrl);
     }
 
@@ -576,12 +580,15 @@ public partial class PlayerWindow : Window
             return;
         }
 
-        if (_profilePlaylist is not null && Player.CoreWebView2 is { } core)
+        if (OnProfilePlaylist && Player.CoreWebView2 is { } core)
         {
             await StartRetargetedPlaylistAsync(() => core.Source,
                 () => YouTubeDomBridge.ReadFirstPlaylistItemUrlAsync(core));
         }
     }
+
+    // A redirect to sign-in gets its own view. Only the list itself waits for its first row.
+    private bool OnProfilePlaylist => _profilePlaylist is { } list && PopoutTargetResolver.MatchesAddress(list, _currentUrl);
 
     internal async Task StartRetargetedPlaylistAsync(Func<string?> source, Func<Task<string?>> readFirstItem)
     {
@@ -652,7 +659,7 @@ public partial class PlayerWindow : Window
         // The YouTube page DOM is the timestamp source. A failed navigation never starts it.
         if (!_syncTimer.IsEnabled) _syncTimer.Start();
         // A profile's playlist goes on to its first video, and the view is for that one.
-        if (_profilePlaylist is null) TryViewOnLoadedPage();
+        if (!OnProfilePlaylist) TryViewOnLoadedPage();
         return true;
     }
 
@@ -741,6 +748,7 @@ public partial class PlayerWindow : Window
     /// <summary>The page has loaded, so from here the Focused view has its time to open.</summary>
     private void TryViewOnLoadedPage()
     {
+        if (_profilePlaylist is not null && NamesVideo(_currentUrl)) _profilePlaylist = null;
         _viewPage = VideoOfWatchPage(_currentUrl);
         _view.PageLoaded(_viewPage is not null, Clock());
         ShowView();
@@ -750,6 +758,14 @@ public partial class PlayerWindow : Window
     /// <summary>YouTube goes from page to page without loading one. Another video is another try.</summary>
     private void FollowPageForView()
     {
+        // A choice in the list can end the wait for its first row, even after a slow load.
+        if (_profilePlaylist is not null && _view.IsPageLoading && _page == LoadedPage.There &&
+            _waitingForPageSince is null && _unfinishedSince is null && !OnProfilePlaylist)
+        {
+            TryViewOnLoadedPage();
+            return;
+        }
+
         var page = VideoOfWatchPage(_currentUrl);
         if (page == _viewPage) return;
         _viewPage = page;
@@ -928,7 +944,7 @@ public partial class PlayerWindow : Window
         if (_unfinishedSince is { } since && now - since >= SlowPageMs)
         {
             _unfinishedSince = null;
-            if (_profilePlaylist is null) TryViewOnLoadedPage();
+            if (!OnProfilePlaylist) TryViewOnLoadedPage();
         }
         _view.Settle(now);
         ShowView();
@@ -1338,7 +1354,10 @@ public partial class PlayerWindow : Window
     /// owns focus — keys pressed inside the WebView2 child stay in the browser.</summary>
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
-        _stripFocusFromMouse = false;
+        // Only keys that use the bar turn a click into keyboard interaction.
+        if (e.Key is Key.Tab or Key.Space or Key.Enter or Key.Left or Key.Right or Key.Up or Key.Down)
+            _stripFocusFromMouse = false;
+        Prompt.IgnoreHeld(e);
         if (!e.Handled && e.Key == Key.Escape && TryRestoreFromEscape()) e.Handled = true;
         base.OnPreviewKeyDown(e);
     }
@@ -1987,6 +2006,8 @@ public partial class PlayerWindow : Window
     /// </summary>
     private void HandKeyboardToVideo()
     {
+        // A screen reader can return to the bar later without sending a key.
+        _stripFocusFromMouse = false;
         if (ChromeStrip.IsKeyboardFocusWithin && !Player.Focus()) Keyboard.ClearFocus();
     }
 

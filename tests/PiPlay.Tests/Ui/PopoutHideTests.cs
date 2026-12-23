@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -92,6 +93,49 @@ public class PopoutHideTests
         p.Window.TriggerIdleTickForTests();
         p.Window.CompleteHideFadeForTests();
         Assert.False(p.HasBar);
+    }, autoHide: true);
+
+    private static ToggleButton ClickPin(StandInPopout p)
+    {
+        LiveWindow.Show(p.Window);
+        p.Window.OnUserActivityForTests();
+        var pin = p.Named<ToggleButton>("PinToggle");
+        pin.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = Mouse.PreviewMouseDownEvent });
+        Assert.Same(pin, Keyboard.Focus(pin));
+        pin.IsChecked = true;
+        return pin;
+    }
+
+    [Theory]
+    [InlineData(Key.K)]
+    [InlineData(Key.LeftCtrl)]
+    [InlineData(Key.VolumeUp)]
+    public void A_key_that_does_not_operate_the_bar_does_not_keep_it_after_a_click(Key key) => Run(p =>
+    {
+        ClickPin(p);
+        LiveWindow.Press(key);
+        p.Pass(1200);
+        p.Window.TriggerIdleTickForTests();
+        p.Window.CompleteHideFadeForTests();
+        Assert.False(p.HasBar);
+    }, autoHide: true);
+
+    [Fact]
+    public void A_screen_reader_can_focus_Pin_after_an_earlier_click_has_faded() => Run(p =>
+    {
+        var pin = ClickPin(p);
+        p.Pass(1200);
+        p.Window.TriggerIdleTickForTests();
+        p.Window.CompleteHideFadeForTests();
+        Assert.False(p.HasBar);
+
+        p.Window.OnUserActivityForTests();
+        UIElementAutomationPeer.CreatePeerForElement(pin).SetFocus();
+        Assert.True(pin.IsKeyboardFocused);
+        p.Pass(1200);
+        p.Window.TriggerIdleTickForTests();
+        p.Window.CompleteHideFadeForTests();
+        Assert.True(p.HasBar);
     }, autoHide: true);
 
     [Fact]

@@ -147,7 +147,7 @@ public class SourcePlaybackTests : IDisposable
 
         /// <summary>The Popout has played on, and closes.</summary>
         /// <param name="video">Another one than the main window has must be opened there first.</param>
-        public void BringBack(int? at, double rate = 1.5, bool paused = false, string video = A)
+        public void BringBack(int? at, double? rate = 1.5, bool paused = false, string video = A)
         {
             Popout!.ApplyReturnPlaybackState(new PlayerState(at, paused, 635, 0.4, Muted: false, rate)
             {
@@ -224,6 +224,22 @@ public class SourcePlaybackTests : IDisposable
         Assert.Equal("[0.4,false]", source.Page.Does("[page.media.volume, page.media.muted]"));
         source.Expect(200, 1.5);
         Assert.Equal("true", source.Page.Does("page.window.__piplayWait === undefined"));
+    });
+
+    [Fact]
+    public void A_waiting_volume_never_follows_a_different_video_opened_after_the_look() => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.PopOut();
+        source.Page.Does("page.hasVideo = false");
+        source.BringBack(at: 200);
+        source.Page.Does("page.hasVideo = true");
+        source.AfterLook = () => source.PageIsNow(Watch(B),
+            $"(page.address = '{Watch(B)}', page.setVideo('{B}', 12), page.media.volume = 0.7, page.media.muted = true)");
+        StaTestThread.PumpFor(150);
+
+        Assert.Equal("[0.7,true]", source.Page.Does("[page.media.volume, page.media.muted]"));
+        source.Expect(12, 1);
     });
 
     [Fact]
@@ -312,6 +328,61 @@ public class SourcePlaybackTests : IDisposable
         source.BringBack(at: 200);
 
         source.Expect(200, 1.5);
+    });
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("'unknown'")]
+    public void An_unknown_player_cannot_supply_a_launch_time_or_speed(string id) => StaTestThread.Invoke(() =>
+    {
+        var source = new Source(Watch(A) + "&t=9s");
+        source.Window.SourceAddressSinceForTests -= 11_000;
+        source.Page.Does($"(page.setVideo({id}, 12), page.values.playbackRate = 2)");
+        source.PopOut();
+        var opened = source.Popout!.CurrentUrlForTests;
+        source.Page.Does($"page.setVideo('{A}', 0)");
+        source.BringBack(at: 200, rate: null);
+        StaTestThread.PumpFor(150);
+        source.Expect(200, 1);
+        Assert.Equal(Watch(A) + "&t=9s", opened);
+    });
+
+    [Theory]
+    [InlineData("www")]
+    [InlineData("music")]
+    public void An_old_address_cannot_make_a_new_player_ID_an_alias(string host) => StaTestThread.Invoke(() =>
+    {
+        var source = new Source($"https://{host}.youtube.com/watch?v={A}");
+        source.Window.SourceAddressSinceForTests -= 11_000;
+        source.Page.Does($"page.setVideo('{B}', 12)");
+
+        source.PopOut();
+
+        Assert.Equal(Watch(A), source.Popout!.CurrentUrlForTests);
+    });
+
+    [Theory]
+    [InlineData("www", "page.setVideo('BBBBBBBBBBB', 12)")]
+    [InlineData("music", "page.setVideo('CCCCCCCCCCC', 12)")]
+    [InlineData("music", "page.load(page.address, 'BBBBBBBBBBB', 12)")]
+    [InlineData("music", "page.setVideo(null, 12)")]
+    [InlineData("music", "page.setVideo('unknown', 12)")]
+    public void An_old_address_never_authorizes_a_return_to_another_player(string host, string change) => StaTestThread.Invoke(() =>
+    {
+        var source = new Source($"https://{host}.youtube.com/watch?v={A}", inPlayer: B);
+        source.Window.SourceAddressSinceForTests -= 11_000;
+        source.PopOut();
+        source.Page.Does(change);
+        source.BringBack(at: 200, paused: true);
+        StaTestThread.PumpFor(100);
+
+        Assert.Empty(source.Page.Writes);
+        Assert.False(source.Page.Paused);
+
+        source.Page.Does($"page.setVideo('{A}', 0)");
+        StaTestThread.PumpFor(150);
+        source.Expect(200, 1.5);
+        Assert.True(source.Page.Paused);
     });
 
     [Fact]
@@ -663,7 +734,7 @@ public class SourcePlaybackTests : IDisposable
     {
         var source = new Source();
         var button = (Button)source.Window.FindName("PopOutButton");
-        source.SlowWith = script => script == YouTubeDomBridge.SuppressPlaybackScript;
+        source.SlowWith = script => script == YouTubeDomBridge.SilenceForPopoutScript;
 
         _ = source.Window.StartVideoPopoutForTests();
 
@@ -695,10 +766,11 @@ public class SourcePlaybackTests : IDisposable
         source.Page.Does("page.media.seekable.end = () => 150");
 
         source.BringBack(at: 200);
-        source.Page.Does("page.values.currentTime = 150");
         StaTestThread.PumpFor(150);
 
-        Assert.Equal(2, source.Page.Writes.Length);
+        source.Expect(150, 1.5);
+        Assert.Equal([$"{A} currentTime=150", $"{A} playbackRate=1.5"], source.Page.Writes);
+        Assert.Null(source.Notice);
     });
 
     // --- Live streams: every page counts from its own start, and only the player's clock is the same in all ---
@@ -720,6 +792,23 @@ public class SourcePlaybackTests : IDisposable
         source.Expect(46800 + 120, 1);
         Assert.Equal([$"{A} currentTime={46800 + 120}"], source.Page.Writes);
         Assert.False(source.Page.Paused);
+    });
+
+    [Theory]
+    [InlineData(999, 1001)]
+    [InlineData(1001, 1000)]
+    public void A_paused_return_near_the_previous_second_moves_a_live_stream(int at, int wanted) => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.Page.Does($"(page.goesLive({StreamToElement}, {at}), page.media.paused = true)");
+        source.PopOut();
+        source.BringBack(at: StreamToElement + wanted, rate: 1, paused: true);
+        StaTestThread.PumpFor(150);
+
+        source.Expect(wanted, 1);
+        Assert.Equal([$"{A} currentTime={wanted}"], source.Page.Writes);
+        Assert.True(source.Page.Paused);
+        Assert.Null(source.Notice);
     });
 
     [Theory]
@@ -756,6 +845,29 @@ public class SourcePlaybackTests : IDisposable
 
         source.Expect(46800 + 7200, 1);
         Assert.Equal([$"{A} seekTo={StreamToElement + 46800 + 7200}"], source.Page.Writes);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Speed_does_not_wait_for_a_live_stream_at_its_old_end(bool paused) => StaTestThread.Invoke(() =>
+    {
+        var source = new Source();
+        source.Page.Does($"page.goesLive({StreamToElement}, 46800)");
+        source.PopOut();
+        source.Page.Does("page.runsOn(46800)");
+
+        source.BringBack(at: StreamToElement + 54000, paused: paused);
+        source.Expect(46800, 1.5);
+        Assert.Equal(paused, source.Page.Paused);
+        Assert.Equal([$"{A} playbackRate=1.5"], source.Page.Writes);
+
+        if (!paused) source.Page.Does("page.learnsTheEnd()");
+        StaTestThread.PumpFor(150);
+        source.Expect(54000, 1.5);
+        Assert.Equal(paused, source.Page.Paused);
+        Assert.Null(source.Notice);
+        Assert.Equal("true", source.Page.Does("page.window.__piplayWait === undefined"));
     });
 
     [Theory]

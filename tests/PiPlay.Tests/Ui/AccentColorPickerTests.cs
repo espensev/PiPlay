@@ -105,6 +105,17 @@ public class AccentColorPickerTests
     });
 
     [Fact]
+    public void A_drag_that_does_not_belong_to_the_disc_leaves_the_color_alone() => StaTestThread.Invoke(() =>
+    {
+        var picker = new AccentColorPicker { SelectedColor = "#38D996" };
+        using var source = UiInput.Hidden(picker);
+        var disc = (HueDisc)picker.FindName("HueSatDisc");
+        Assert.True(disc.ActualWidth > 0);
+        picker.MoveOnDisc(MouseButtonState.Pressed, new Point(0, 0));
+        Assert.Equal("#38D996", picker.SelectedColor);
+    });
+
+    [Fact]
     public void AccentColorPicker_hue_wheel_releases_mouse_capture_on_mouse_up_and_unloaded() =>
         StaTestThread.Invoke(() =>
         {

@@ -150,7 +150,7 @@ public class KeyboardPlaceTests : IDisposable
         {
             Address = address,
             Answer = script =>
-                script == YouTubeDomBridge.SuppressPlaybackScript ? "true"
+                script == YouTubeDomBridge.SilenceForPopoutScript ? "true"
                 : script != YouTubeDomBridge.ReadStateScript ? "null"
                 : JsonSerializer.Serialize(new
                 {
@@ -218,11 +218,17 @@ public class KeyboardPlaceTests : IDisposable
     public void After_a_failed_pop_out_the_keyboard_is_where_it_was(string name) => StaTestThread.Invoke(() =>
     {
         var main = MainAt(Video);
-        main.ShowPopout = _ => throw new InvalidOperationException("No Popout.");
+        var triedToShow = false;
+        main.ShowPopout = _ =>
+        {
+            triedToShow = true;
+            throw new InvalidOperationException("No Popout.");
+        };
         var control = Focus<UIElement>(main, name);
 
         LiveWindow.During(() => _ = main.StartVideoPopoutForTests(), message => LiveWindow.Press(Key.Enter));
 
+        Assert.True(triedToShow);
         Assert.True(control.IsEnabled);
         Assert.Same(control, Keyboard.FocusedElement);
     });
@@ -290,6 +296,137 @@ public class KeyboardPlaceTests : IDisposable
         main.HostPlayerForTests(popout);
         return (main, popout);
     }
+
+    [Fact]
+    public void Resizing_while_the_profile_panel_is_open_returns_focus_to_Profiles() => StaTestThread.Invoke(() =>
+    {
+        var main = MainAt(Video, new Profile { Name = "Saved", Url = Video });
+        var button = Focus<Button>(main, "ProfilesButton");
+        LiveWindow.CloakPopup((UIElement)main.FindName("ProfilePanel"));
+        LiveWindow.Press(Key.F4);
+        Assert.IsType<ListBoxItem>(Keyboard.FocusedElement);
+
+        main.Width -= 40;
+        LiveWindow.Settle();
+        Assert.Same(button, Keyboard.FocusedElement);
+    });
+
+    [Theory]
+    [InlineData("appearance", "ResetPresetDefaultsButton", "PrivacyTabButton")]
+    [InlineData("stage", "StripAutoHideToggle", "FocusedViewCard")]
+    public void A_screen_reader_choice_that_removes_the_focused_control_takes_focus(
+        string tab, string before, string choice) => StaTestThread.Invoke(() =>
+    {
+        var settings = LiveWindow.Show(new SettingsWindow(isBrowserReady: true));
+        settings.SelectSettingsTab(tab);
+        LiveWindow.Settle();
+        Focus<UIElement>(settings, before);
+        var target = (UIElement)settings.FindName(choice);
+
+        var peer = UIElementAutomationPeer.CreatePeerForElement(target);
+        ((ISelectionItemProvider)peer.GetPattern(PatternInterface.SelectionItem)).Select();
+        LiveWindow.Settle();
+        Assert.Same(target, Keyboard.FocusedElement);
+    });
+
+    [Fact]
+    public void When_Clear_becomes_unavailable_focus_moves_to_Reset() => StaTestThread.Invoke(() =>
+    {
+        var settings = LiveWindow.Show(new SettingsWindow(isBrowserReady: true));
+        settings.SelectSettingsTab("privacy");
+        LiveWindow.Settle();
+        Focus<Button>(settings, "ClearBrowserDataButton");
+
+        settings.SetClearBrowserDataAvailability(true, PrivacyService.ClearPopoutBusyHint);
+        LiveWindow.Settle();
+        Assert.Same(settings.FindName("ResetAppStateButton"), Keyboard.FocusedElement);
+    });
+
+    [Theory]
+    [InlineData("PlaceholderBringBackButton")]
+    [InlineData("PlaceholderShowPopoutButton")]
+    [InlineData("PlaceholderSaveProfileButton")]
+    [InlineData("ShowPopoutButton")]
+    public void After_return_the_keyboard_moves_from_the_removed_button_to_Pop_out_video(string name) => StaTestThread.Invoke(() =>
+    {
+        var (main, popout) = WithPopout();
+        main.ShowSourcePlaceholder(true);
+        main.ApplyPopoutActionState(hasPlayer: true);
+        LiveWindow.Activate(main);
+        Focus<Button>(main, name);
+
+        if (name == "PlaceholderBringBackButton") LiveWindow.Press(Key.Enter);
+        else popout.Close();
+        LiveWindow.Settle();
+        Assert.False(main.HasPlayerForTests);
+        Assert.Same(main.FindName("PopOutButton"), Keyboard.FocusedElement);
+    });
+
+    [Theory]
+    [InlineData(Key.Enter)]
+    [InlineData(Key.Escape)]
+    public void A_held_key_returning_to_the_address_box_does_nothing(Key key) => StaTestThread.Invoke(() =>
+    {
+        var main = MainAt(Video);
+        var opened = new List<string>();
+        new StandInPage { Address = Video, Opens = opened.Add }.OpenIn(main.Browser);
+        var box = Focus<TextBox>(main, "UrlBox");
+        box.Text = "lofi";
+        LiveWindow.Hold(key);
+        LiveWindow.Up(key);
+        Assert.Empty(opened);
+        Assert.Same(box, Keyboard.FocusedElement);
+
+        LiveWindow.Down(Key.Enter);
+        LiveWindow.Hold(Key.Enter);
+        LiveWindow.Up(Key.Enter);
+        Assert.Single(opened);
+    });
+
+    [Fact]
+    public void Holding_Escape_after_closing_Settings_keeps_the_Popout_expanded() => StandInPopout.Run(p =>
+    {
+        LiveWindow.Show(p.Window);
+        p.Window.WindowState = WindowState.Maximized;
+        LiveWindow.Settle();
+        Focus<Button>(p.Window, "SettingsButton");
+        LiveWindow.During(() => p.Main.OpenSettingsForTests(p.Window), _ => LiveWindow.Down(Key.Escape));
+
+        LiveWindow.Hold(Key.Escape);
+        LiveWindow.Up(Key.Escape);
+        Assert.Equal(WindowState.Maximized, p.Window.WindowState);
+        LiveWindow.Press(Key.Escape);
+        Assert.Equal(WindowState.Normal, p.Window.WindowState);
+    });
+
+    [Theory]
+    [InlineData("Delete", true)]
+    [InlineData("Close dialog", false)]
+    public void A_confirmation_accepts_only_the_first_queued_UI_Automation_answer(string name, bool expected) =>
+        StaTestThread.Invoke(() =>
+    {
+        var owner = LiveWindow.Show(new Window());
+        bool? answer = null;
+        Exception? failure = null;
+        void OnFailure(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
+        {
+            failure = e.Exception;
+            e.Handled = true;
+        }
+        owner.Dispatcher.UnhandledException += OnFailure;
+        try
+        {
+            LiveWindow.During(() => answer = Prompt.AskConfirm(owner, "Delete profile?", "Delete it?", "Delete"), dialog =>
+            {
+                var peer = new ButtonAutomationPeer(Dialogs.Button(dialog, name));
+                ((IInvokeProvider)peer).Invoke();
+                ((IInvokeProvider)peer).Invoke();
+            });
+        }
+        finally { owner.Dispatcher.UnhandledException -= OnFailure; }
+        Assert.Null(failure);
+        Assert.Equal(expected, answer);
+    });
 
     [Fact]
     public void A_double_click_on_Settings_in_the_Focused_view_opens_it_once() => StaTestThread.Invoke(() =>

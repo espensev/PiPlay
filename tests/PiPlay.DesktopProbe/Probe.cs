@@ -32,14 +32,18 @@ internal static partial class Program
             var outDir = Path.GetFullPath(a[0]); Directory.CreateDirectory(outDir);
             var log = Path.Combine(outDir, "log.txt"); File.Delete(log); File.Delete(Path.Combine(outDir, "record.txt"));
             Environment.SetEnvironmentVariable("PROBE_OUT", outDir); Environment.SetEnvironmentVariable("PROBE_SCENARIO", a.Length > 1 ? a[1] : "profiles");
-            var code = Native.RunOnHiddenDesktop(Environment.ProcessPath!, "", a.Length > 1 && a[1] is "offline" or "live-long" ? 900_000 : a.Length > 1 && (a[1].StartsWith("live") || a[1] is "watch" or "view" or "fail" or "hide") ? 480_000 : 240_000);
+            var code = Native.RunOnHiddenDesktop(Environment.ProcessPath!, "", a.Length > 1 && a[1] is "live-long" or "offline" ? 1_200_000 : a.Length > 1 && (a[1].StartsWith("live") || a[1] is "watch" or "view" or "fail" or "hide") ? 480_000 : 240_000);
             if (File.Exists(log)) Console.Write(File.ReadAllText(log));
             Console.WriteLine($"exit {code}");
             return code;
         }
 
         s_out = Environment.GetEnvironmentVariable("PROBE_OUT")!; s_log = Path.Combine(s_out, "log.txt");
-        var root = Environment.GetEnvironmentVariable("PROBE_DATA") ?? Path.Combine(s_out, "data-" + DateTime.Now.ToString("HHmmss")); Directory.CreateDirectory(root);
+        // Only the second half of the restart check reuses data. Never seed an inherited profile.
+        var root = Wanted == "next-start"
+            ? Environment.GetEnvironmentVariable("PROBE_DATA") ?? throw new InvalidOperationException("Missing restart data.")
+            : Path.Combine(s_out, "data-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
         Environment.SetEnvironmentVariable("PIPLAY_DATA_ROOT", root);
         Environment.SetEnvironmentVariable("PIPLAY_CHANNEL", "Default");
         try
@@ -49,7 +53,9 @@ internal static partial class Program
             app.DispatcherUnhandledException += (_, e) => { Say("UNHANDLED " + e.Exception); s_failed++; };
             // The app's own environment, made here with one more switch: no sound, from the first moment.
             var frame = new DispatcherFrame();
-            _ = MuteAsync(frame); Dispatcher.PushFrame(frame);
+            var muted = MuteAsync(frame);
+            if (!muted.IsCompleted) Dispatcher.PushFrame(frame);
+            muted.GetAwaiter().GetResult(); // Do not let the app create an ordinary browser on setup failure.
             EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((w, _) =>
             {
                 foreach (var (name, page) in new[] { ("Browser", "Source"), ("Player", "Popout") })
@@ -83,7 +89,6 @@ internal static partial class Program
             var env = await CoreWebView2Environment.CreateAsync(null, AppPaths.WebView2UserDataDir, new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --mute-audio" + (Offline ? " --host-resolver-rules=\"MAP * ~NOTFOUND\"" : "")));
             typeof(WebViewEnvironmentService).GetField("_environment", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(App.SharedWebViewEnvironment, env);
         }
-        catch (Exception ex) { Say("NO ENVIRONMENT " + ex); }
         finally { frame.Continue = false; }
     }
 

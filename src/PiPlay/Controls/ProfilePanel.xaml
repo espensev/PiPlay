@@ -35,6 +35,7 @@
     <!-- One highlight: the selection. Hover moves the selection instead of painting a second one. -->
     <Style x:Key="ProfileRow" TargetType="ListBoxItem">
       <Setter Property="AutomationProperties.Name" Value="{Binding AutomationName}" />
+      <Setter Property="controls:PressLook.Part" Value="row" />
       <Setter Property="AutomationProperties.ItemStatus" Value="{Binding Status}" />
       <Setter Property="ToolTip" Value="{Binding Name}" />
       <Setter Property="Margin" Value="0,0,0,1" />
@@ -59,8 +60,10 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ListBoxItem">
-            <Border x:Name="row" Background="Transparent" CornerRadius="{DynamicResource RadiusButton}">
-              <ContentPresenter />
+            <Border Background="Transparent">
+              <Border x:Name="row" Background="Transparent" CornerRadius="{DynamicResource RadiusButton}">
+                <ContentPresenter />
+              </Border>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsSelected" Value="True">

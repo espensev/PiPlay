@@ -179,7 +179,7 @@ public class PopoutTargetResolverTests
     {
         var target = Target("https://www.youtube.com/watch?v=AAAAAAAAAAA&t=17s");
 
-        Assert.Equal(42, PopoutTargetResolver.ResolveLaunchSeconds(target, Source(42)));
+        Assert.Equal(17, PopoutTargetResolver.ResolveLaunchSeconds(target, Source(42)));   // no ID in the player
         Assert.Equal(42, PopoutTargetResolver.ResolveLaunchSeconds(target, Source(42, inPlayer: "AAAAAAAAAAA")));
         Assert.Equal(17, PopoutTargetResolver.ResolveLaunchSeconds(target, Source(null)));   // an ad, and the player does not say
         Assert.Equal(17, PopoutTargetResolver.ResolveLaunchSeconds(target, source: null));

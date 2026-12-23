@@ -43,7 +43,7 @@ internal static partial class Program
             var what = $"4 s after the start it stood at {JsonSerializer.Deserialize<string>(then)}{(ad is null ? "" : $"; an ad after {ad.At - began} ms{(late ? ", when the video was already there" : "")}")}; a press on the bar would have hit: {string.Join("; ", JsonSerializer.Deserialize<string[]>(JsonSerializer.Deserialize<string>(await Js(browser, "JSON.stringify(window.__bar||[])"))!)!)}";
             if (!played) { NotTested($"{id}: it did not play within a minute", what); continue; }
             var now = await Now(browser); var speed = await Js(browser, "document.querySelector('#movie_player video').playbackRate"); if (s_seen.Any(x => x.At > s_since && x.What.Contains("still wants"))) waited++;
-            Check($"{id}{(ad is null ? "" : ", through an ad")}: it goes on at 200, at speed 1.5", now is { Ad: false, Paused: false, At: > 198 } && now.Value.At < 200 + (Ms - began) / 1000.0 * 2 && speed == "1.5", $"{await SayNow(browser)} at speed {speed}; {what}");
+            Check($"{id}{(ad is null ? "" : ", through an ad")}: it goes on at 200, at speed 1.5", now is { Ad: false, Paused: false, At: > 198 } && now.Value.Id == id && VideoIn(core.Source) == id && now.Value.At < 200 + (Ms - began) / 1000.0 * 2 && speed == "1.5", $"{await SayNow(browser)} at speed {speed}; {what}");
         }
         Say($"     the position waited in {waited} loads; an ad came in {ads}"); if (ads == 0) NotTested("a returned position through an ad: none came");
     }

@@ -158,6 +158,31 @@ public class PopoutTroubleTests
     });
 
     [Fact]
+    public void A_profile_navigation_that_never_starts_offers_a_reload() => Run(p =>
+    {
+        Assert.True(YouTubeUrlHelper.TryParse(Second, out var target));
+        p.Window.RetargetInPlace(target, topmost: false, bounds: null, Focused);
+        p.After(14_000);
+        Assert.Null(p.Line);
+        p.After(1_000);
+        Tells(p, IsSlow, "Reload");
+        p.PressOnLine();
+        p.Browser.Load();
+        p.EndsIn(Focused);
+    }, asked: Focused);
+
+    [Fact]
+    public void An_automatic_reload_that_never_starts_offers_a_retry() => Run(p =>
+    {
+        p.Browser.Fail(CoreWebView2ProcessFailedKind.RenderProcessExited);
+        p.After(15_000);
+        Tells(p, IsSlow, "Reload");
+        p.PressOnLine();
+        p.Browser.Load();
+        p.EndsIn(Standard);
+    });
+
+    [Fact]
     public void YouTube_that_does_not_answer_is_told_although_an_older_page_still_came() => Run(p =>
     {
         p.Browser.Start(First);

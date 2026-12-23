@@ -50,9 +50,11 @@ internal static partial class Program
 
     static async Task DoubleClickAt(Native.POINT at, int gap)
     {
-        await Mouse(at, 0x200, 0, false); await Task.Delay(120); s_ownButton = true; string first;
-        try { await Mouse(at, 0x201, 1, true); await Mouse(at, 0x202, 0, false); first = s_target; await Task.Delay(gap); await Mouse(at, 0x201, 1, true); await Mouse(at, 0x202, 0, false); }
-        finally { s_ownButton = false; }
+        await Mouse(at, 0x200, 0, false); await Task.Delay(120);
+        await Mouse(at, 0x201, 1, true); await Mouse(at, 0x202, 0, false);
+        var first = s_target;
+        await Task.Delay(gap);
+        await Mouse(at, 0x201, 1, true); await Mouse(at, 0x202, 0, false);
         Say($"     {gap} ms between the clicks: the first went to {first}, the second to {s_target}");
     }
 
@@ -89,6 +91,23 @@ internal static partial class Program
         Check($"in any order, {rounds} times: what was asked for last is there, whole", wrong == 0 && ends.Any(e => e[0] == 'F') && ends.Any(e => e[0] == 'S'), string.Join(", ", ends) + " ms");
     }
 
+    static async Task DoubleClicks(PlayerWindow p, WebView2 page)
+    {
+        if (!Offline) throw new InvalidOperationException("Page clicks require the offline fixture.");
+        // The second click of a double click meets what the first one has brought up.
+        var fade = (ToggleButton)p.FindName("FadeToggle"); await Js(page, Shield);
+        foreach (var gap in new[] { 20, 80, 160 })
+        {
+            await Hover(page, 0.5, 0.5); await Task.Delay(700); await DoubleClickAt(await PlaceInPage(page, "[data-action=togglePresentation]"), gap); var bar = await Until(() => BarShown, 700); await Task.Delay(1_000);
+            Check($"a double click on Standard view in the page presses nothing on the bar that comes ({gap} ms)", bar && Says("Standard") && fade.IsChecked == true && !p.Topmost && Player is not null && await Js(page, OverlayGone) == "true", View());
+            await ToBar(); var c = ViewButton.PointToScreen(new Point(ViewButton.ActualWidth / 2, ViewButton.ActualHeight / 2)); await DoubleClickAt(new Native.POINT { X = (int)c.X, Y = (int)c.Y }, gap); await Task.Delay(1_200);
+            Check($"a double click on the bar's view button opens the Focused view ({gap} ms)", await OverlayShows(3_000) && Says("Focused") && Dialog() is null, View()); if (Dialog() is { } d) { d.Close(); await Task.Delay(400); }
+            if (!Says("Focused")) { await Task.Delay(700); await PressView(); await OverlayShows(); }
+        }
+
+        await Js(page, "document.querySelector('#probe-shield').remove()");
+    }
+
     static async Task ViewScenario()
     {
         const string Refuse = "Object.defineProperty(window,'__piplayFocusedSurface',{value:undefined,writable:false,configurable:true})";
@@ -105,23 +124,10 @@ internal static partial class Program
         await Js(page, "delete window.__piplayFocusedSurface"); pressed = Ms; await PressView();
         Check("the next press opens it", await OverlayShows() && await Until(() => Says("Focused") && Line is null, 2_000), $"after {Ms - pressed} ms: {View()}");
 
-        // The second click of a double click meets what the first one has brought up.
-        var fade = (ToggleButton)p.FindName("FadeToggle"); await Js(page, Shield);
-        foreach (var gap in new[] { 20, 80, 160 })
-        {
-            await Hover(page, 0.5, 0.5); await Task.Delay(700); await DoubleClickAt(await PlaceInPage(page, "[data-action=togglePresentation]"), gap); var bar = await Until(() => BarShown, 700); await Task.Delay(1_000);
-            Check($"a double click on Standard view in the page presses nothing on the bar that comes ({gap} ms)", bar && Says("Standard") && fade.IsChecked == true && !p.Topmost && Player is not null && await Js(page, OverlayGone) == "true", View());
-            await ToBar(); var c = ViewButton.PointToScreen(new Point(ViewButton.ActualWidth / 2, ViewButton.ActualHeight / 2)); await DoubleClickAt(new Native.POINT { X = (int)c.X, Y = (int)c.Y }, gap); await Task.Delay(1_200);
-            Check($"a double click on the bar's view button opens the Focused view ({gap} ms)", await OverlayShows(3_000) && Says("Focused") && Dialog() is null, View()); if (Dialog() is { } d) { d.Close(); await Task.Delay(400); }
-            if (!Says("Focused")) { await Task.Delay(700); await PressView(); await OverlayShows(); }
-        }
-
-        await Js(page, "document.querySelector('#probe-shield').remove()");
-
         await Block(page, 8_000); pressed = Ms;
         Check("a page that hangs gets the top bar back", await Until(() => BarShown && Says("Standard"), 8_000), $"after {Ms - pressed} ms: {View()}");
         Check("and the Focused view when it answers again", await OverlayShows(9_000) && await Until(() => Says("Focused") && Line is null, 2_000), $"after {Ms - pressed} ms: {View()}");
-        await ClickInPage(page, "togglePresentation"); await Until(() => BarShown, 5_000); await Task.Delay(700);
+        p.HandleFocusedActionForTests("togglePresentation"); await Until(() => BarShown, 5_000); await Task.Delay(700);
         await ToBar(); await Block(page, 9_000); pressed = Ms; await Click(ViewButton);
         Check("a page too busy to open it: a line within six seconds", await Until(() => Says("Standard") && Line is not null, 7_000) && Ms - pressed is > 4_500 and < 6_500, $"after {Ms - pressed} ms: {View()}");
         await JsUntil(page, "true", 100); await Task.Delay(1_500);
@@ -154,7 +160,7 @@ internal static partial class Program
         if (went is null or "none" || page.CoreWebView2.Source == was) NotTested("from video to video inside YouTube nothing changes at all", $"went to {went ?? "nothing"}");
         else Check("from video to video inside YouTube nothing changes at all", card == "Focused" && Line is null && await Js(page, OverlayGone) == "false", $"{page.CoreWebView2.Source}: {card}");
 
-        await ClickInPage(page, "togglePresentation");
+        p.HandleFocusedActionForTests("togglePresentation");
         Check("Standard view comes back", await Until(() => BarShown && Says("Standard") && Line is null, 5_000), View()); await Task.Delay(700);   // what has just come up takes no click
         p.TryRetargetForNewWindow(Watch(Sintel)); await Task.Delay(150); await PressView(); Say("     pressed while the page loads: " + View());
         Check("a press while the page loads opens it once loaded", await OverlayShows(15_000) && await Until(() => Says("Focused") && Line is null, 2_000), View());

@@ -14,7 +14,7 @@ The owner retained three presets, three Settings tabs, the accent dial and color
 | L-16 | Focused forwards accent, fade, pin and maximized state. Other overlay colors and sizes are fixed. | `YouTubeDomBridge` |
 | L-30 | At narrow widths the button shows no label while the video returns. Its tooltip and its accessible name still say it. | `MainWindow.ApplyPopoutActionState` |
 | L-52 | Both dialog files sit at the project root. | `Prompt.cs`, `ProfileDialogs.cs` |
-| L-66 | In a page's first moments an attempt to silence the main window can fail. Seen in two probe runs, cause unknown. PiPlay now tries for about a second and logs "attempts to go silent". If that is not enough, the launch still ends in a message box, and Auto skips that video. | `PopoutLaunchPolicy.RequireAcknowledgedSourceSuppressionAsync` |
+| L-66 | A page that never acknowledges silence still prevents a Popout. PiPlay mutes the Source browser before asking the page to stop. It retries for about a second, logs the attempts and restores the browser on failure. Auto skips that failed launch. The original two samples did not record enough to identify the first refusal. | `PopoutLaunchPolicy.RequireAcknowledgedSourceSuppressionAsync` |
 
 ## 4. Simplification plan
 
@@ -22,6 +22,8 @@ The owner retained three presets, three Settings tabs, the accent dial and color
 - Keep the Back-button hook for testing browser history without WebView2. Retain the `AccentShellTint` brush used by tests and the six separate button templates. Sharing a template costs more maintenance here.
 
 ## 8. Verification
+
+The [desktop probe](../../tests/PiPlay.DesktopProbe/README.md) covers drag refusal, late Focused completion and retry. `KeyboardPlaceTests` checks focus after an actual failed launch. `PressLookTests` covers Space and lost capture. `ReturnedPickTests` exercises page completion and changes made during return.
 
 - Check browser-process recovery with a playing Popout open. Use the Default channel and a fresh `PIPLAY_DATA_ROOT`. Headless tests cannot exercise a dead WebView2 control's native getters.
 - The live Focused overlay can fail while every unit test passes. `Test-UiSmoke.ps1` opens it on the deployed build, and the [desktop probe](../../tests/PiPlay.DesktopProbe/README.md) on a development build.
