@@ -47,6 +47,17 @@ public class ReturnedPickTests : IDisposable
         return source;
     }
 
+    // The dispatcher can be busy for the whole 150 ms while gates share the machine.
+    // Keep the observation period and require the real return listener to finish too.
+    private static void WaitForReturn(Source source)
+    {
+        var deadline = Environment.TickCount64 + 2_000;
+        StaTestThread.PumpFor(150);
+        while (source.Page.Does("page.window.__piplayWait === undefined") != "true" && Environment.TickCount64 < deadline)
+            StaTestThread.PumpFor(20);
+        Assert.Equal("true", source.Page.Does("page.window.__piplayWait === undefined"));
+    }
+
     [Theory]
     [InlineData("nobody picks", "0", 200)]
     [InlineData("it plays on", "page.values.currentTime = 205", 205)]
@@ -60,7 +71,7 @@ public class ReturnedPickTests : IDisposable
 
             source.Page.Does(happens);
             source.HasLoaded();
-            StaTestThread.PumpFor(150);
+            WaitForReturn(source);
 
             source.Expect(at, 1.5);
             Assert.Equal([$"{B} playbackRate=1.5"], source.Page.Writes);
@@ -413,7 +424,7 @@ public class ReturnedPickTests : IDisposable
         source.Page.Does(press);
         source.Starts(at: 200);
         source.HasLoaded();
-        StaTestThread.PumpFor(150);
+        WaitForReturn(source);
 
         Assert.False(source.Page.Paused);
         source.Expect(200, 1.5);
