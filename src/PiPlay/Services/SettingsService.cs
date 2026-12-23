@@ -49,6 +49,7 @@ public sealed class SettingsService
     internal TimeSpan WritePatience { get; init; } = TimeSpan.FromMilliseconds(500);
 
     internal Action BeforeSwap { get; init; } = () => { };   // tests act as another program here
+    internal Action? AfterStageOpen { get; init; }
 
     internal Action? AfterQuarantine { get; init; }
     internal string? ExternalVersion { get; private set; }
@@ -97,6 +98,7 @@ public sealed class SettingsService
                 DeleteFiles(files, f => File.GetLastWriteTime(f) < DateTime.Now.AddDays(-30));
 
             Patiently(RecoverTransaction, Remaining());
+            DiscardStagingFiles();
 
             // At most one quarantine per attempt. If another damaged file immediately takes
             // its place, leave it alone and ask. Try Again starts a new budget.
@@ -109,13 +111,21 @@ public sealed class SettingsService
                     return New();
                 }
 
-                try { return Parse(json); }
+                AppSettings loaded;
+                try { loaded = Parse(json); }
                 catch (Exception ex)
                 {
                     Log.Error("Settings are damaged.", ex);
                     if (moved || !Quarantine(json, Remaining())) return StandIn();
                     AfterQuarantine?.Invoke();
+                    continue;
                 }
+
+                // The live file won. A leftover copy here predates this session.
+                // An unreadable side file must never quarantine a healthy live file.
+                try { if (File.Exists(Unfinished)) loaded.KnownRecovery = File.ReadAllText(Unfinished); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                return loaded;
             }
         }
         catch (Exception ex)
@@ -273,6 +283,18 @@ public sealed class SettingsService
         return true;
     }
 
+    // Only after recovery, under the staging lock. A .pending file by itself is
+    // never a recovery copy, even if a crash left a complete document there.
+    private void DiscardStagingFiles()
+    {
+        try
+        {
+            File.Delete(Pending);
+            File.Delete(Previous);
+        }
+        catch (Exception ex) { Log.Error("Settings cleanup deferred.", ex); }
+    }
+
     private void Swap(string stage, bool replace)
     {
         BeforeSwap();
@@ -281,9 +303,10 @@ public sealed class SettingsService
         else File.Move(stage, _path);   // never replaces a file that turns up just now
     }
 
-    private static void WriteFlushed(string path, string json)
+    private void WriteFlushed(string path, string json)
     {
         using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        AfterStageOpen?.Invoke();
         stream.Write(Encoding.UTF8.GetBytes(json));
         stream.Flush(flushToDisk: true);
     }
@@ -314,6 +337,7 @@ public sealed class SettingsService
                     return KeepNewFile(settings, staged && !transactional);
                 if (!staged)
                 {
+                    if (!MayStage(settings, transactional)) return false;
                     Stage(settings, json, transactional);
                     staged = true;
                 }
@@ -322,39 +346,49 @@ public sealed class SettingsService
         }
         finally
         {
-            if (transactional)
+            try
             {
-                try
-                {
-                    RecoverTransaction();
-                    File.Delete(Pending);
-                    File.Delete(Previous);
-                }
-                catch (Exception ex) { Log.Error("Settings cleanup deferred.", ex); }
+                RecoverTransaction();
+                DiscardStagingFiles();
             }
+            catch (Exception ex) { Log.Error("Settings recovery deferred.", ex); }
         }
         _writeFailed = false;
-        if (written) (settings.OnDisk, settings.HadNoFile, ExternalVersion) = (json, false, null);
+        if (written) (settings.OnDisk, settings.HadNoFile, settings.KnownRecovery, ExternalVersion) = (json, false, null, null);
         return written;
+    }
+
+    // The lock serializes writers, but a session may predate somebody else's
+    // entire save. If their only copy is now .tmp, leave it for restart.
+    private bool MayStage(AppSettings settings, bool transactional)
+    {
+        if (transactional && settings is { OnDisk: null, HadNoFile: false }) return true;  // Reset
+        if (!File.Exists(Unfinished)) return true;
+        var copy = File.ReadAllText(Unfinished);
+        if (copy == settings.KnownRecovery || copy == settings.OnDisk || !CanStartWith(copy)) return true;
+        // A readable, unchanged live file still authorizes an ordinary update.
+        // A locked file throws here and the save retries under the same lock.
+        if (settings.OnDisk is not null && Read(TimeSpan.Zero) == settings.OnDisk) return true;
+        ExternalVersion = Fingerprint(copy);
+        return false;
     }
 
     private void Stage(AppSettings settings, string json, bool transactional)
     {
-        if (transactional)
+        // Never pair a new .pending with debris from a committed reset or edit.
+        File.Delete(Previous);
+
+        // An ordinary save can become the next recovery copy. For a profile edit
+        // only the last accepted file can. Reset leaves any existing copy alone.
+        // Never truncate .tmp: it may be the only complete file left.
+        var recovery = transactional ? settings.OnDisk : json;
+        if (recovery is not null)
         {
-            // Never let debris from a committed transaction become recoverable again.
-            File.Delete(Previous);
-            // A rejected profile change must leave the last accepted profiles recoverable,
-            // even when another writer emptied the live file and the app never closes cleanly.
-            if (settings.OnDisk is { } last)
-            {
-                // An older .tmp can be incomplete or belong to an earlier session. Replace
-                // it atomically before staging the edit. Reset has no baseline of its own.
-                WriteFlushed(Pending, last);
-                File.Move(Pending, Unfinished, overwrite: true);
-            }
+            WriteFlushed(Pending, recovery);
+            File.Move(Pending, Unfinished, overwrite: true);
+            settings.KnownRecovery = recovery;
         }
-        WriteFlushed(transactional ? Pending : Unfinished, json);
+        if (transactional) WriteFlushed(Pending, json);
     }
 
     private bool WriteOnce(AppSettings settings, string stage)

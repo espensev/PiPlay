@@ -963,6 +963,151 @@ public class SettingsServiceTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void The_only_whole_profile_survives_an_interrupted_second_ordinary_save(bool interrupt)
+    {
+        var original = SaveProfile();
+        var opens = 0;
+        var svc = new SettingsService(_path)
+        {
+            WritePatience = TimeSpan.Zero,
+            AfterStageOpen = () =>
+            {
+                if (++opens == 2 && interrupt) throw new IOException("Interrupted before writing a byte");
+            },
+        };
+        var mine = svc.Load();
+        var recovery = _path + ".tmp";
+        using (new FileStream(_path, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            Assert.False(svc.Save(mine));
+            Assert.Equal(original, File.ReadAllBytes(recovery));
+            Assert.False(svc.Save(mine));
+            Assert.Equal(2, opens);
+        }
+
+        var left = File.ReadAllBytes(recovery);
+        Assert.False(File.Exists(_path + ".pending"));
+        Assert.Equal("Saved", OnlyProfile());
+        Assert.Equal(original, left);
+        Assert.Equal(original, File.ReadAllBytes(_path));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void An_older_session_cannot_lose_or_resurrect_profiles_in_another_sessions_save(bool reset, bool edit)
+    {
+        if (reset) SaveProfile();
+        else Assert.True(new SettingsService(_path).Save(new AppSettings()));
+        var stale = new SettingsService(_path).Load();
+        var other = new SettingsService(_path) { WritePatience = TimeSpan.Zero };
+        var current = other.Load();
+        if (reset) current = other.Reset()!;
+        else
+        {
+            current.Profiles.Add(new Profile { Name = "New" });
+            Assert.True(other.SaveProfiles(current));
+        }
+
+        var latest = File.ReadAllBytes(_path);
+        using (new FileStream(_path, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            Assert.False(other.Save(current));
+            Assert.Equal(latest, File.ReadAllBytes(_path + ".tmp"));
+            var closing = new SettingsService(_path) { WritePatience = TimeSpan.Zero };
+            if (edit)
+            {
+                stale.Profiles.Add(new Profile { Name = "Rejected" });
+                Assert.False(closing.SaveProfiles(stale));
+            }
+            else Assert.False(closing.Save(stale));
+        }
+        var restarted = other.Load();
+        Assert.Equal(reset ? [] : ["New"], restarted.Profiles.Select(p => p.Name));
+        Assert.Equal(latest, File.ReadAllBytes(_path));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_session_that_started_empty_cannot_replace_an_interrupted_first_save(bool edit)
+    {
+        var service = new SettingsService(_path);
+        var stale = service.Load();
+        var original = SaveProfile();
+        File.Move(_path, _path + ".tmp");
+        if (edit) stale.Profiles.Add(new Profile { Name = "Rejected" });
+        Assert.False(edit ? service.SaveProfiles(stale) : service.Save(stale));
+        Assert.Equal("Saved", OnlyProfile());
+        Assert.Equal(original, File.ReadAllBytes(_path));
+    }
+
+    [Theory]
+    [InlineData("{")]
+    [InlineData("{}")]
+    public void Restart_ignores_even_a_complete_save_that_never_replaced_the_recovery_copy(string pending)
+    {
+        var original = SaveProfile();
+        File.Move(_path, _path + ".tmp");
+        File.WriteAllText(_path + ".pending", pending);
+
+        Assert.Equal("Saved", OnlyProfile());
+        Assert.Equal(original, File.ReadAllBytes(_path));
+        Assert.Equal([_path], Directory.GetFiles(_dir));
+    }
+
+    [Fact]
+    public void Only_a_complete_retry_can_replace_the_recovery_copy_while_another_session_waits()
+    {
+        var original = SaveProfile();
+        var mine = new SettingsService(_path).Load();
+        File.Move(_path, _path + ".tmp");
+        var other = new SettingsService(_path) { WritePatience = TimeSpan.Zero };
+        var opens = 0;
+        var svc = new SettingsService(_path)
+        {
+            AfterStageOpen = () =>
+            {
+                if (++opens != 1) return;
+                Assert.Null(other.Reset());
+                Assert.True(other.Load().IsStandIn);
+                Assert.Equal(original, File.ReadAllBytes(_path + ".tmp"));
+                throw new IOException("First attempt failed");
+            },
+        };
+        mine.AutoPopout = true;
+        using (new FileStream(_path, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            Assert.False(svc.Save(mine, wait: true));
+            Assert.Equal(2, opens);
+            Assert.False(File.Exists(_path + ".pending"));
+        }
+        var recovered = other.Load();
+        Assert.True(recovered.AutoPopout);
+        Assert.Equal("Saved", Assert.Single(recovered.Profiles).Name);
+    }
+
+    [Fact]
+    public void A_blocked_promotion_keeps_the_previous_recovery_copy_intact()
+    {
+        var original = SaveProfile();
+        var svc = new SettingsService(_path) { WritePatience = TimeSpan.Zero };
+        var mine = svc.Load();
+        File.Move(_path, _path + ".tmp");
+        mine.AutoPopout = true;
+        using (new FileStream(_path + ".tmp", FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.False(svc.Save(mine));
+
+        Assert.False(File.Exists(_path + ".pending"));
+        Assert.Equal("Saved", OnlyProfile());
+        Assert.Equal(original, File.ReadAllBytes(_path));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void The_only_whole_profile_survives_a_failed_reset_after_continue(bool reset)
     {
         var original = SaveProfile();

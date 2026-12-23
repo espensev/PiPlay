@@ -17,10 +17,13 @@ public sealed class AppSettings
 
     /// <summary>
     /// What settings.json held when PiPlay last read or wrote it. Another version that PiPlay could start
-    /// with is not PiPlay's to replace. Null for settings that replace anything. Never stored, like the two
+    /// with is not PiPlay's to replace. Null for settings that replace anything. Never stored, like the fields
     /// below: the serializer reads public properties only.
     /// </summary>
     internal string? OnDisk { get; set; }
+
+    /// <summary>The recovery copy seen alongside this file or staged by this session.</summary>
+    internal string? KnownRecovery { get; set; }
 
     /// <summary>There was no settings.json, and nothing is saved yet. Once a file turns up, nothing will be.</summary>
     internal bool HadNoFile { get; set; }
