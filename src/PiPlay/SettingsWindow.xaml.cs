@@ -183,6 +183,7 @@ public partial class SettingsWindow : Window
         // Only the Clear action needs a live browser; Reset never does. When it is disabled,
         // explain why (and let the tooltip show on the disabled control).
         var canClearBrowserData = isBrowserReady && string.IsNullOrEmpty(clearBrowserDataUnavailableHint);
+        if (!canClearBrowserData && ClearBrowserDataButton.IsKeyboardFocused) ResetAppStateButton.Focus();
         ClearBrowserDataButton.IsEnabled = canClearBrowserData;
         if (canClearBrowserData)
         {
@@ -324,7 +325,7 @@ public partial class SettingsWindow : Window
     {
         if (_seedingToggles) return;
         // A screen reader chooses a tab without the keyboard, which would be left on what is hidden now.
-        if (SettingsScroll.IsKeyboardFocusWithin) ((UIElement)sender).Focus();
+        if (SettingsScroll.IsKeyboardFocusWithin || ResetPresetDefaultsButton.IsKeyboardFocused) ((UIElement)sender).Focus();
         var tab = (((FrameworkElement)sender).Tag as string) ?? "appearance";
         SelectSettingsTab(tab);
     }
@@ -363,6 +364,7 @@ public partial class SettingsWindow : Window
         if (_seedingToggles) return;
         FocusedPresentation = ReferenceEquals(sender, FocusedViewCard);
         AppearanceChanged = true;
+        if (StripAutoHideToggle.IsKeyboardFocused) ((UIElement)sender).Focus();
         UpdateTopBarControls();
     }
 

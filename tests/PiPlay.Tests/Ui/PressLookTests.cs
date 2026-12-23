@@ -139,23 +139,31 @@ public class PressLookTests : IDisposable
     /// WPF takes a button that Space pressed out of IsPressed only when it loses the mouse. When that
     /// happened before the key came up, the button stayed pressed, and small, for good.
     /// </summary>
-    [Fact]
-    public void A_press_ends_with_the_key_also_when_something_else_took_the_mouse() => StaTestThread.Invoke(() =>
+    [Theory]
+    [InlineData("DarkButton")]
+    [InlineData("PinToggle")]
+    public void A_press_ends_with_the_key_also_when_something_else_took_the_mouse(string style) => StaTestThread.Invoke(() =>
     {
-        using var stage = new Stage("DarkButton", live: true);
-        stage.Button.Focus();
+        using var stage = new Stage(style, live: true);
+        var clicks = 0;
+        stage.Button.Click += (_, _) => clicks++;
+        Assert.True(stage.Button.Focus());
 
         LiveWindow.Down(Key.Space);
+        Assert.True(stage.Button.IsPressed);
         LiveWindow.TakeTheMouse();
         LiveWindow.Up(Key.Space);
         Assert.Equal(1, stage.Scale);
+        Assert.Equal(1, clicks);
 
-        // The mouse shows its press on it afterwards, as before.
-        stage.Force("IsPressedPropertyKey", false);
-        stage.Force("IsPressedPropertyKey");
-        Assert.True(stage.Scale < 1);
-        stage.Force("IsPressedPropertyKey", false);
-        Assert.Equal(1, stage.Scale);
+        // A mouse press that began elsewhere ends over the button.
+        UiInput.Release(stage.Button);
+        Assert.Equal(1, clicks);
+        Assert.False(stage.Button.IsPressed);
+
+        LiveWindow.Press(Key.Space);
+        Assert.Equal(2, clicks);
+        Assert.False(stage.Button.IsPressed);
     });
 
     public static TheoryData<string, Key> WaysToLeave()
@@ -301,7 +309,16 @@ public class PressLookTests : IDisposable
 
         Mouse(Name(0), System.Windows.Input.Mouse.PreviewMouseDownEvent);
         Assert.Equal([true, false, false], Pressed());
-        Assert.IsType<ScaleTransform>(((UIElement)VisualTreeHelper.GetChild(rows[0], 0)).RenderTransform);
+        var row = rows[0];
+        Assert.Contains(UiInput.Descendants<FrameworkElement>(row), part => part.RenderTransform is ScaleTransform);
+        // Shrinking the hit area itself would repeatedly let go and press again under a still pointer.
+        LiveWindow.Settle();
+        var list = (ListBox)panel.FindName("List");
+        foreach (var x in new[] { 1, row.ActualWidth - 1 })
+        {
+            var hit = list.InputHitTest(row.TranslatePoint(new Point(x, row.ActualHeight / 2), list));
+            Assert.Same(row, ItemsControl.ContainerFromElement(list, (DependencyObject)hit));
+        }
 
         Name(1).RaiseEvent(new MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.PreviewMouseMoveEvent });
         Assert.Equal([false, true, false], Pressed());

@@ -43,6 +43,7 @@ public static class PressLook
     {
         EventManager.RegisterClassHandler(typeof(ButtonBase), Keyboard.PreviewKeyDownEvent, new KeyEventHandler(OnKeyDown));
         EventManager.RegisterClassHandler(typeof(ButtonBase), Keyboard.PreviewKeyUpEvent, new KeyEventHandler(OnKeyUp));
+        EventManager.RegisterClassHandler(typeof(ButtonBase), ButtonBase.ClickEvent, new RoutedEventHandler(OnClick));
         EventManager.RegisterClassHandler(typeof(ButtonBase), Keyboard.LostKeyboardFocusEvent,
             new KeyboardFocusChangedEventHandler((sender, _) => LetGo((DependencyObject)sender)));
     }
@@ -75,11 +76,21 @@ public static class PressLook
         if (e.Key is Key.Space or Key.Enter) LetGo((DependencyObject)sender);
     }
 
+    private static void OnClick(object sender, RoutedEventArgs e)
+    {
+        // ButtonBase ignores a capture loss while Space is down. By the time it clicks, Space is up
+        // and it needs that notification to clear IsPressed. Never take capture from its new owner.
+        var button = (ButtonBase)sender;
+        if (button == e.OriginalSource && button.ClickMode == ClickMode.Release && button.IsPressed && !button.IsMouseCaptured)
+            button.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount)
+            {
+                RoutedEvent = Mouse.LostMouseCaptureEvent,
+            });
+    }
+
     private static void LetGo(DependencyObject button)
     {
         if (!(bool)button.GetValue(IsKeyDownProperty)) return;
-        // Without a mouse to lose, or when something else took it first, IsPressed would stay for good.
-        button.SetCurrentValue(IsHeldProperty, false);
         button.ClearValue(IsKeyDownProperty);
     }
 

@@ -1357,6 +1357,7 @@ public partial class PlayerWindow : Window
         // Only keys that use the bar turn a click into keyboard interaction.
         if (e.Key is Key.Tab or Key.Space or Key.Enter or Key.Left or Key.Right or Key.Up or Key.Down)
             _stripFocusFromMouse = false;
+        Prompt.IgnoreHeld(e);
         if (!e.Handled && e.Key == Key.Escape && TryRestoreFromEscape()) e.Handled = true;
         base.OnPreviewKeyDown(e);
     }
