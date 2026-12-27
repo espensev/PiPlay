@@ -89,27 +89,30 @@ internal sealed class DispatcherFaultPolicy
         _lastShownSignature == signature && now - _lastShownAt < RepeatDialogWindow;
 
     /// <summary>
-    /// Walk the inner-exception chain: a fatal failure often arrives wrapped (reflection and
-    /// binding paths raise <c>TargetInvocationException</c>, and an aggregate exposes its first
-    /// inner the same way). <c>COMException</c> is a sibling of <c>SEHException</c>, not a
-    /// subclass, so routine WebView2 interop failures stay recoverable.
+    /// Inspect each aggregate child. InnerException alone exposes only the first.
+    /// Track shared aggregates by reference so repeated branches do not multiply the work.
+    /// A shallower visit can still reveal a fatal child within the eight-level limit.
     /// </summary>
     private static bool IsFatal(Exception exception)
     {
-        var current = exception;
-        for (var depth = 0; current is not null && depth < MaxInnerExceptionDepth; depth++)
+        Dictionary<AggregateException, int>? visited = null;
+        return Inspect(exception, 0);
+
+        bool Inspect(Exception? current, int depth)
         {
-            // StackOverflowException and AccessViolationException cannot reach a managed handler on
-            // modern .NET; they are classified here so the policy is complete, not because the
-            // runtime is expected to deliver them.
+            if (current is null || depth >= MaxInnerExceptionDepth) return false;
             if (current is OutOfMemoryException or StackOverflowException
-                or AccessViolationException or SEHException)
-            {
-                return true;
-            }
-            current = current.InnerException;
+                or AccessViolationException or SEHException) return true;
+            if (current is not AggregateException aggregate)
+                return Inspect(current.InnerException, depth + 1);
+
+            visited ??= new(ReferenceEqualityComparer.Instance);
+            if (visited.TryGetValue(aggregate, out var previous) && previous <= depth) return false;
+            visited[aggregate] = depth;
+            foreach (var child in aggregate.InnerExceptions)
+                if (Inspect(child, depth + 1)) return true;
+            return false;
         }
-        return false;
     }
 
     /// <summary>

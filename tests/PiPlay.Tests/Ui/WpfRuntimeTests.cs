@@ -589,6 +589,36 @@ public class WpfRuntimeTests : IDisposable
         });
 
     [Fact]
+    public void Popout_controls_keep_their_upper_edge_in_the_resize_band() => StaTestThread.Invoke(() =>
+    {
+        var w = NewPlayer();
+        w.WindowStartupLocation = WindowStartupLocation.Manual;
+        w.Left = w.Top = -10000;
+        w.ShowActivated = w.ShowInTaskbar = false;
+        w.Opacity = 0;
+        w.StartBrowserForTests = () => Task.Delay(Timeout.Infinite);
+        try
+        {
+            var hwnd = new WindowInteropHelper(w).EnsureHandle();
+            w.Show();
+            w.UpdateLayout();
+            var corner = w.PointToScreen(new Point(w.ActualWidth - 4, 6));
+            Assert.Equal(BorderlessResizeHitTestPolicy.HTTOPRIGHT, SendMessage(hwnd, WM_NCHITTEST,
+                IntPtr.Zero, MakeLParam((int)corner.X, (int)corner.Y)).ToInt32());
+            foreach (var button in new ButtonBase[] { w.CloseButton, w.ExpandButton, w.PinToggle, w.FadeToggle,
+                         w.PresentationToggle, w.SettingsButton, w.SaveProfileButton })
+            {
+                Assert.True(button.IsVisible && button.IsEnabled);
+                var screen = button.PointToScreen(new Point(button.ActualWidth / 2, 2));
+                Assert.InRange(w.PointFromScreen(screen).Y, 0, BorderlessResizeHitTestPolicy.ResizeBorderDip);
+                var hit = SendMessage(hwnd, WM_NCHITTEST, IntPtr.Zero, MakeLParam((int)screen.X, (int)screen.Y));
+                Assert.True(hit.ToInt32() == 1, $"{button.Name} got hit code {hit}, expected HTCLIENT");
+            }
+        }
+        finally { w.Close(); }
+    });
+
+    [Fact]
     public void PlayerWindow_installs_the_full_monitor_expand_on_its_hwnd() => StaTestThread.Invoke(() =>
     {
         var w = NewPlayer();
@@ -1568,6 +1598,33 @@ public class WpfRuntimeTests : IDisposable
     // --- Settings is bounded + scrollable ---
 
     [Fact]
+    public void SettingsWindow_repositions_at_load_after_owner_assignment() => StaTestThread.Invoke(() =>
+    {
+        var owner = new Window { Width = 240, Height = 200 };
+        var parent = new WindowInteropHelper(owner).EnsureHandle();
+        var w = new SettingsWindow(isBrowserReady: false) { Owner = owner };
+        try
+        {
+            var hwnd = new WindowInteropHelper(w).EnsureHandle();
+            var work = PrimaryMonitor().rcWork;
+            Assert.True(SetWindowPos(parent, IntPtr.Zero, work.Left, work.Top, 240, 200, SWP_NOACTIVATE | SWP_NOZORDER));
+            Assert.True(SetWindowPos(hwnd, IntPtr.Zero, work.Left + 100, work.Top + 100, 0, 0,
+                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER));
+            w.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+            Assert.True(GetWindowRect(hwnd, out var placed));
+            Assert.Equal(work.Left, placed.Left);
+            Assert.Equal(work.Top, placed.Top);
+            Assert.InRange(placed.Bottom, work.Top + 1, work.Bottom);
+            Assert.InRange(placed.Right, work.Left + 1, work.Right);
+        }
+        finally
+        {
+            w.Close();
+            owner.Close();
+        }
+    });
+
+    [Fact]
     public void SettingsWindow_height_is_bounded_by_the_work_area() => StaTestThread.Invoke(() =>
     {
         var w = new SettingsWindow(isBrowserReady: true);
@@ -1926,6 +1983,59 @@ public class WpfRuntimeTests : IDisposable
         Assert.Equal(1, requests);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Caption_buttons_follow_maximize_and_restore_without_accumulating_resize_space(bool popout) =>
+        StaTestThread.Invoke(() =>
+        {
+            Window w = popout ? NewPlayer() : new MainWindow(new AppSettings());
+            var action = (Button)w.FindName(popout ? "ExpandButton" : "MaximizeButton");
+            var buttons = (StackPanel)action.Parent;
+            var peer = new System.Windows.Automation.Peers.ButtonAutomationPeer(action);
+            var content = (FrameworkElement)w.Content;
+            var close = (Button)w.FindName("CloseButton");
+            // At 450 DIP the Popout can fit the optional buttons only without its resize band.
+            double width = popout ? 450 : 1180;
+
+            void Check(bool expanded)
+            {
+                content.Measure(new Size(width, 760));
+                content.Arrange(new Rect(0, 0, width, 760));
+                content.UpdateLayout();
+                Assert.Equal(expanded ? WindowState.Maximized : WindowState.Normal, w.WindowState);
+                var right = expanded ? 0 : BorderlessResizeHitTestPolicy.ResizeBorderDip;
+                Assert.Equal(new Thickness(0, 0, right, 0), buttons.Margin);
+                // The floating Popout can have a separate accent border outside the strip.
+                var strip = (FrameworkElement)buttons.Parent;
+                var edge = close.TranslatePoint(new Point(close.ActualWidth, 0), strip).X;
+                Assert.InRange(strip.ActualWidth - edge, right - 0.5, right + 0.5);
+                if (expanded)
+                    Assert.InRange(close.TranslatePoint(new Point(close.ActualWidth, 0), content).X, width - 0.5, width + 0.5);
+                if (popout)
+                    Assert.Equal(expanded ? Visibility.Visible : Visibility.Collapsed,
+                        ((Button)w.FindName("SettingsButton")).Visibility);
+                var text = popout ? (expanded ? "Restore popout" : "Expand popout")
+                                  : (expanded ? "Restore" : "Maximize");
+                Assert.Equal(text, action.ToolTip);
+                Assert.Equal(text, peer.GetName());
+                if (!popout) Assert.Equal(expanded ? "\uE923" : "\uE922", action.Content);
+            }
+
+            try
+            {
+                Check(false);
+                for (int cycle = 0; cycle < 2; cycle++)
+                {
+                    action.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Check(true);
+                    action.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Check(false);
+                }
+            }
+            finally { w.Close(); }
+        });
+
     // --- Expand / restore affordance ---
 
     private static void ClickExpand(PlayerWindow w) =>
@@ -2200,6 +2310,20 @@ public class WpfRuntimeTests : IDisposable
         Assert.Equal("https://www.youtube.com/watch?v=BBBBBBBBBBB&list=PL0123456789&t=42s", w.PendingUrlForTests);
         Assert.NotNull(w.PendingReturnReplayForTests);
         Assert.Equal("PL0123456789", w.PendingReturnReplayForTests!.PlaylistId);
+    });
+
+    [Fact]
+    public void Return_uses_the_last_position_of_the_matching_video_and_list() => StaTestThread.Invoke(() =>
+    {
+        var w = new MainWindow();
+        w.SeedPopoutReturnForTests(sourceVideoId: "AAAAAAAAAAA");
+        var state = new PlayerReturnState { LastKnownSeconds = 42 };
+        state.TrackTarget(new YouTubeTarget { VideoId = "BBBBBBBBBBB", PlaylistId = "PL123", PlaylistIndex = 4 });
+        state.TrackTarget(new YouTubeTarget { VideoId = "BBBBBBBBBBB", PlaylistId = "PL123" });
+        w.ApplyReturnActionAsync(state).GetAwaiter().GetResult();
+
+        Assert.Equal("https://www.youtube.com/watch?v=BBBBBBBBBBB&list=PL123&index=4&t=42s", w.PendingUrlForTests);
+        Assert.Equal(4, w.PendingReturnReplayForTests!.PlaylistIndex);
     });
 
     [Fact]

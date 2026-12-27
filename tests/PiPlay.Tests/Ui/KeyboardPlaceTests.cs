@@ -152,7 +152,7 @@ public class KeyboardPlaceTests : IDisposable
         {
             Address = address,
             Answer = script =>
-                script == YouTubeDomBridge.SilenceForPopoutScript ? "true"
+                script.EndsWith(YouTubeDomBridge.SilenceForPopoutScript, StringComparison.Ordinal) ? "true"
                 : script != YouTubeDomBridge.ReadStateScript ? "null"
                 : JsonSerializer.Serialize(new
                 {

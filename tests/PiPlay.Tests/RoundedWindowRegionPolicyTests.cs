@@ -57,11 +57,15 @@ public class RoundedWindowRegionPolicyTests
     [InlineData(0, 0, 960, 1040, true)]      // snapped left half
     [InlineData(960, 0, 1920, 520, true)]    // snapped top-right quarter
     [InlineData(0, 0, 640, 1040, true)]      // snapped left third
+    [InlineData(640, 0, 1280, 1040, true)]   // centered third
+    [InlineData(480, 0, 1440, 1040, true)]   // centered half with quarters either side
+    [InlineData(500, 0, 1460, 1040, false)]  // shifted full-height floating window
+    [InlineData(640, 0, 1280, 520, false)]   // floating above the center
     [InlineData(0, 0, 960, 540, false)]      // corner-aligned, but not a snap-layout height
     [InlineData(100, 0, 1060, 540, false)]   // top edge only: still a floating rounded window
     [InlineData(0, 100, 960, 640, false)]    // left edge only
     [InlineData(100, 100, 1060, 640, false)] // fully floating
-    public void Snap_like_requires_alignment_on_both_work_area_axes(
+    public void Snap_like_requires_a_layout_aligned_with_the_work_area(
         int left,
         int top,
         int right,
@@ -70,6 +74,27 @@ public class RoundedWindowRegionPolicyTests
         Assert.Equal(expected, RoundedWindowRegionPolicy.IsSnapLike(
             left, top, right, bottom,
             workLeft: 0, workTop: 0, workRight: 1920, workBottom: 1040));
+
+    [Theory]
+    [InlineData(0, 0, 817, 1040)]
+    [InlineData(817, 0, 1920, 1040)]
+    [InlineData(817, 0, 1920, 477)]
+    [InlineData(497, 0, 1376, 1040)]
+    public void Adjusted_divider_needs_Windows_arrangement_evidence(int left, int top, int right, int bottom)
+    {
+        bool Snapped(bool arranged) => RoundedWindowRegionPolicy.IsSnapLike(
+            left, top, right, bottom, 0, 0, 1920, 1040, isArranged: arranged);
+
+        Assert.True(Snapped(true));
+        Assert.False(Snapped(false));
+    }
+
+    [Fact]
+    public void Center_column_allows_pixel_rounding_on_a_negative_origin_monitor()
+    {
+        Assert.True(RoundedWindowRegionPolicy.IsSnapLike(-1707, -480, -853, 960,
+            workLeft: -2560, workTop: -480, workRight: 0, workBottom: 960));
+    }
 
     [Theory]
     [InlineData(true, false, false, false, false, DwmCornerMode.Default, 0xFF, true)]

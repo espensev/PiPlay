@@ -68,6 +68,7 @@ public static class PopoutTargetResolver
         {
             VideoId = item.VideoId,
             PlaylistId = target.PlaylistId,
+            PlaylistIndex = item.PlaylistId == target.PlaylistId ? item.PlaylistIndex : null,
             // The playlist page did not show this video. Its own URL timestamp (if any) belongs to
             // neither the adopted first item nor a miniplayer/preview that happened to be present.
             StartSeconds = null,

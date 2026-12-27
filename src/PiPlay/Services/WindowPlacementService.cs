@@ -15,6 +15,26 @@ namespace PiPlay.Services;
 /// </summary>
 public static class WindowPlacementService
 {
+    internal static void PlaceSettings(Window dialog, double launchHeight)
+    {
+        if (dialog.Owner is not { } owner) return;
+        var ownerHandle = new WindowInteropHelper(owner).Handle;
+        var hwnd = new WindowInteropHelper(dialog).Handle;
+        if (ownerHandle == IntPtr.Zero || hwnd == IntPtr.Zero || !GetWindowRect(ownerHandle, out var rect)) return;
+        if (!TryGetMonitorInfo(MonitorFromWindow(ownerHandle, MONITOR_DEFAULTTONEAREST), out var info)) return;
+
+        var scale = GetDpiForWindow(ownerHandle) / 96.0;
+        var work = ToRectI(info.rcWork);
+        if (scale <= 0 || work.Width <= 0 || work.Height <= 0) return;
+        var bounds = PlacementMath.SettingsBounds(ToRectI(rect), work, scale, dialog.Width, launchHeight);
+        dialog.MinHeight = Math.Min(dialog.MinHeight, bounds.Height / scale);
+        dialog.MaxHeight = dialog.Height = bounds.Height / scale;
+        dialog.Width = bounds.Width / scale;
+        const uint flags = 0x0004 | 0x0010; // SWP_NOZORDER | SWP_NOACTIVATE
+        SetPlacementAtTargetDpi(() => GetDpiForWindow(hwnd), () =>
+            SetWindowPos(hwnd, IntPtr.Zero, bounds.Left, bounds.Top, bounds.Width, bounds.Height, flags));
+    }
+
     /// <summary>Capture the window's normal-position bounds and the monitor it lives on.</summary>
     public static PlacementData? TryCapture(Window window)
     {
@@ -272,6 +292,9 @@ public static class WindowPlacementService
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPlacement(IntPtr hWnd, ref WINDOWPLACEMENT lpwndpl);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);

@@ -116,12 +116,19 @@ public partial class SettingsWindow : Window
     {
         _accentFollowsThemePreset = accentFollowsThemePreset;
         InitializeComponent();
+        var launchHeight = Height;
         ApplyInitialBounds();
         foreach (var card in new[] { ThemeSharpDarkPreset, ThemeMinimalPreset, ThemeSoftGlassPreset })
             AutomationProperties.SetName(card, ((ThemeCardContent)card.Content).Description);
         // The dialog wears the theme/override corner shape itself, and re-applies it on chip
         // clicks — instant feedback for the corner-style row (docs/Theme_Preset_Differences.md).
-        SourceInitialized += (_, _) => ApplyOwnCornerMode();
+        SourceInitialized += (_, _) =>
+        {
+            if (Owner is not null) WindowPlacementService.SkipFancyZonesMoveOnOpening(this);
+            ApplyOwnCornerMode();
+        };
+        // Owner is assigned after construction. Let WPF finish CenterOwner before clamping.
+        Loaded += (_, _) => WindowPlacementService.PlaceSettings(this, launchHeight);
         // An arrow key there only changes the tab, so nothing is set by accident.
         Loaded += (_, _) => AppearanceTabButton.Focus();
 
@@ -198,8 +205,7 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>
-    /// Bounded height: the
-    /// fixed launch Height clamps to the primary work area less a margin, so the border never
+    /// Without a usable owner HWND the launch height clamps to the primary work area less a margin, so the border never
     /// touches the taskbar and shorter displays get the scroll instead of clipping. The floor
     /// keeps the dialog usable if a misreported work area ever comes back tiny.
     /// </summary>

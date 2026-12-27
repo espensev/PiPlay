@@ -27,6 +27,8 @@
        stable-vX.Y.Z-bN tag ONLY after that passes, then runs a final full verification that requires
        the tag - so a verification failure never leaves a release-looking tag behind. Diagnostic
        publishes skip the tag and verify once in diagnostics-only mode. Prints a summary.
+    6. after authorization and remote tag publication, run Publish-Release.ps1 separately.
+       It verifies the existing deployment and archive again, including on a retry.
 
   The deployed copy at the deploy root is the ONLY sanctioned target for manual/human testing
   (root CLAUDE.md, docs\AGENTS.md). By default, this script is an exact-source release path:
@@ -460,7 +462,11 @@ if ($buildInfo.sha256) { Write-Host "SHA256       : $($buildInfo.sha256)" }
 if ($buildInfo.sourceCommit) { Write-Host "Commit       : $($buildInfo.sourceCommit)" }
 Write-Host "Release proof: $($buildInfo.releaseEvidence)"
 if (-not $buildInfo.releaseEvidence) { Write-Host "              $($buildInfo.releaseEvidenceReason)" -ForegroundColor Yellow }
-if (-not $AllowDirty -and -not $AllowVersionBump) { Write-Host "Stable tag   : $stableTag" }
+if (-not $AllowDirty -and -not $AllowVersionBump) {
+    Write-Host "Stable tag   : $stableTag"
+    Write-Host "Release ZIP  : $(Join-Path (Join-Path $publishRoot 'archive') $buildInfo.archive)"
+    Write-Host "For authorized GitHub publication after the remote tag exists, use Publish-Release.ps1 -Publish."
+}
 Write-Host "Deployed exe : $deployExe"
 Write-Host "Data folder  : $(Join-Path $DeployRoot $dataFolderName) (preserved across redeploys)"
 Write-Host "`nRun it:  & '$deployExe'"

@@ -16,6 +16,18 @@ public readonly record struct RectI(int Left, int Top, int Right, int Bottom)
 /// </summary>
 public static class PlacementMath
 {
+    // Center on the owner, then keep the entire dialog inside its monitor's work area.
+    // The launch size and margin are in DIPs. Both input rectangles are in screen pixels.
+    internal static RectI SettingsBounds(RectI owner, RectI work, double scale, double widthDip, double heightDip)
+    {
+        var maxHeightDip = Math.Max(420, work.Height / scale - 48);
+        var width = (int)Math.Round(widthDip * scale);
+        var height = (int)Math.Round(Math.Min(heightDip, maxHeightDip) * scale);
+        var left = owner.Left + (owner.Width - width) / 2;
+        var top = owner.Top + (owner.Height - height) / 2;
+        return Clamp(new RectI(left, top, left + width, top + height), work);
+    }
+
     /// <summary>Clamp <paramref name="r"/> into <paramref name="work"/>: shrink to fit, then keep fully on-screen.</summary>
     public static RectI Clamp(RectI r, RectI work)
     {

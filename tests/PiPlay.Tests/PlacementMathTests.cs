@@ -6,6 +6,30 @@ namespace PiPlay.Tests;
 [Trait(TestCategories.Key, TestCategories.Logic)]
 public class PlacementMathTests
 {
+    [Fact]
+    public void Settings_uses_owner_scale_and_negative_origin_with_taskbar_offset()
+    {
+        var work = new RectI(-1920, -160, 0, 1040);
+        Assert.Equal(new RectI(-1365, -100, -555, 980),
+            PlacementMath.SettingsBounds(work, work, 1.5, 540, 720));
+    }
+
+    [Fact]
+    public void Settings_clamps_to_short_owner_work_area_and_keeps_the_scaled_margin()
+    {
+        var work = new RectI(1920, 80, 3200, 980);
+        var owner = new RectI(3000, 40, 3200, 200);
+        Assert.Equal(new RectI(2390, 80, 3200, 908),
+            PlacementMath.SettingsBounds(owner, work, 1.5, 540, 720));
+    }
+
+    [Fact]
+    public void Settings_stays_visible_even_when_the_work_area_is_smaller_than_the_floor()
+    {
+        var work = new RectI(-400, 0, 0, 300);
+        Assert.Equal(work, PlacementMath.SettingsBounds(work, work, 1, 540, 720));
+    }
+
     private static readonly RectI Work = new(0, 0, 1920, 1080);
 
     [Fact]

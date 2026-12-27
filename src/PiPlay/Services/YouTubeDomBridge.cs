@@ -455,9 +455,13 @@ public static class YouTubeDomBridge
         ArgumentNullException.ThrowIfNull(executeScriptAsync);
         try
         {
-            var value = await AsyncOperationDeadline.RunAsync(
-                _ => executeScriptAsync(forPopout ? SilenceForPopoutScript : SuppressPlaybackScript),
-                executionTimeout ?? ExecutionTimeout);
+            // Timing out the host wait cannot cancel JavaScript already queued in WebView2.
+            // Reject it on the page before touching playback or clearing any newer input.
+            var timeout = executionTimeout ?? ExecutionTimeout;
+            var expires = DateTimeOffset.UtcNow.Add(timeout).ToUnixTimeMilliseconds();
+            var silence = forPopout ? SilenceForPopoutScript : SuppressPlaybackScript;
+            var script = FormattableString.Invariant($"Date.now() < {expires} && {silence}");
+            var value = await AsyncOperationDeadline.RunAsync(_ => executeScriptAsync(script), timeout);
             return IsTrue(value);
         }
         catch { return false; }

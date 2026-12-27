@@ -73,7 +73,10 @@ internal static class RoundedWindowRegionApplier
             info.Work.Left,
             info.Work.Top,
             info.Work.Right,
-            info.Work.Bottom);
+            info.Work.Bottom,
+            // Windows 10 1903 added this state. A user-adjusted divider need not land
+            // on any standard fraction, even when GetWindowPlacement says normal.
+            isArranged: OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362) && IsWindowArranged(hwnd));
     }
 
     /// <summary>True when the HWND carries any window region, ours or another owner's (WindowChrome).</summary>
@@ -120,6 +123,9 @@ internal static class RoundedWindowRegionApplier
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowArranged(IntPtr hwnd);
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out RECT value, int size);

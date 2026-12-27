@@ -62,6 +62,7 @@ public class ReleaseScriptPolicyTests
     }
 
     [Theory]
+    [InlineData("scripts/Test-StableRelease.ps1", "PASS check-only, preview")]
     [InlineData("scripts/Test-PublishLock.ps1", "8 passed, 0 failed")]
     [InlineData("scripts/Test-DeploySwap.ps1", "35 passed, 0 failed")]
     public async Task Release_script_behavioral_harnesses_pass(
@@ -428,6 +429,9 @@ public class ReleaseScriptPolicyTests
             // Linked from the spec; without them those links dangle inside the archive.
             @"docs\Theme_Preset_Differences.md",
             @"docs\AGENTS.md",
+            @"scripts\Install-PiPlay.ps1",
+            @"scripts\PublishLock.ps1",
+            @"scripts\StableArchive.ps1",
         };
 
         foreach (var entry in required)

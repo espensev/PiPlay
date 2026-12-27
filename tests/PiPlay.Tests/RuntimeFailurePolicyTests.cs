@@ -64,6 +64,31 @@ public class RuntimeFailurePolicyTests
         Assert.False(acknowledged);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Expired_suppression_cannot_pause_or_mute_the_returned_video(bool forPopout)
+    {
+        var page = new YouTubePage("https://www.youtube.com/watch?v=AAAAAAAAAAA", "AAAAAAAAAAA", 45);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<string>? pending = null;
+        async Task<string> RunLate(string script)
+        {
+            await resume.Task;
+            return page.Run(script);
+        }
+
+        var acknowledged = await YouTubeDomBridge.SuppressPlaybackAsync(
+            script => pending = RunLate(script), TimeSpan.FromMilliseconds(25), forPopout);
+        Assert.False(acknowledged);
+        Assert.NotNull(pending);
+        page.Does("(page.media.muted = false, page.media.paused = false)");
+        resume.SetResult();
+        Assert.Equal("false", await pending.WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.False(page.Paused);
+        Assert.Equal("false", page.Does("page.media.muted"));
+    }
+
     [Fact]
     public async Task Runtime_deadline_keeps_a_non_cancellable_operation_single_flight()
     {
@@ -640,6 +665,32 @@ public class RuntimeFailurePolicyTests
             "binding callback failed", new OutOfMemoryException());
 
         Assert.False(policy.Evaluate(wrapped, isShuttingDown: false).Handled);
+    }
+
+    [Fact]
+    public void Later_aggregate_children_are_checked_even_inside_another_wrapper()
+    {
+        var recoverable = new COMException("disconnected");
+        var failed = new TargetInvocationException(new AggregateException(recoverable,
+            new AggregateException(recoverable, new OutOfMemoryException())));
+        var policy = new DispatcherFaultPolicy(() => TimeSpan.Zero);
+
+        Assert.False(policy.Evaluate(failed, isShuttingDown: false).Handled);
+        Assert.True(policy.Evaluate(new AggregateException(recoverable, new InvalidOperationException()),
+            isShuttingDown: false).Handled);
+        Assert.True(policy.Evaluate(failed, isShuttingDown: true).Handled);
+    }
+
+    [Fact]
+    public void Aggregate_traversal_keeps_the_depth_limit_without_hiding_a_shallower_path()
+    {
+        var shared = new AggregateException(new OutOfMemoryException());
+        Exception deep = shared;
+        for (var i = 0; i < 6; i++) deep = new AggregateException(deep);
+
+        var policy = new DispatcherFaultPolicy(() => TimeSpan.Zero);
+        Assert.True(policy.Evaluate(new AggregateException(deep), isShuttingDown: false).Handled);
+        Assert.False(policy.Evaluate(new AggregateException(deep, shared), isShuttingDown: false).Handled);
     }
 
     [Fact]
