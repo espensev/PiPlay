@@ -804,4 +804,180 @@ public class ReleaseScriptPolicyTests
         Assert.Contains("(Test-Path -LiteralPath $versionPath) -and (Test-Path -LiteralPath $buildNumberPath)", verify);
         Assert.Contains("$proc.Kill($true)", smoke);
     }
+
+    [Fact]
+    public async Task Guest_ci_wrapper_resolves_runner_forwards_arguments_and_propagates_exit_codes()
+    {
+        var wrapperText = Script("scripts/Invoke-GuestCI.ps1");
+        var claudeText = Script("CLAUDE.md");
+
+        Assert.DoesNotMatch(DriveQualifiedPath(), wrapperText);
+        Assert.DoesNotMatch(DriveQualifiedPath(), claudeText);
+        foreach (var forbiddenToken in new[] { "SND-PDT", "SQ-CI-WIN", "SevNet" })
+        {
+            Assert.DoesNotContain(forbiddenToken, wrapperText, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(forbiddenToken, claudeText, StringComparison.OrdinalIgnoreCase);
+        }
+
+        var root = Directory.CreateTempSubdirectory("PiPlayGuestCI-");
+        try
+        {
+            var toolsRoot = root.CreateSubdirectory("tools").FullName;
+            var codeRoot = root.CreateSubdirectory("code").FullName;
+            var commit = new string('a', 40);
+            var releaseRoot = Path.Combine(toolsRoot, "SevLocal", "Apps", "DevHome", "runtime", commit);
+            var runtimeRunner = Path.Combine(releaseRoot, "shell", "tests", "Invoke-GuestContracts.ps1");
+            Directory.CreateDirectory(Path.GetDirectoryName(runtimeRunner)!);
+
+            const string stubTemplate = """
+                param(
+                    [string]$Repo,
+                    [string]$Revision,
+                    [int]$TimeoutMinutes,
+                    [int]$SlotTimeoutMinutes,
+                    [switch]$WaitSlot,
+                    [switch]$Wait,
+                    [switch]$Check,
+                    [switch]$Status,
+                    [string]$Job,
+                    [switch]$Log
+                )
+                $exitCode = if ($env:STUB_EXIT_CODE) { [int]$env:STUB_EXIT_CODE } else { 0 }
+                [ordered]@{
+                    tag = '__TAG__'
+                    repo = $Repo
+                    revision = $Revision
+                    timeoutMinutes = $TimeoutMinutes
+                    slotTimeoutMinutes = $SlotTimeoutMinutes
+                    waitSlot = [bool]$WaitSlot
+                    wait = [bool]$Wait
+                    check = [bool]$Check
+                    status = [bool]$Status
+                    job = $Job
+                    log = [bool]$Log
+                } | ConvertTo-Json -Compress
+                exit $exitCode
+                """;
+            await File.WriteAllTextAsync(runtimeRunner, stubTemplate.Replace("__TAG__", "runtime", StringComparison.Ordinal));
+
+            var pointerPath = Path.Combine(toolsRoot, "SevLocal", "Data", "DevHome", "active-runtime.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(pointerPath)!);
+            await File.WriteAllTextAsync(
+                pointerPath,
+                JsonSerializer.Serialize(new
+                {
+                    artifact = "devhome-shell-active-runtime",
+                    schemaVersion = 1,
+                    commit,
+                    releaseRoot,
+                }));
+
+            var checkoutRunner = Path.Combine(codeRoot, "DevHome", "shell", "tests", "Invoke-GuestContracts.ps1");
+            Directory.CreateDirectory(Path.GetDirectoryName(checkoutRunner)!);
+            await File.WriteAllTextAsync(checkoutRunner, stubTemplate.Replace("__TAG__", "checkout", StringComparison.Ordinal));
+
+            var wrapperPath = Path.Combine(RepoRoot, "scripts", "Invoke-GuestCI.ps1");
+
+            async Task<(int ExitCode, string Output, string Error)> RunWithEnvAsync(
+                Dictionary<string, string?> envOverrides, params string[] arguments)
+            {
+                var startInfo = new ProcessStartInfo
+                {
+                    FileName = "pwsh",
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                };
+                startInfo.ArgumentList.Add("-NoProfile");
+                startInfo.ArgumentList.Add("-NonInteractive");
+                startInfo.ArgumentList.Add("-File");
+                startInfo.ArgumentList.Add(wrapperPath);
+                foreach (var argument in arguments)
+                    startInfo.ArgumentList.Add(argument);
+
+                foreach (var key in new[] { "DEVHOME_GUEST_RUNNER", "MACHINE_TOOLS_ROOT", "MACHINE_CODE_ROOT", "STUB_EXIT_CODE" })
+                    startInfo.Environment.Remove(key);
+                foreach (var kv in envOverrides)
+                {
+                    if (kv.Value is null)
+                        startInfo.Environment.Remove(kv.Key);
+                    else
+                        startInfo.Environment[kv.Key] = kv.Value;
+                }
+
+                using var process = new Process { StartInfo = startInfo };
+                Assert.True(process.Start());
+                var stdoutTask = process.StandardOutput.ReadToEndAsync();
+                var stderrTask = process.StandardError.ReadToEndAsync();
+                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
+                return (process.ExitCode, await stdoutTask, await stderrTask);
+            }
+
+            // Active runtime takes precedence over MACHINE_CODE_ROOT and forwards Run arguments.
+            var runResult = await RunWithEnvAsync(
+                new Dictionary<string, string?>
+                {
+                    ["MACHINE_TOOLS_ROOT"] = toolsRoot + Path.DirectorySeparatorChar,
+                    ["MACHINE_CODE_ROOT"] = codeRoot + Path.DirectorySeparatorChar,
+                },
+                "-Revision", "deadbeef", "-WaitSlot", "-Wait");
+            Assert.True(runResult.ExitCode == 0, $"{runResult.Output}\n{runResult.Error}");
+            using (var doc = JsonDocument.Parse(runResult.Output.Trim().Split('\n')[^1]))
+            {
+                Assert.Equal("runtime", doc.RootElement.GetProperty("tag").GetString());
+                Assert.Equal(Path.GetFullPath(RepoRoot), Path.GetFullPath(doc.RootElement.GetProperty("repo").GetString()!));
+                Assert.Equal("deadbeef", doc.RootElement.GetProperty("revision").GetString());
+                Assert.Equal(40, doc.RootElement.GetProperty("timeoutMinutes").GetInt32());
+                Assert.Equal(15, doc.RootElement.GetProperty("slotTimeoutMinutes").GetInt32());
+                Assert.True(doc.RootElement.GetProperty("waitSlot").GetBoolean());
+                Assert.True(doc.RootElement.GetProperty("wait").GetBoolean());
+            }
+
+            // Falls back to MACHINE_CODE_ROOT when active release lacks packaged Invoke-GuestContracts.ps1.
+            File.Delete(runtimeRunner);
+            var fallbackResult = await RunWithEnvAsync(
+                new Dictionary<string, string?>
+                {
+                    ["MACHINE_TOOLS_ROOT"] = toolsRoot + Path.DirectorySeparatorChar,
+                    ["MACHINE_CODE_ROOT"] = codeRoot + Path.DirectorySeparatorChar,
+                },
+                "-Check");
+            Assert.True(fallbackResult.ExitCode == 0, $"{fallbackResult.Output}\n{fallbackResult.Error}");
+            using (var doc = JsonDocument.Parse(fallbackResult.Output.Trim().Split('\n')[^1]))
+            {
+                Assert.Equal("checkout", doc.RootElement.GetProperty("tag").GetString());
+                Assert.True(doc.RootElement.GetProperty("check").GetBoolean());
+            }
+
+            // Status forwarding and nonzero exit-code propagation (3 = running, 1 = failed).
+            var jobId = new string('c', 32);
+            foreach (var expectedCode in new[] { 3, 1 })
+            {
+                var statusResult = await RunWithEnvAsync(
+                    new Dictionary<string, string?>
+                    {
+                        ["MACHINE_TOOLS_ROOT"] = toolsRoot + Path.DirectorySeparatorChar,
+                        ["MACHINE_CODE_ROOT"] = codeRoot + Path.DirectorySeparatorChar,
+                        ["STUB_EXIT_CODE"] = expectedCode.ToString(),
+                    },
+                    "-Status", "-Job", jobId, "-Log");
+                Assert.Equal(expectedCode, statusResult.ExitCode);
+                using var doc = JsonDocument.Parse(statusResult.Output.Trim().Split('\n')[^1]);
+                Assert.True(doc.RootElement.GetProperty("status").GetBoolean());
+                Assert.Equal(jobId, doc.RootElement.GetProperty("job").GetString());
+                Assert.True(doc.RootElement.GetProperty("log").GetBoolean());
+            }
+
+            // Unconfigured workstation fails closed.
+            var unconfigured = await RunWithEnvAsync(new Dictionary<string, string?>(), "-Check");
+            Assert.NotEqual(0, unconfigured.ExitCode);
+            var combined = Regex.Replace(unconfigured.Output + " " + unconfigured.Error, @"\s*\|\s*|\s+", " ");
+            Assert.Contains("Invoke-GuestContracts.ps1 is not configured", combined, StringComparison.Ordinal);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
 }

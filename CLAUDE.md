@@ -8,6 +8,8 @@ Read [`docs/AGENTS.md`](docs/AGENTS.md), [`docs/PiPlay_Product_Engineering_Spec.
 pwsh -NoProfile -File .\scripts\Test-LocalCI.ps1
 ```
 
+When a local Windows CI guest runner is configured on the workstation, verify the committed `HEAD` in the isolated guest with `pwsh -NoProfile -File .\scripts\Invoke-GuestCI.ps1 -WaitSlot -Wait` (`-Check` probes availability; `-Status` reads the latest job).
+
 For a deployed Stable check, set `PIPLAY_STABLE_ROOT` and pass it to `Publish-Stable.ps1`, `Verify-StableDeploy.ps1`, and `Test-UiSmoke.ps1`. Never use source or `bin` output as manual/release evidence. The user checks the final deployed result; scripts own intermediate verification.
 
 For layout measurements, contrast ratios and off-screen renders of the real windows, run the UI review tool: `dotnet run --project tests/PiPlay.UiReview` ([`tests/PiPlay.UiReview/README.md`](tests/PiPlay.UiReview/README.md)). It is a review aid; nothing it prints is release evidence.
