@@ -323,10 +323,15 @@ public sealed class SettingsService
     {
         (_writeFailed, _unsettled) = (true, null);
         var elapsed = Stopwatch.StartNew();
-        TimeSpan Remaining() => wait ? WritePatience - elapsed.Elapsed : TimeSpan.Zero;
-        using var access = Patiently(OwnStagingFiles, Remaining());
+        var stageOffset = TimeSpan.Zero;
+        TimeSpan Remaining() => wait && WritePatience > TimeSpan.Zero
+            ? WritePatience + stageOffset - elapsed.Elapsed
+            : TimeSpan.Zero;
+        using var access = Patiently(OwnStagingFiles, Remaining);
+        var prepClock = Stopwatch.StartNew();
         var candidate = transactional ? settings.WithProfileRevision(NextProfileRevision(settings)) : settings;
         var json = JsonSerializer.Serialize(candidate, Options);
+        stageOffset += prepClock.Elapsed;
         bool written;
         try
         {
@@ -339,11 +344,13 @@ public sealed class SettingsService
                 if (!staged)
                 {
                     if (!MayStage(settings)) return false;
+                    var stageClock = Stopwatch.StartNew();
                     Stage(settings, json, transactional);
+                    stageOffset += stageClock.Elapsed;
                     staged = true;
                 }
                 return WriteOnce(settings, transactional ? Pending : Unfinished);
-            }, Remaining());
+            }, Remaining);
         }
         finally
         {
@@ -464,11 +471,17 @@ public sealed class SettingsService
     /// <summary>Try again while another program has the file, until <paramref name="patience"/> runs out.</summary>
     private static T Patiently<T>(Func<T> attempt, TimeSpan patience)
     {
-        for (var clock = Stopwatch.StartNew(); ; Thread.Sleep(50))
+        var clock = Stopwatch.StartNew();
+        return Patiently(attempt, () => patience - clock.Elapsed);
+    }
+
+    private static T Patiently<T>(Func<T> attempt, Func<TimeSpan> remaining)
+    {
+        for (; ; Thread.Sleep(50))
         {
             try { return attempt(); }
             catch (Exception ex) when (
-                ex is UnauthorizedAccessException or IOException && clock.Elapsed < patience)
+                ex is UnauthorizedAccessException or IOException && remaining() > TimeSpan.Zero)
             {
                 // still held
             }
