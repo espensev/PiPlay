@@ -97,22 +97,39 @@ function Resolve-GuestContractsRunner {
     }
 
     if (-not [string]::IsNullOrWhiteSpace($env:MACHINE_TOOLS_ROOT)) {
-        $toolsRoot = [IO.Path]::GetFullPath($env:MACHINE_TOOLS_ROOT)
-        $pointerPath = Join-Path $toolsRoot 'SevLocal\Data\DevHome\active-runtime.json'
-        if (Test-GuestRunnerOrdinaryFile -Path $pointerPath) {
-            try {
-                $pointer = Get-Content -LiteralPath $pointerPath -Raw | ConvertFrom-Json
-            }
-            catch {
-                $pointer = $null
-            }
-            if ($null -ne $pointer -and
-                [string]$pointer.artifact -ceq 'devhome-shell-active-runtime' -and
-                -not [string]::IsNullOrWhiteSpace([string]$pointer.releaseRoot)) {
-                $runtimeRoot = [IO.Path]::GetFullPath((Join-Path $toolsRoot 'SevLocal\Apps\DevHome\runtime')).TrimEnd('\', '/') + '\'
-                $releaseRoot = [IO.Path]::GetFullPath([string]$pointer.releaseRoot)
-                if ($releaseRoot.StartsWith($runtimeRoot, [StringComparison]::OrdinalIgnoreCase)) {
-                    $installedRunner = Join-Path $releaseRoot 'shell\tests\Invoke-GuestContracts.ps1'
+        $toolsRoot = $null
+        try {
+            $toolsRoot = [IO.Path]::GetFullPath($env:MACHINE_TOOLS_ROOT)
+        }
+        catch {
+            $toolsRoot = $null
+        }
+        if (-not [string]::IsNullOrWhiteSpace($toolsRoot)) {
+            $pointerPath = Join-Path $toolsRoot 'SevLocal\Data\DevHome\active-runtime.json'
+            if (Test-GuestRunnerOrdinaryFile -Path $pointerPath) {
+                $candidateReleaseRoot = $null
+                try {
+                    $pointer = Get-Content -LiteralPath $pointerPath -Raw | ConvertFrom-Json -NoEnumerate
+                    if ($pointer -is [pscustomobject]) {
+                        $artifactProp = $pointer.PSObject.Properties['artifact']
+                        $releaseRootProp = $pointer.PSObject.Properties['releaseRoot']
+                        if ($null -ne $artifactProp -and
+                            [string]$artifactProp.Value -ceq 'devhome-shell-active-runtime' -and
+                            $null -ne $releaseRootProp -and
+                            -not [string]::IsNullOrWhiteSpace([string]$releaseRootProp.Value)) {
+                            $runtimeRoot = [IO.Path]::GetFullPath((Join-Path $toolsRoot 'SevLocal\Apps\DevHome\runtime')).TrimEnd('\', '/') + '\'
+                            $resolvedReleaseRoot = [IO.Path]::GetFullPath([string]$releaseRootProp.Value)
+                            if ($resolvedReleaseRoot.StartsWith($runtimeRoot, [StringComparison]::OrdinalIgnoreCase)) {
+                                $candidateReleaseRoot = $resolvedReleaseRoot
+                            }
+                        }
+                    }
+                }
+                catch {
+                    $candidateReleaseRoot = $null
+                }
+                if (-not [string]::IsNullOrWhiteSpace($candidateReleaseRoot)) {
+                    $installedRunner = Join-Path $candidateReleaseRoot 'shell\tests\Invoke-GuestContracts.ps1'
                     if (Test-GuestRunnerOrdinaryFile -Path $installedRunner) {
                         return $installedRunner
                     }

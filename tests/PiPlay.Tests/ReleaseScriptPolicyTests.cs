@@ -862,15 +862,14 @@ public class ReleaseScriptPolicyTests
 
             var pointerPath = Path.Combine(toolsRoot, "SevLocal", "Data", "DevHome", "active-runtime.json");
             Directory.CreateDirectory(Path.GetDirectoryName(pointerPath)!);
-            await File.WriteAllTextAsync(
-                pointerPath,
-                JsonSerializer.Serialize(new
-                {
-                    artifact = "devhome-shell-active-runtime",
-                    schemaVersion = 1,
-                    commit,
-                    releaseRoot,
-                }));
+            var validPointerJson = JsonSerializer.Serialize(new
+            {
+                artifact = "devhome-shell-active-runtime",
+                schemaVersion = 1,
+                commit,
+                releaseRoot,
+            });
+            await File.WriteAllTextAsync(pointerPath, validPointerJson);
 
             var checkoutRunner = Path.Combine(codeRoot, "DevHome", "shell", "tests", "Invoke-GuestContracts.ps1");
             Directory.CreateDirectory(Path.GetDirectoryName(checkoutRunner)!);
@@ -933,6 +932,25 @@ public class ReleaseScriptPolicyTests
                 Assert.True(doc.RootElement.GetProperty("waitSlot").GetBoolean());
                 Assert.True(doc.RootElement.GetProperty("wait").GetBoolean());
             }
+
+            // Falls back to MACHINE_CODE_ROOT under StrictMode when active-runtime.json lacks required fields or is not an object.
+            foreach (var incompletePointer in new[] { "{}", "{\"artifact\":\"devhome-shell-active-runtime\"}", "[]" })
+            {
+                await File.WriteAllTextAsync(pointerPath, incompletePointer);
+                var incompleteResult = await RunWithEnvAsync(
+                    new Dictionary<string, string?>
+                    {
+                        ["MACHINE_TOOLS_ROOT"] = toolsRoot + Path.DirectorySeparatorChar,
+                        ["MACHINE_CODE_ROOT"] = codeRoot + Path.DirectorySeparatorChar,
+                    },
+                    "-Check");
+                Assert.True(incompleteResult.ExitCode == 0, $"{incompletePointer}: {incompleteResult.Output}\n{incompleteResult.Error}");
+                using var doc = JsonDocument.Parse(incompleteResult.Output.Trim().Split('\n')[^1]);
+                Assert.Equal("checkout", doc.RootElement.GetProperty("tag").GetString());
+                Assert.True(doc.RootElement.GetProperty("check").GetBoolean());
+            }
+
+            await File.WriteAllTextAsync(pointerPath, validPointerJson);
 
             // Falls back to MACHINE_CODE_ROOT when active release lacks packaged Invoke-GuestContracts.ps1.
             File.Delete(runtimeRunner);
