@@ -453,16 +453,28 @@ public static class YouTubeDomBridge
         TimeSpan? executionTimeout = null, bool forPopout = false)
     {
         ArgumentNullException.ThrowIfNull(executeScriptAsync);
+        var timeout = executionTimeout ?? ExecutionTimeout;
+        var expires = DateTimeOffset.UtcNow.Add(timeout).ToUnixTimeMilliseconds();
         try
         {
             // Timing out the host wait cannot cancel JavaScript already queued in WebView2.
             // Reject it on the page before touching playback or clearing any newer input.
-            var timeout = executionTimeout ?? ExecutionTimeout;
-            var expires = DateTimeOffset.UtcNow.Add(timeout).ToUnixTimeMilliseconds();
             var silence = forPopout ? SilenceForPopoutScript : SuppressPlaybackScript;
             var script = FormattableString.Invariant($"Date.now() < {expires} && {silence}");
             var value = await AsyncOperationDeadline.RunAsync(_ => executeScriptAsync(script), timeout);
             return IsTrue(value);
+        }
+        catch (TimeoutException)
+        {
+            // Task.WaitAsync uses TickCount64 (15.625 ms quantum when no 1 ms timer is active) and can wake
+            // before wall-clock UtcNow reaches expires; never report expiry while Date.now() < expires holds.
+            while (true)
+            {
+                var remaining = expires - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                if (remaining <= 0) break;
+                await Task.Delay(TimeSpan.FromMilliseconds(remaining));
+            }
+            return false;
         }
         catch { return false; }
     }

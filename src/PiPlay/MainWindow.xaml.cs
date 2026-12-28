@@ -1941,7 +1941,7 @@ public partial class MainWindow : Window
         if (_settingsDialog is not null)
         {
             PrepareExistingSettingsDialog(_settingsDialog, owner);
-            _settingsDialog.Activate();
+            WindowPlacementService.Activate(_settingsDialog);
             return;
         }
 
@@ -2843,7 +2843,7 @@ public partial class MainWindow : Window
         if (_player is null) return;
         if (_player.WindowState == WindowState.Minimized)
             System.Windows.SystemCommands.RestoreWindow(_player);
-        _player.Activate();
+        WindowPlacementService.Activate(_player);
     }
 
     private async Task BringVideoBackAsync()
@@ -3328,7 +3328,7 @@ public partial class MainWindow : Window
         // RestoreWindow remembers the pre-minimize state; the guard keeps it from un-maximizing.
         if (WindowState == WindowState.Minimized) System.Windows.SystemCommands.RestoreWindow(this);
         Show();
-        Activate();
+        WindowPlacementService.Activate(this);
 
         // Briefly assert topmost to pull to the foreground, then restore the real Pin state.
         var pinned = Topmost;

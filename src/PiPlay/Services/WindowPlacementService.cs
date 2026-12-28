@@ -157,16 +157,32 @@ public static class WindowPlacementService
     }
 
     /// <summary>
+    /// Activates a window: foregrounds it when Windows permits, and falls back to SetActiveWindow
+    /// so the window still becomes active on this UI thread when SetForegroundWindow is refused
+    /// (for example under a foreground lock or a non-interactive Windows CI window station).
+    /// </summary>
+    internal static void Activate(Window window)
+    {
+        if (window.Activate()) return;
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd != IntPtr.Zero) _ = SetActiveWindow(hwnd);
+    }
+
+    /// <summary>
     /// The native message box that this thread shows, if any. The process's main window can be another one:
     /// Windows puts a helper of its own into the process, always on top and without an owner.
     /// </summary>
     internal static IntPtr FindMessageBox()
     {
+        const int gwlStyle = -16;
+        const int wsVisible = 0x10000000;
         var box = IntPtr.Zero;
         EnumThreadWindows(GetCurrentThreadId(), (window, _) =>
         {
             var name = new char[8];
-            if (IsWindowVisible(window) && new string(name, 0, GetClassName(window, name, name.Length)) == "#32770") box = window;
+            if ((GetWindowLong(window, gwlStyle) & wsVisible) != 0 &&
+                new string(name, 0, GetClassName(window, name, name.Length)) == "#32770")
+                box = window;
             return box == IntPtr.Zero;
         }, IntPtr.Zero);
         return box;
@@ -307,8 +323,11 @@ public static class WindowPlacementService
     [DllImport("kernel32.dll")]
     private static extern uint GetCurrentThreadId();
 
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
     [DllImport("user32.dll")]
-    private static extern bool IsWindowVisible(IntPtr hwnd);
+    private static extern IntPtr SetActiveWindow(IntPtr hWnd);
 
     [DllImport("user32.dll", EntryPoint = "GetClassNameW", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(IntPtr hwnd, [Out] char[] name, int length);
