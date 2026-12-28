@@ -630,6 +630,25 @@ public class SettingsServiceTests : IDisposable
         Assert.Equal(["", "{"], Directory.GetFiles(_dir, "*.corrupt.*.json").Order(StringComparer.Ordinal).Select(File.ReadAllText));
     }
 
+    [Theory]
+    [InlineData("spoiled")]
+    [InlineData("deleted")]
+    public void Slow_staging_flush_does_not_consume_settle_patience(string kind)
+    {
+        SaveProfile();
+        var svc = new SettingsService(_path)
+        {
+            WritePatience = TimeSpan.FromMilliseconds(50),
+            AfterStageOpen = () => Thread.Sleep(120),
+        };
+        var settings = svc.Load();
+        if (kind == "spoiled") File.WriteAllText(_path, "{");
+        else File.Delete(_path);
+
+        Assert.True(svc.Save(settings));
+        Assert.Equal("Saved", OnlyProfile());
+    }
+
     [Fact]
     public void A_spoiled_file_that_cannot_go_aside_is_not_written_over()
     {
